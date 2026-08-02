@@ -141,10 +141,18 @@ Possible updates:
 * impact
 * confidence
 * ease
+* evidence_confidence
+* consistency
 * milestone
 * epic
 
 Follow `schema.yml`.
+
+Recompute `ICE` when `impact`, `confidence` or `ease` changed.
+
+Re-score `ai_confidence` whenever the definition changed. An edit to the
+Goal or the Acceptance Criteria caps it at 3 until the task is grounded
+again — see `instructions.md`.
 
 ---
 

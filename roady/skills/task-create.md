@@ -172,6 +172,18 @@ Set:
 * components if known
 * dependencies if known
 
+Score the task as defined in `instructions.md`:
+
+* `impact`, `confidence`, `ease`, and `ICE` as their product
+* `evidence_confidence` — how sure you are the problem is real
+* `consistency` — how far the area has drifted from the documented
+  architecture
+* `ai_confidence`, with `ai_confidence_reason` whenever it is below 5
+
+A task created from an idea nobody has examined is a 1 or a 2. Say so.
+Inflating the score to make a new task look ready defeats the only
+purpose the field has.
+
 Preserve uncertainty where appropriate.
 
 Do not force incomplete information.

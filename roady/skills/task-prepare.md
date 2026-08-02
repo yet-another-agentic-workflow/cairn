@@ -102,6 +102,11 @@ Before completing:
 * verify dependencies are understood
 * verify the planned work matches the task goal
 
+Re-score `ai_confidence` against the rubric in `instructions.md`, with
+`ai_confidence_reason` whenever it is below 5. Preparation is where the
+score is earned: an open question you left unasked caps it at 3, however
+good the plan reads.
+
 ---
 
 ### 5. Complete Transition
