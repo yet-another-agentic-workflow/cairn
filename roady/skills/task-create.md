@@ -37,7 +37,7 @@ This skill MUST NOT:
 * create an execution plan
 * write implementation prompts
 * modify application source code
-* move tasks directly to ready
+* set a new task's status directly to ready
 
 ---
 
@@ -134,9 +134,9 @@ do not create a duplicate.
 
 Create a new task according to the repository schema.
 
-The task starts in the backlog state.
+The task starts in the backlog status.
 
-The task MUST satisfy the schema requirements for that state.
+The task MUST satisfy the schema requirements for that status.
 
 ---
 
@@ -186,7 +186,6 @@ Verify:
 
 * task follows `schema.yml`
 * id is unique
-* task is in the correct status folder
 * no duplicate task exists
 * references are valid
 
@@ -197,8 +196,10 @@ Verify:
 A new task in:
 
 ```text
-roadmap/tasks/4-backlog/<task-id>-<slug>/
+roadmap/tasks/<task-id>-<slug>/
 ```
+
+with `status: backlog` in its `00-meta.yml`.
 
 The task is ready for:
 

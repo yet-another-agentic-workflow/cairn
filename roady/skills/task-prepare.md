@@ -6,7 +6,7 @@ Version: **1.0**
 
 Prepare an existing roadmap task for execution by an AI agent.
 
-This skill transforms a task from an unprepared state into a task that satisfies the requirements for execution according to `schema.yml`.
+This skill transforms a task from an non-ready status into a task that satisfies the requirements for execution according to `schema.yml`.
 
 Expected transition:
 
@@ -109,7 +109,7 @@ Before completing:
 If preparation was successful:
 
 * update task metadata according to `schema.yml`
-* move the task into the corresponding ready state
+* set `status: ready` in `00-meta.yml`
 
 If preparation is incomplete:
 
@@ -120,6 +120,6 @@ If preparation is incomplete:
 
 ## Output
 
-A task that conforms to the `ready` state defined in `schema.yml`.
+A task that conforms to the `ready` status defined in `schema.yml`.
 
 The task is now ready for the execution workflow.

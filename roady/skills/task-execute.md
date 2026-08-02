@@ -6,7 +6,7 @@ Version: **1.0**
 
 Execute a prepared roadmap task.
 
-This skill transforms a task from an execution-ready state into a completed implementation awaiting review.
+This skill transforms a task from an execution-ready status into a completed implementation awaiting review.
 
 Expected transition:
 
@@ -148,11 +148,11 @@ The result should allow a reviewer to understand:
 If the task is complete:
 
 * update metadata according to `schema.yml`
-* move the task into the review state
+* set `status: review` in `00-meta.yml`
 
 If the task cannot be completed:
 
-* update the task state appropriately
+* update the task status appropriately
 * document the reason
 
 ---
@@ -163,7 +163,7 @@ If blocked:
 
 * do not hide the blocker
 * document the cause
-* update task state according to the workflow
+* update task status according to the workflow
 
 If the implementation reveals that the task definition was wrong:
 

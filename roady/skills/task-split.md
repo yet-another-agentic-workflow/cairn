@@ -222,13 +222,13 @@ Verify:
 
 A set of focused tasks that are easier to prepare, execute and review.
 
-The resulting tasks start in:
+The resulting tasks start with:
 
 ```text
-roadmap/tasks/4-backlog/
+status: backlog
 ```
 
-unless another state is explicitly justified.
+unless another status is explicitly justified.
 
 ---
 

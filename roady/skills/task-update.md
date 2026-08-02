@@ -193,7 +193,7 @@ Verify:
 * references are valid
 * dependencies are valid
 * metadata is consistent
-* status matches the task folder
+* status is one of the statuses in `schema.yml`
 
 ---
 
@@ -201,7 +201,7 @@ Verify:
 
 An updated task that accurately represents the current state of knowledge.
 
-The task remains in the appropriate workflow state.
+The task remains in the appropriate workflow status.
 
 ---
 
@@ -226,6 +226,6 @@ Prefer:
 * preserving context over rewriting history
 * explicit changes over silent modifications
 * updating existing tasks over creating duplicates
-* keeping execution state separate from task definition
+* keeping execution status separate from task definition
 
 The purpose of this skill is to keep roadmap knowledge accurate.
