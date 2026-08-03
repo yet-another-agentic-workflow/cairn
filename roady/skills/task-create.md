@@ -96,19 +96,9 @@ Do not assume implementation details unless they are already known.
 
 Assign a semantic task ID according to `schema.yml`.
 
-Choose the most appropriate category:
-
-* feature
-* todo
-* bug
-* documentation
-* unclear
-
+Choose the most appropriate id type to represent the task category.
 Prefer the smallest accurate classification.
-
-If the intent is unclear:
-
-use the unclear category.
+If the intent is unclear: use unclear.
 
 ---
 
@@ -183,6 +173,8 @@ Score the task as defined in `instructions.md`:
 A task created from an idea nobody has examined is a 1 or a 2. Say so.
 Inflating the score to make a new task look ready defeats the only
 purpose the field has.
+
+If a milestone is assigned, also add the task to the milestones meta.yml and select a proper rank in the tasks order. Also check the milestones description.md if it needs to be updated.
 
 Preserve uncertainty where appropriate.
 
