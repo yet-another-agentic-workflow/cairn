@@ -4,9 +4,9 @@ Version: **1.0**
 
 ## Purpose
 
-Update an existing roadmap task when new information, changed requirements, new decisions or improved understanding require changes to the task definition.
+Update an existing roadmap task when new information, changed requirements, new decisions or improved understanding require changes to the task definition and keep a consistent roadmap in context of this task.
 
-This skill maintains task accuracy without executing the task.
+This skill maintains task accuracy without executing the task or any other task.
 
 Expected transition:
 
@@ -14,6 +14,7 @@ Expected transition:
 existing task state
         ↓
 updated task state
+optional: updated other tasks state and task order in milestones
 ```
 
 The skill keeps roadmap information current.
@@ -67,6 +68,7 @@ After updating, another person or agent should be able to understand:
 * why it exists
 * whether it is still relevant
 * what changed since creation
+* what its new position in the roadmap is and why (milestone assignment and position in the milestones tasks order)
 
 ---
 
@@ -95,7 +97,7 @@ Analyze:
 * requested change
 * impact on scope
 * impact on dependencies
-* impact on related tasks
+* impact on related tasks and roadmap (i.e. milestone association and position in the milestones tasks order)
 
 Determine whether the change affects:
 
@@ -103,6 +105,8 @@ Determine whether the change affects:
 * metadata
 * execution preparation
 * task classification
+* milestone
+* other similar tasks whose status is non-final
 
 ---
 
@@ -128,7 +132,7 @@ use appropriate project documentation.
 
 ## 3. Update Task Content
 
-Update only the affected task information.
+Update the affected task information.
 
 Possible updates:
 
@@ -201,7 +205,6 @@ Verify:
 * references are valid
 * dependencies are valid
 * metadata is consistent
-* status is one of the statuses in `schema.yml`
 
 ---
 
@@ -210,6 +213,8 @@ Verify:
 An updated task that accurately represents the current state of knowledge.
 
 The task remains in the appropriate workflow status.
+
+The roadmap tasks that are in a non-final status are consistent across the context of this task.
 
 ---
 
@@ -231,6 +236,7 @@ Consider:
 
 Prefer:
 
+* sparring with the user in case of doubt or major changes
 * preserving context over rewriting history
 * explicit changes over silent modifications
 * updating existing tasks over creating duplicates
