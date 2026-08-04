@@ -120,10 +120,6 @@ When changing the meaning of a task:
 * explain significant changes
 * keep historical reasoning where useful
 
-For execution history:
-
-use `40-log.md`.
-
 For project decisions:
 
 use appropriate project documentation.
@@ -134,23 +130,7 @@ use appropriate project documentation.
 
 Update the affected task information.
 
-Possible updates:
-
-* title
-* abstract
-* description
-* evidence
-* components
-* dependencies
-* impact
-* confidence
-* ease
-* evidence_confidence
-* consistency
-* milestone
-* epic
-
-Follow `schema.yml`.
+Follow `schema.yml` to understand what information a task consists of.
 
 Recompute `ICE` when `impact`, `confidence` or `ease` changed.
 
@@ -168,7 +148,7 @@ Examples:
 
 ### No status change
 
-Minor clarification:
+Minor clarification or well-understood change in an implementation approach that does not change the overall goal of the task:
 
 ```text id="4y9u7r"
 backlog → backlog
@@ -185,7 +165,7 @@ ready → backlog
 
 ### Requires re-planning
 
-Implementation approach changed:
+Implementation approach changed and it is not-yet well-understood:
 
 ```text id="7u9qvb"
 in-progress → backlog
