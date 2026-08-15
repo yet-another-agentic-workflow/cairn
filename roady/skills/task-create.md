@@ -174,7 +174,7 @@ A task created from an idea nobody has examined is a 1 or a 2. Say so.
 Inflating the score to make a new task look ready defeats the only
 purpose the field has.
 
-If a milestone is assigned, also add the task to the milestones meta.yml and select a proper rank in the tasks order. Also check the milestones description.md if it needs to be updated.
+If a milestone is assigned, also add the task to the milestones meta.yml and select a proper rank in the tasks order.
 
 Preserve uncertainty where appropriate.
 
