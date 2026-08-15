@@ -91,6 +91,7 @@ If the plan is incorrect or incomplete:
 
 When beginning work:
 
+* create a git branch to work in (<type>>/<TaskID>-<title>, where <type> is from convential commit)
 * update task metadata according to the workflow
 * start maintaining execution memory
 * record relevant context and decisions
