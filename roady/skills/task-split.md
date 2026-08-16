@@ -1,254 +1,92 @@
 # Split Task Skill
 
-Version: **1.0**
+Version: **2.0**
 
-## Purpose
-
-Split an existing roadmap task into multiple smaller, independently manageable tasks.
-
-This skill is used when a task is too large, too ambiguous, has multiple unrelated objectives, or cannot be executed reliably as a single unit.
-
-Expected transition:
+Break a task into smaller ones that can be prepared, executed and reviewed
+on their own.
 
 ```text
-existing task
-      ↓
-multiple focused tasks
+one task → several focused tasks
 ```
-
-The skill improves execution quality by creating better task boundaries.
 
 ---
 
 ## Scope
 
-This skill MAY:
-
-* analyze task scope
-* identify independent work units
-* create new tasks
-* update dependencies
-* update relationships between tasks
-* deprecate or transform the original task when appropriate
-
-This skill MUST NOT:
-
-* implement any task
-* create execution plans
-* execute source code changes
-* split tasks only to artificially increase task count
-
----
-
-## Input
-
-An existing roadmap task.
-
-Read:
-
-* `roadmap/schema.yml`
-* `roadmap/instructions.md`
-* target task files
-* related epic
-* related milestone
-* dependency information
-* related project documentation when necessary
-
----
-
-## Objective
-
-Create a set of smaller tasks where each task:
-
-* has a clear purpose
-* has a clear outcome
-* can be prepared independently
-* can be executed and reviewed independently where possible
-
----
-
-# When to Split
-
-Consider splitting when one or more apply:
-
-* task contains multiple unrelated goals
-* task affects multiple independent components
-* implementation requires several sequential phases
-* acceptance criteria describe different outcomes
-* task cannot be completed within a reasonable execution scope
-* different specialists or agents could work independently
-* dependencies between parts become important
-
----
-
-# When NOT to Split
-
-Do not split when:
-
-* subtasks are tightly coupled
-* splitting creates artificial boundaries
-* individual parts cannot provide meaningful progress
-* review would become harder
-* the original task is already appropriately scoped
-
----
-
-# Process
-
-## 1. Understand Existing Task
-
-Analyze:
-
-* objective
-* description
-* acceptance criteria
-* dependencies
-* implementation scope
-* affected components
-
-Identify the actual units of work.
-
----
-
-## 2. Define Split Strategy
-
-Determine whether the split should be based on:
-
-* functional areas
-* technical layers
-* user-facing capabilities
-* sequential dependencies
-* ownership boundaries
-
-Prefer splits that create independently understandable tasks.
-
----
-
-## 3. Create New Tasks
-
-Create new tasks according to `schema.yml`.
-
-Each new task MUST:
-
-* have a unique ID
-* have a meaningful title
-* preserve relevant context
-* reference the correct epic
-* reference the correct milestone where applicable
-
----
-
-## 4. Transfer Information
-
-Move relevant information from the original task into the new tasks.
-
-Preserve:
-
-* context
-* evidence
-* requirements
-* dependencies
-
-Do not blindly duplicate irrelevant information.
-
----
-
-## 5. Update Dependencies
-
-Review relationships:
-
-Before:
-
-```text id="n6qj0b"
-Task A
+```yaml
+may:      [create tasks, move context into them, update dependencies,
+           deprecate or keep the original]
+must_not: [implement, write execution plans, modify source code,
+           split to raise the task count]
 ```
 
-After:
+---
 
-```text id="1fb1a4"
-Task A1
-Task A2
-Task A3
+## What to read
+
+* `doc/roadmap/instructions.md`
+* the task's files, its epic, its milestone, its dependencies
+
+---
+
+## When to split
+
+* it carries several unrelated goals
+* its acceptance criteria describe different outcomes
+* it needs sequential phases that could be reviewed separately
+* two agents could work on the parts independently
+
+## When not to
+
+* the parts are tightly coupled and only make sense together
+* a part on its own delivers nothing reviewable
+* review would get harder rather than easier
+* the task is already the right size
+
+---
+
+## 1. Find the real units
+
+Look for the seams the work already has — a functional boundary, a
+component boundary, a decision that has to land before the rest. Prefer
+splits that produce independently understandable tasks over splits that
+produce equally sized ones.
+
+---
+
+## 2. Create the new tasks
+
+Each gets its own id, a title that stands alone on the board, the epic and
+milestone it belongs to, and the context it needs — moved, not duplicated.
+Carry the evidence with the part it belongs to.
+
+---
+
+## 3. Wire the dependencies
+
+Work out what genuinely has to land first, and record only that. Splitting
+is the moment false dependencies get introduced, because the parts feel
+sequential even when they are not.
+
+Add the new tasks to the milestone's `tasks:` list in the order they should
+run.
+
+---
+
+## 4. Handle the original
+
+```yaml
+keep:      "it still means something as an umbrella — the parts hang under it"
+deprecate: "the new tasks fully replace it"
 ```
 
-Determine:
-
-* which tasks depend on others
-* execution order
-* external dependencies
-
-Update references according to `schema.yml`.
+Either way, the relationship stays recorded in the metadata so that one
+file leads to the other.
 
 ---
 
-## 6. Handle Original Task
+## 5. Validate
 
-Choose the appropriate outcome.
-
-### Keep Original Task
-
-Use when:
-
-* it remains a meaningful parent item
-* it represents an initiative or umbrella goal
-
-### Deprecate Original Task
-
-Use when:
-
-* the original task is completely replaced
-* the new tasks fully represent the work
-
-Preserve the relationship in metadata.
-
----
-
-## 7. Validate Result
-
-Before finishing:
-
-Verify:
-
-* all new tasks conform to `schema.yml`
-* no information was lost
-* dependencies remain valid
-* IDs are unique
-* no circular dependencies were introduced
-* original intent is still represented
-
----
-
-## Output
-
-A set of focused tasks that are easier to prepare, execute and review.
-
-The resulting tasks start with:
-
-```text
-status: backlog
-```
-
-unless another status is explicitly justified.
-
----
-
-## Failure Handling
-
-If the task cannot be meaningfully split:
-
-Do not create artificial subtasks.
-
-Document the reason and leave the original task unchanged.
-
----
-
-## Principles
-
-Prefer:
-
-* meaningful boundaries over equal-sized tasks
-* independent outcomes over implementation fragments
-* preserved context over duplicated text
-* fewer high-quality tasks over many low-value tasks
-
-The purpose of this skill is to improve execution clarity, not task count.
+Ids are unique, references resolve, no cycles were introduced, and no
+information was lost. If the task cannot be meaningfully split, say why and
+leave it alone — an artificial subtask costs more than a large task does.

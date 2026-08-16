@@ -1,14 +1,10 @@
 # Prepare Task Skill
 
-Version: **1.0**
+Version: **2.0**
 
-## Purpose
-
-Prepare an existing roadmap task for execution by an AI agent.
-
-This skill transforms a task from an non-ready status into a task that satisfies the requirements for execution according to `schema.yml`.
-
-Expected transition:
+Take a task from `backlog` to `ready`: enough context that an execution
+agent can start without rediscovering the intent, and tight enough that it
+cannot drift.
 
 ```text
 backlog → ready
@@ -18,113 +14,87 @@ backlog → ready
 
 ## Scope
 
-This skill prepares the task only.
-
-It MUST NOT:
-
-* modify application source code
-* implement the task
-* make architectural changes
-* complete the task
+```yaml
+may:      [edit the task's own files, ask the user, read anything]
+must_not: [modify source code, implement the task, decide architecture alone]
+```
 
 ---
 
-## Input
+## What to read
 
-A roadmap task that requires preparation.
-
-Read:
-
-* `roadmap/schema.yml`
-* `roadmap/instructions.md`
-* task files defined by the schema
-
-Inspect additional project context when required to understand the task.
+* `doc/roadmap/instructions.md` — the workflow and the scoring rules
+* the task's `00-meta.yml` and `10-description.md`
+* its epic, its milestone, and every `depends_on` target
+* the ADRs and architecture docs the work would touch
 
 ---
 
-## Objective
+## 1. Close the open questions
 
-Create enough context so that another agent can execute the task without rediscovering the original intent, but also define scope as specific as possible to prevent revent token burn and drift. Also, tend to keep it concise and short over walls-of-text to not burn unnecessary tokens.
+Preparation is where a task earns its `ai_confidence`. Every question you
+leave unasked caps the score at 3, however good the plan reads. Ask the
+user; check each answer against `doc/adr/` and the architecture docs; where
+an answer contradicts one, name the ADR in the task and say the change is
+intended.
 
-The prepared task should have:
-
-* clear purpose
-* understandable scope
-* actionable execution instructions
-* a feasible implementation approach
-
----
-
-## Process
-
-### 1. Understand the Task
-
-Analyze:
-
-* task metadata
-* description
-* epic context
-* milestone context
-* dependencies
-* relevant project documentation
-
-Identify missing information or ambiguities.
+Do not leave a design branch for the executor to pick. That is how two
+tasks end up implementing different halves of a decision.
 
 ---
 
-### 2. Improve Task Definition
+## 2. Sharpen `10-description.md`
 
-Update the task documentation where necessary.
+Keep the five sections: Abstract, Context, Goal, Acceptance Criteria,
+Evidence. Preserve what is there; remove only what is wrong. Acceptance
+criteria must be testable — a criterion nobody can check is a wish.
 
-Preserve existing knowledge.
-
-Do not remove information unless it is incorrect.
-
-Prefer clarification over expansion.
-
----
-
-### 3. Prepare Execution Context
-
-Create or update the execution preparation artifacts required by `schema.yml`.
-
-The result should allow an execution agent to start without repeating the analysis phase.
+Prefer clarification over expansion, and keep it short. A wall of text
+costs the executor context it needs for the code.
 
 ---
 
-### 4. Validate Readiness
+## 3. Write `30-plan.md`
 
-Before completing:
+The plan carries everything the executor acts on:
 
-* verify the task satisfies the schema requirements for `ready`
-* verify metadata consistency
-* verify dependencies are understood
-* verify the planned work matches the task goal
+```yaml
+Analysis:               what the code does today, with file references
+Implementation Strategy: the approach, and the shapes rejected on the way
+Files to Modify:        each file and the reason it changes
+Task Checklist:         ordered steps
+Boundaries:             what must not be touched, and why
+Definition of done:     runnable commands, scoped to what this task can affect
+Risks:                  what could go wrong and what would show it
+```
 
-Re-score `ai_confidence` against the rubric in `instructions.md`, with
-`ai_confidence_reason` whenever it is below 5. Preparation is where the
-score is earned: an open question you left unasked caps it at 3, however
-good the plan reads.
+**Boundaries** are the section that prevents scope drift. They come out of
+this preparation session — "do not touch `_withLabels`, the editor's watch
+must not start re-running on document writes" — and nothing else in the
+repository records them. Be specific: name the file, the symbol, the
+behaviour that must not change.
+
+**Definition of done** is a gate, not a wish. Name only the checks this
+task's scope can affect: a frontend card refactor does not need the backend
+suite. Where a check is mechanical, write it as a command whose output
+settles the question.
+
+```sh
+cd frontend && fvm flutter analyze     # no issues
+cd frontend && fvm flutter test        # all green
+grep -n "NoteService" lib/notes/presentation/trash/widgets/trashed_note_card.dart   # returns nothing
+```
 
 ---
 
-### 5. Complete Transition
+## 4. Finish
 
-If preparation was successful:
+Verify the metadata is consistent, dependencies are understood, and the
+plan matches the goal. Re-score `ai_confidence` against the rubric in
+`instructions.md`, with `ai_confidence_reason` whenever it is below 5.
 
-* update task metadata according to `schema.yml`
-* set `status: ready` in `00-meta.yml`
+Then set `status: ready` in `00-meta.yml`.
 
-If preparation is incomplete:
-
-* do not transition the task
-* document remaining issues
-
----
-
-## Output
-
-A task that conforms to the `ready` status defined in `schema.yml`.
-
-The task is now ready for the execution workflow.
+If preparation is incomplete, leave the status alone and say what is
+missing. A task moved to `ready` with an open question is a defect that
+surfaces during execution, when it is expensive.

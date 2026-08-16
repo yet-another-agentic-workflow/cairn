@@ -1,237 +1,120 @@
 # Create Task Skill
 
-Version: **1.0**
+Version: **2.0**
 
-## Purpose
+Turn an idea, a finding, a bug report or the tail of a design session into
+a structured task.
 
-Create a new roadmap task from a new idea, finding, requirement, bug report or other source of work.
-
-This skill transforms unstructured input into a structured roadmap task.
-
-Expected transition:
-
-```text id="new work"
-    ↓
-backlog
+```text
+new work → backlog
 ```
 
-The skill creates the task definition.
-
-It MUST NOT prepare the task for execution.
+Creating captures work. It does not plan it and does not solve it.
 
 ---
 
 ## Scope
 
-This skill MAY:
-
-* create new roadmap tasks
-* classify task type
-* assign metadata
-* create initial task documentation
-* identify relationships to existing roadmap items
-
-This skill MUST NOT:
-
-* implement the task
-* create an execution plan
-* write implementation prompts
-* modify application source code
-* set a new task's status directly to ready
+```yaml
+may:      [create tasks, classify, score, link to existing work]
+must_not: [implement, write a plan, set status to ready, modify source code]
+```
 
 ---
 
-## Input
+## What to read
 
-Any source of new work, for example:
-
-* user request
-* bug report
-* feature idea
-* inventory finding
-* TODO/FIXME discovery
-* architecture concern
-* documentation gap
-
-Read:
-
-* `roadmap/schema.yml`
-* `roadmap/instructions.md`
-* existing epics
-* existing milestones
-* existing tasks when relevant
+* `doc/roadmap/instructions.md` — the scoring rules
+* existing epics and milestones
+* related tasks, and the ADRs the work would touch
 
 ---
 
-## Objective
+## 1. Do not duplicate
 
-Create a task that captures the intent and context of the work.
-
-The resulting task should allow a future preparation step to determine:
-
-* what needs to be done
-* why it matters
-* where it belongs
-* whether it should be implemented
+Search before writing: an existing task, an existing implementation, an
+existing ADR. If the work is already represented, extend that task instead
+of creating a second one.
 
 ---
 
-## Process
+## 2. Capture what the session knows
 
-## 1. Understand the Input
+The common case is that a task is created at the end of a conversation
+that already worked the problem out. That context is expensive to rebuild,
+so write it down while it is still loaded:
 
-Analyze:
+```yaml
+context:         what was understood, and what it rests on
+open_questions:  what still has to be settled before this can be executed
+affected_tasks:  other non-final tasks this would change or depend on
+decisions:       what was already settled here, and the reasoning
+```
 
-* the problem or request
-* expected outcome
-* affected areas
-* available evidence
-* existing related work
+Open questions are not a weakness in a task — they are the reason the task
+can be picked up later without redoing the thinking. Write them down
+explicitly rather than smoothing them over.
 
-Do not assume implementation details unless they are already known.
-
----
-
-## 2. Determine Task Type
-
-Assign a semantic task ID according to `schema.yml`.
-
-Choose the most appropriate id type to represent the task category.
-Prefer the smallest accurate classification.
-If the intent is unclear: use unclear.
+Distinguish clearly between known facts, assumptions and open questions.
+Do not invent requirements to make a task look complete.
 
 ---
 
-## 3. Check Existing Work
+## 3. Classify and place
 
-Before creating a task:
+Assign a semantic id from `schema.yml`: `F` feature, `T` todo, `B` bug,
+`D` documentation, `U` unclear. Prefer the smallest accurate
+classification; when the intent is unclear, `U` is the honest answer.
 
-Search for:
+Fill `10-description.md` with its five sections — Abstract, Context, Goal,
+Acceptance Criteria, Evidence — and `00-meta.yml` with identity, epic,
+milestone, components and dependencies.
 
-* duplicate tasks
-* related tasks
-* existing implementations
-* existing ADRs
-* related epics
-
-If an existing task already represents the work:
-
-do not create a duplicate.
+If a milestone is assigned, add the task to that milestone's `meta.yml` and
+pick its position in the `tasks:` order deliberately — that order outranks
+every score.
 
 ---
 
-## 4. Create Task Structure
+## 4. Dependencies are constraints, not associations
 
-Create a new task according to the repository schema.
+Add a dependency only when the work genuinely cannot proceed without the
+other task. Not because two tasks share an epic, a component or a
+milestone, and not because one appears earlier in a list.
 
-The task starts in the backlog status.
+Three kinds are real: a technical dependency (this needs that code to
+exist), a knowledge dependency (this needs that decision), and a sequential
+one (this must land after that, or the migration breaks).
 
-The task MUST satisfy the schema requirements for that status.
-
----
-
-## 5. Create Initial Description
-
-The description should capture:
-
-* context
-* problem
-* goal
-* known acceptance criteria
-* evidence
-
-Do not invent missing requirements.
-
-Clearly distinguish:
-
-* known facts
-* assumptions
-* open questions
+A false dependency is expensive: it silently removes a task from
+`roadmap next` for as long as it stands.
 
 ---
 
-## 6. Assign Metadata
+## 5. Score honestly
 
-Set:
+```yaml
+impact:              1-10  how much is gained if this is done well
+confidence:          1-10  how sure we are that doing it delivers that impact
+ease:                1-10  how little work it is
+ICE:                 impact × confidence × ease
+evidence_confidence: 1-10  how sure we are the problem is real
+consistency:         1-10  how far this area has drifted from the docs
+ai_confidence:       1-5   how settled the task definition is
+```
 
-* task id
-* title
-* status
-* epic if known
-* milestone if known
-* components if known
-* dependencies if known
-
-Score the task as defined in `instructions.md`:
-
-* `impact`, `confidence`, `ease`, and `ICE` as their product
-* `evidence_confidence` — how sure you are the problem is real
-* `consistency` — how far the area has drifted from the documented
-  architecture
-* `ai_confidence`, with `ai_confidence_reason` whenever it is below 5
-
-A task created from an idea nobody has examined is a 1 or a 2. Say so.
-Inflating the score to make a new task look ready defeats the only
-purpose the field has.
-
-If a milestone is assigned, also add the task to the milestones meta.yml and select a proper rank in the tasks order.
-
-Preserve uncertainty where appropriate.
-
-Do not force incomplete information.
-
----
-
-## 7. Validate Result
-
-Before finishing:
-
-Verify:
-
-* task follows `schema.yml`
-* id is unique
-* no duplicate task exists
-* references are valid
+A task drafted from an idea nobody has examined is an `ai_confidence` of 1
+or 2. Say so, and give `ai_confidence_reason`. Inflating it to make a new
+task look ready defeats the only purpose the field has.
 
 ---
 
 ## Output
 
-A new task in:
-
 ```text
-roadmap/tasks/<task-id>-<slug>/
+doc/roadmap/tasks/<task-id>-<slug>/
+  00-meta.yml         status: backlog
+  10-description.md
 ```
 
-with `status: backlog` in its `00-meta.yml`.
-
-The task is ready for:
-
-```text
-prepare-task
-```
-
----
-
-## Failure Handling
-
-If the input does not contain enough information:
-
-Create the task as an unclear task if appropriate.
-
-Do not fabricate requirements.
-
-Capture uncertainty explicitly.
-
----
-
-## Principles
-
-Prefer:
-
-* creating a task over losing information
-* explicit uncertainty over false precision
-* linking existing work over duplication
-* small focused tasks over broad initiatives
-
-The purpose of this skill is to capture work, not to solve it.
+Next step: `task-prepare`.

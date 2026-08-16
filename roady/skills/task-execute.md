@@ -1,203 +1,162 @@
 # Execute Task Skill
 
-Version: **1.0**
+Version: **2.0**
 
-## Purpose
+Turn a prepared task into a reviewable change.
 
-Execute a prepared roadmap task.
-
-This skill transforms a task from an execution-ready status into a completed implementation awaiting review.
-
-Expected transition:
-
-```text id="3z4r9x"
+```text
 ready → in-progress → review
 ```
 
-The skill is responsible for implementation work.
+---
+
+## What to read
+
+* `doc/roadmap/tasks/<task>/00-meta.yml`
+* `doc/roadmap/tasks/<task>/10-description.md` — why, and the acceptance criteria
+* `doc/roadmap/tasks/<task>/30-plan.md` — how, its boundaries and its done gate
+* the code and documentation those name
+
+Do **not** read `schema.yml` or `instructions.md` to execute a task. They
+describe how the roadmap is maintained, not how a task is run. Everything
+execution needs is in this file.
 
 ---
 
-## Scope
+## The contract
 
-This skill MAY:
-
-* modify application source code
-* modify tests
-* modify project documentation
-* update task execution artifacts
-* update task metadata according to the workflow
-
-This skill MUST NOT:
-
-* change the task objective without updating the task definition
-* ignore dependencies
-* silently expand scope
-* modify unrelated tasks
-
----
-
-## Input
-
-A roadmap task prepared for execution.
-
-Read:
-
-* `roadmap/schema.yml`
-* `roadmap/instructions.md`
-* task files defined by the schema
-* relevant project files
-
-The task MUST satisfy the requirements for execution defined by `schema.yml`.
-
----
-
-## Objective
-
-Implement the task according to:
-
-* task description
-* execution prompt
-* implementation plan
-* project architecture
-* repository conventions
-
-The goal is a complete, reviewable change.
-
----
-
-## Process
-
-## 1. Understand Context
-
-Before modifying code:
-
-* read task metadata
-* read task description
-* read execution prompt
-* read execution plan
-* inspect relevant code
-* inspect related documentation
-* verify dependencies
-
-If the plan is incorrect or incomplete:
-
-* update the plan
-* document the change in the execution log
-
----
-
-## 2. Start Execution
-
-When beginning work:
-
-* create a git branch to work in (<type>>/<TaskID>-<title>, where <type> is from convential commit)
-* update task metadata according to the workflow
-* start maintaining execution memory
-* record relevant context and decisions
-
----
-
-## 3. Implement
-
-Execute the planned work.
-
-During implementation:
-
-* follow existing project patterns
-* minimize unrelated changes
-* keep architecture consistent
-* update tests where appropriate
-* update documentation where required
-
-If new information changes the approach:
-
-* update the plan
-* record the reasoning
-
----
-
-## 4. Validate
-
-Before finishing:
-
-Verify:
-
-* implementation matches the task goal
-* acceptance criteria are addressed
-* tests pass or failures are documented
-* documentation is updated where necessary
-* no unintended scope was introduced
-
----
-
-## 5. Document Result
-
-Create the execution summary according to the requirements defined by `schema.yml`.
-
-The result should allow a reviewer to understand:
-
-* what changed
-* why it changed
-* how it was validated
-* what remains open
-
----
-
-## 6. Complete Execution
-
-If the task is complete:
-
-* update metadata according to `schema.yml`
-* set `status: review` in `00-meta.yml`
-
-If the task cannot be completed:
-
-* update the task status appropriately
-* document the reason
-
----
-
-## Failure Handling
-
-If blocked:
-
-* do not hide the blocker
-* document the cause
-* update task status according to the workflow
-
-If the implementation reveals that the task definition was wrong:
-
-* stop expanding scope
-* update the task definition
-* move back into preparation if required
-
----
-
-## Output
-
-A task that:
-
-* contains the completed implementation
-* satisfies the execution requirements from `schema.yml`
-* contains the required execution documentation
-* is ready for human or automated review
-
-The next workflow step is:
-
-```text id="0sl3ga"
-review-task
+```yaml
+before:
+  status: ready
+  depends_on: every target is done
+during:
+  status: in-progress
+  log: append to 40-log.md
+after:
+  status: review
+  result: 50-result.md exists
+never:
+  - commit on the user's behalf, or push
+  - modify another task
+  - edit a milestone's meta.yml   # that belongs to task-create / task-update
+  - widen the scope the plan drew
 ```
+
+---
+
+## 1. Start
+
+```sh
+git switch -c <type>/<TaskID>-<slug> main    # <type> from the commit vocabulary in CLAUDE.md
+```
+
+The branch is cut from `main`, never from the worktree's own branch and
+never from `origin/main`. Then set `status: in-progress` in `00-meta.yml`
+and open `40-log.md`.
+
+If the plan turns out to be wrong, correct the plan and say in the log what
+changed and why. A plan that no longer describes the work is worse than no
+plan.
+
+---
+
+## 2. Implement
+
+Follow the plan's checklist. Stay inside its Boundaries — they were settled
+with the user during preparation and are not yours to renegotiate. If the
+work cannot be done inside them, stop and say so rather than stepping over
+them quietly.
+
+---
+
+## 3. Validate
+
+The done gate is in `30-plan.md`, and it names only the checks this task's
+scope can affect. Run those, not everything.
+
+```sh
+cd frontend && fvm dart run build_runner build --delete-conflicting-outputs
+cd frontend && fvm dart format .
+cd frontend && fvm flutter analyze     # must be clean
+cd frontend && fvm flutter test
+cd backend  && ./gradlew test          # needs a Docker daemon
+```
+
+`fvm` only ever runs from inside `frontend/`. `backend/tool/smoke_test.py`
+and `frontend/tool/golden_path_check.py` run by hand against a running
+stack and belong to no task's gate unless the plan names them.
+
+**Start the long checks in the background and write `50-result.md` while
+they run**, then collect the results. The suite and the write-up are
+independent, and running them in sequence wastes the slower of the two.
+
+Report failures with their output. Never summarise a failure away.
+
+---
+
+## 4. Write it down, in the right place
+
+Three destinations, and the choice matters more than the wording:
+
+```yaml
+architecture_doc:
+  what: "a fact about how the system or a framework behaves"
+  test: "would someone who does not know this write wrong code?"
+  where: "beside its subject — the theming doc for a theming trap.
+          The global 'things that bit us' file is for cross-cutting traps only."
+
+adr:
+  what: "a decision whose reach outlives this task"
+  rule: "record it as a decision. Do not bury it in a task description
+         where nobody will find it."
+
+40-log.md:
+  what: "what happened during this execution"
+  keep: [dead ends, corrections from the user, why the plan changed, blockers]
+  drop: [narration of steps that worked, timestamps, restating the plan]
+```
+
+The log is append-only and is read by whoever picks this area up next. It
+is not a diary — an entry earns its place by recording something a reader
+could not reconstruct from the diff.
+
+---
+
+## 5. Result
+
+`50-result.md` describes the **final state**, not how it got there. If
+review sends the task back, update the file in place; never append an
+amendment history. Sections:
+
+```yaml
+Commit:        the proposed message, in the repo's commit format. Do not commit.
+Summary:       what changed and why, for a reviewer deciding where to look
+Changes:       the files and what each one now does
+Tests:         what ran, what passed, what was checked by hand or on a device
+Documentation: what was updated, and what was deliberately left alone
+Follow-up:     work this uncovered and did not do
+Friction:      where the workflow, the tooling or the instructions got in the way
+```
+
+**Friction** is observation, not proposal. Record what happened — a rule
+that was easy to miss, a command that failed the obvious way, a document
+that pointed somewhere wrong. Whether it is worth changing is decided
+later, across several tasks, by `workflow-retro`.
+
+---
+
+## 6. Finish
+
+Set `status: review` in `00-meta.yml` and propose the commit message. The
+maintainer reviews, accepts, and merges.
+
+If the task cannot be finished, set `blocked` or `in-progress`, say why in
+the log, and stop. Do not hide a blocker behind partial work.
 
 ---
 
 ## Principles
 
-Prefer:
-
-* correctness over speed
-* small focused changes over broad refactors
-* existing architecture over new patterns
-* explicit decisions over hidden assumptions
-
-The purpose of this skill is to turn a prepared task into a reviewable change.
+* Correctness over speed, but use the tools instead of being one.
+* Existing architecture over new patterns.
+* An explicit decision over a silent assumption.

@@ -1,225 +1,91 @@
 # Update Task Skill
 
-Version: **1.0**
+Version: **2.0**
 
-## Purpose
+Keep a task honest when the understanding of it changes — and keep the
+tasks around it consistent with that change.
 
-Update an existing roadmap task when new information, changed requirements, new decisions or improved understanding require changes to the task definition and keep a consistent roadmap in context of this task.
-
-This skill maintains task accuracy without executing the task or any other task.
-
-Expected transition:
-
-```text id="xq3m4h"
-existing task state
-        ↓
-updated task state
-optional: updated other tasks state and task order in milestones
+```text
+existing task → updated task
+             (+ related non-final tasks, + milestone order)
 ```
-
-The skill keeps roadmap information current.
 
 ---
 
 ## Scope
 
-This skill MAY:
-
-* update task metadata
-* clarify task descriptions
-* update priorities
-* update dependencies
-* update epic or milestone assignment
-* update assumptions and requirements
-* adjust task scope
-
-This skill MUST NOT:
-
-* implement the task
-* modify application source code
-* create execution results
-* bypass the execution workflow
-
----
-
-## Input
-
-An existing roadmap task.
-
-Read:
-
-* `roadmap/schema.yml`
-* `roadmap/instructions.md`
-* target task files
-* related epic
-* related milestone
-* dependencies
-* relevant project documentation when required
-
----
-
-## Objective
-
-Ensure that the task accurately represents the current understanding of the work.
-
-After updating, another person or agent should be able to understand:
-
-* what the task means
-* why it exists
-* whether it is still relevant
-* what changed since creation
-* what its new position in the roadmap is and why (milestone assignment and position in the milestones tasks order)
-
----
-
-# When to Use
-
-Use this skill when:
-
-* requirements changed
-* new information was discovered
-* assumptions became invalid
-* dependencies changed
-* priority changed
-* scope needs clarification
-* task ownership changed
-* roadmap organization changed
-
----
-
-# Process
-
-## 1. Understand the Change
-
-Analyze:
-
-* current task definition
-* requested change
-* impact on scope
-* impact on dependencies
-* impact on related tasks and roadmap (i.e. milestone association and position in the milestones tasks order)
-
-Determine whether the change affects:
-
-* description
-* metadata
-* execution preparation
-* task classification
-* milestone
-* other similar tasks whose status is non-final
-
----
-
-## 2. Preserve History
-
-Do not silently replace important information.
-
-When changing the meaning of a task:
-
-* preserve relevant previous context
-* explain significant changes
-* keep historical reasoning where useful
-
-For project decisions:
-
-use appropriate project documentation.
-
----
-
-## 3. Update Task Content
-
-Update the affected task information.
-
-Follow `schema.yml` to understand what information a task consists of.
-
-Recompute `ICE` when `impact`, `confidence` or `ease` changed.
-
-Re-score `ai_confidence` whenever the definition changed. An edit to the
-Goal or the Acceptance Criteria caps it at 3 until the task is grounded
-again — see `instructions.md`.
-
----
-
-## 4. Review Status Impact
-
-Determine whether the update affects execution readiness.
-
-Examples:
-
-### No status change
-
-Minor clarification or well-understood change in an implementation approach that does not change the overall goal of the task:
-
-```text id="4y9u7r"
-backlog → backlog
-ready → ready
+```yaml
+may:      [edit task definition, metadata, dependencies, milestone placement,
+           and the same in related non-final tasks]
+must_not: [implement, modify source code, write an execution result,
+           bypass the execution workflow]
 ```
 
-### Requires re-preparation
+---
 
-Execution assumptions changed:
+## What to read
 
-```text id="t6o5qz"
-ready → backlog
+* `doc/roadmap/instructions.md` — the scoring rules
+* the task's files, its epic, its milestone, its dependencies
+* the tasks that reference it, and the ADRs it touches
+
+---
+
+## When to use it
+
+Requirements changed, an assumption broke, a dependency moved, the priority
+shifted, the scope needs clarifying, or a decision taken while executing
+another task invalidated something here.
+
+That last case is the one that matters most. A decision changed during
+execution has to reach the tasks that were built on the old one — otherwise
+the drift is only discovered when they run, and by then the errors have
+accumulated.
+
+---
+
+## 1. Work out the reach
+
+Determine what the change touches: description, metadata, classification,
+milestone, and which other non-final tasks assume what is being changed.
+Update those in the same pass.
+
+---
+
+## 2. Preserve the reasoning
+
+Do not silently replace what a task used to mean. Keep the previous context
+where it still explains something, and say what changed. Project decisions
+belong in `doc/adr/`, not in a task's history.
+
+---
+
+## 3. Re-score
+
+Recompute `ICE` when `impact`, `confidence` or `ease` changed. Re-score
+`ai_confidence` whenever the definition changed — an edit to the Goal or
+the Acceptance Criteria caps it at 3 until the task is grounded again.
+
+---
+
+## 4. Decide the status
+
+```yaml
+no_change:       "clarification, or an approach change inside the same goal"
+ready → backlog: "execution assumptions changed — it needs re-preparing"
+in-progress → backlog: "the approach changed and is not yet understood"
 ```
 
-### Requires re-planning
-
-Implementation approach changed and it is not-yet well-understood:
-
-```text id="7u9qvb"
-in-progress → backlog
-```
-
-Do not move tasks backward without documenting why.
+Never move a task backwards without writing down why.
 
 ---
 
-## 5. Validate Result
+## Failure handling
 
-Before finishing:
+If the update turns the task into a different piece of work, do not
+overwrite it. Create a new task, split it, or deprecate the old one — the
+record of what was abandoned is worth keeping.
 
-Verify:
-
-* task still conforms to `schema.yml`
-* references are valid
-* dependencies are valid
-* metadata is consistent
-
----
-
-## Output
-
-An updated task that accurately represents the current state of knowledge.
-
-The task remains in the appropriate workflow status.
-
-The roadmap tasks that are in a non-final status are consistent across the context of this task.
-
----
-
-## Failure Handling
-
-If the requested update changes the task so significantly that it becomes a different piece of work:
-
-Do not overwrite the existing task.
-
-Consider:
-
-* creating a new task
-* splitting the task
-* deprecating the old task
-
----
-
-## Principles
-
-Prefer:
-
-* sparring with the user in case of doubt or major changes
-* preserving context over rewriting history
-* explicit changes over silent modifications
-* updating existing tasks over creating duplicates
-* keeping execution status separate from task definition
-
-The purpose of this skill is to keep roadmap knowledge accurate.
+When a change is large or the right answer is not obvious, spar with the
+user before editing. An update made on a guess is harder to undo than one
+that was never made.
