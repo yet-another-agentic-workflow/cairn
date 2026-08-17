@@ -1,0 +1,249 @@
+# cairn guard
+
+What the harness refuses before it runs. Every other group answers a
+person asking about a record; this one answers Claude Code asking, on
+every Bash call, whether the call may run. Installation and the shape of
+the tool are in [`../README.md`](../README.md).
+
+| Command             | Answers                                        |
+| ------------------- | ---------------------------------------------- |
+| `cairn guard bash`  | "May this Bash call run?"                      |
+
+## The rule it enforces
+
+> The Flutter toolchain is pinned in `frontend/`. `fvm` runs there and
+> nowhere else, and `flutter` and `dart` do not run unpinned at all.
+
+`CLAUDE.md` said this in prose and was sharpened twice; agents kept
+running `fvm` from the repository root, where it fails with
+`Can't load Kernel binary` and costs a retry every time.
+[P003](../../doc/principles/P003-repeated-violation-becomes-a-guard.md)
+is what follows from a second failed sharpening: the rule stops being an
+instruction and becomes something that fails the wrong call.
+
+An instruction competes for attention on every turn. A guard costs no
+context.
+
+## What it refuses
+
+```text
+$ echo '{"tool_name":"Bash","cwd":"/repo",
+         "tool_input":{"command":"fvm flutter test"}}' | bin/cairn guard bash
+{"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason":
+  "fvm runs only from frontend/; this command would run it in the repository root.
+   Run instead: cd frontend && fvm flutter test"}}
+```
+
+Three shapes, and no fourth:
+
+| Shape | Verdict |
+| --- | --- |
+| `fvm …` with an effective directory inside `frontend/` | passes |
+| `fvm …` anywhere else | refused |
+| `fvm …` where the directory cannot be established | refused |
+| `flutter …` or `dart …` in command position, anywhere | refused |
+| anything else | not this guard's business |
+
+`fvm dart format .` is one word `fvm` with `dart` as an argument, so the
+unpinned rule never sees the pinned form.
+
+**Only the word that names the program decides.** `grep -rn "flutter
+test" doc/`, `echo "run dart format"` and `cat CLAUDE.md | grep fvm` all
+pass: the guard refuses what runs, never what is mentioned. A guard with
+false positives on reading gets turned off, and then it guards nothing.
+
+What stands in front of that word is skipped rather than mistaken for
+it — an assignment, a subshell's `(`, and the wrappers `time`, `do`,
+`then`, `else`, `elif`, `!`, `exec`, `command`, `env` and `nohup`. Reading
+the very first word instead would let `time fvm flutter test` through as
+a call to `time`.
+
+## The effective directory
+
+The condition is where the command would *run*, not whether the string
+holds a `cd`. The analysis walks the command left to right, carrying a
+directory:
+
+```text
+cd <literal>   the carried directory moves; relative to what it already
+               was, or absolute
+(  …  )        a subshell pushes the directory and pops it at the ), so
+               a cd inside one does not escape it
+fvm            allowed only when the carried directory is known and is
+               frontend/ or below it
+flutter | dart refused wherever it is
+```
+
+The walk starts at the `cwd` the harness reports in the payload.
+
+**Doubt is a refusal.** `cd $TARGET`, `cd $(…)`, `cd -`, a bare `cd`, a
+payload with no `cwd` — each leaves the directory unknown, and an unknown
+directory in front of `fvm` is refused. The Bash tool keeps its own
+working directory between calls and the payload's `cwd` does not always
+follow it, so a shell that already `cd frontend`-ed can be refused. That
+costs one retry, and the refusal carries the command that works. The
+alternative — passing on doubt — is a guard any drifted shell walks
+straight past.
+
+## The correction is relative to the call
+
+The second line of every refusal is a command the agent can send back
+unchanged. Its prefix follows the **payload's `cwd`**, because that is
+where the next call will start — not the effective directory of the
+segment that was refused:
+
+| Called from | `flutter analyze` becomes |
+| --- | --- |
+| the repository root | `cd frontend && fvm flutter analyze` |
+| `frontend/` | `fvm flutter analyze` |
+| `backend/` | `cd ../frontend && fvm flutter analyze` |
+| an unknown directory | `cd /abs/path/to/frontend && fvm flutter analyze` |
+
+That is why `cd frontend && flutter analyze` is answered with `cd
+frontend && fvm flutter analyze` and not with `fvm flutter analyze`,
+although the `flutter` in it would have run in `frontend/`: the agent
+sends the answer from the root.
+
+The rest of the line is the refused call as it was written, from the
+program word to the end of its segment — so a redirection survives and a
+`for` loop around it does not. It is the invocation being corrected, not
+the shell the agent wrapped it in.
+
+## What it cannot see
+
+Not fixed, and not fixable at this layer:
+
+| Indirection | What happens |
+| --- | --- |
+| `bash -c "flutter test"` | passes; the program is `bash` |
+| `xargs`, `find -exec`, a script that shells out | passes |
+| `$(cd frontend && fvm …)` | a substitution is one word, and what is inside it is not read |
+| a shell alias or function | passes |
+| a line in a heredoc body | ignored on purpose: a body is data, not commands |
+
+The guard catches what an agent types, which is where the evidence is.
+Every route above needs a deliberate detour to reach, and none of them
+is what the recorded violations looked like.
+
+Heredoc detection is line-based: a `<<` outside quotes opens a body that
+runs to the delimiter. A `<<` *inside* a quoted string starts a body that
+is not one, so the lines after it go uninspected. That errs towards
+passing, which is the safe direction for this half.
+
+## The harness contract
+
+```json
+{"tool_name": "Bash", "cwd": "/home/…/keepclone",
+ "tool_input": {"command": "fvm flutter test"}}
+```
+
+in, and to refuse:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": "…"}}
+```
+
+out. **The verdict is the payload, never the exit code.** `guard bash`
+exits `0` on every path — a refusal, a pass, malformed input, a bug of
+its own. Two reasons: cairn's exit codes already mean something (`2` is
+`task check`'s "findings"), and a guard that turned its own crash into a
+blocked call would be worse than no guard.
+
+The other side of that: **silence is the pass.** A call with nothing
+wrong prints nothing at all, so the common case costs one process start
+and no output. A non-`Bash` tool, JSON that does not parse, a payload
+with no command — all silence.
+
+`permissionDecision: "deny"` is the shape Claude Code documents for
+`PreToolUse`. If a future version stops honouring it, the fallback is
+exit code `2` with the reason on stderr, which the harness has always fed
+back — that would change `cli.py`'s handler and this section, and
+nothing else.
+
+## Turning it on
+
+`.claude/settings.json` is tracked, so every worktree reads the same
+hook:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Bash",
+   "hooks": [{"type": "command",
+              "command": "\"$CLAUDE_PROJECT_DIR/bin/cairn\" guard bash"}]}]}}
+```
+
+`$CLAUDE_PROJECT_DIR` is the session's own worktree, and
+`repository.py`'s `REPOSITORY_ROOT` resolves from `__file__`, so each
+worktree guards itself with its own checkout and `frontend/`.
+
+Claude Code asks the maintainer to approve a project hook before it runs
+it, per worktree, and a session that started before the file existed does
+not have it. **Until then the guard is inert** — the mechanism is
+verified with `/hooks`, which lists what the session actually loaded.
+
+To inspect a verdict by hand:
+
+```sh
+echo '{"tool_name":"Bash","cwd":"'"$PWD"'","tool_input":{"command":"fvm flutter test"}}' \
+  | bin/cairn guard bash
+```
+
+To turn it off, remove the block from `.claude/settings.json` — and
+record why, because the next repeated violation will produce the same
+guard again.
+
+It needs what the rest of cairn needs: Python 3, and PyYAML for the
+groups the entry point registers beside this one.
+
+## Structure
+
+```text
+bin/cairn_lib/guard/
+├── command.py   Word, Segment, Violation, segments(), inspect()
+├── payload.py   read_request(), deny() — the harness contract
+└── cli.py       add_group(), the bash handler, the reason text
+```
+
+`command.py` is a pure function over a command string, a working
+directory and a repository root: no disk, no git, no environment, no
+JSON. That is what makes the table of shapes in `bin/tests/test_guard.py`
+the specification rather than a sample.
+
+It carries a hand-written scanner — quotes, backslash escapes, `$(…)`
+and backticks kept inside their word, the operators as tokens. `shlex`
+with `punctuation_chars` is the obvious alternative and does not fit: it
+treats a newline as ordinary whitespace, so a two-line command merges
+into one segment and a `cd` on the first line silently applies to the
+second. Removing `\n` from `shlex.whitespace` makes it part of a word
+instead, which is worse.
+
+Quoting is dropped from a word's text — `cd "frontend"` is the same
+directory as `cd frontend` — but what is kept is whether the shell would
+have *changed* it. A word holding a substitution, a variable, a `~` or a
+glob is not the path it will become, so a `cd` onto one is a `cd` to
+nowhere this can follow.
+
+`payload.py` holds both directions of the harness contract, so
+`command.py` never sees a dict and a change to the hook's shape lands in
+one module. `cli.py` owns the wording of a refusal, as the group that
+prints things should.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s bin/tests
+```
+
+`test_guard.py` drives `inspect()` over a fixture root — the directory
+table, the subshell, the unknown directories, the mentioned-not-run
+cases — and then the command end to end with a payload on a redirected
+stdin, because the contract with the harness is a shape in and a shape
+out and neither is visible from `inspect()`.
+
+One test reads this repository rather than the fixture: the four
+toolchain commands `CLAUDE.md` documents all pass. Every other test
+passes `/repo`, so without it the root could resolve anywhere and the
+suite would stay green.

@@ -1,0 +1,478 @@
+"""What a shell command would run, and where it would run it.
+
+The whole analysis is a pure function over a command string, the working
+directory the harness reported, and the repository root — no disk, no
+git, no environment. That is what lets the table of shapes in
+``bin/tests/test_guard.py`` be the specification.
+
+Three rules, and no fourth:
+
+    fvm      may run only with an effective working directory inside
+             frontend/, because the Flutter SDK pin lives there.
+    flutter  may not run at all in command position, nor may ``dart``:
+             the pin is not optional, and ``fvm flutter`` is one word
+             ``fvm`` with ``flutter`` as its argument, so this never
+             sees the pinned form.
+    else     not this guard's business.
+
+Only the **first word of a segment** decides, so ``grep -rn "flutter
+test" doc/`` and ``echo "run dart format"`` pass. A guard that rejected
+reading would be turned off within a day, and then it would guard
+nothing.
+
+On doubt the answer is a violation. A command whose effective directory
+cannot be established — ``cd $TARGET``, a substitution, a shell whose
+own directory the payload does not report — is rejected, because a guard
+that any drifted shell walks past does not stop the pattern. The cost is
+one retry, and the rejection carries the command to send instead.
+"""
+
+from __future__ import annotations
+
+import posixpath
+from dataclasses import dataclass, replace
+from pathlib import Path, PurePosixPath
+
+# The directory the Flutter toolchain is pinned in, under the root.
+FRONTEND = "frontend"
+
+# The program that must run from there, and the two that must not run
+# unpinned wherever they are.
+PINNED_PROGRAM = "fvm"
+UNPINNED_PROGRAMS = ("flutter", "dart")
+
+# Where one command ends and the next begins. Longest first, so that
+# ``&&`` is never read as ``&`` twice.
+_OPERATORS = ("&&", "||", ";;", ";", "|", "&", "\n")
+
+# What makes a word something other than the literal text it shows:
+# a substitution, a variable, a home shortcut or a glob. A ``cd`` onto
+# one of these moves the working directory somewhere unknown.
+_EXPANSIONS = ("$", "`", "~", "*", "?", "[")
+
+# Words that stand in front of a command without being one: the shell's
+# own, and the wrappers that run what follows them. Without these,
+# ``time fvm flutter test`` would read as a call to ``time`` and pass.
+PREFIX_WORDS = ("time", "do", "then", "else", "elif", "!", "exec",
+                "command", "env", "nohup")
+
+# A leading ``NAME=value``, which is a prefix to a command rather than
+# the command. ``FVM_HOME=/opt fvm flutter test`` runs fvm.
+_ASSIGNMENT_CHARACTERS = ("abcdefghijklmnopqrstuvwxyz"
+                          "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                          "0123456789_")
+
+
+@dataclass(frozen=True)
+class Word:
+    """One word of a command, and whether the shell would change it.
+
+    ``start`` is where the word begins in the segment's source, which is
+    what lets a rejection quote the call back with the pin inserted
+    rather than rebuild it from these words and lose the quoting the
+    agent wrote.
+    """
+
+    text: str
+    literal: bool
+    start: int = 0
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One command in a list of them, with the source it was cut from."""
+
+    words: tuple[Word, ...]
+    source: str
+
+    @property
+    def call(self) -> str:
+        """The source from the program word on, as it was written.
+
+        What runs, without the prefixes in front of it and without the
+        parenthesis a subshell closed on — neither belongs in a
+        correction the agent is meant to send back unchanged.
+        """
+        program = self.program
+        if program is None:
+            return self.source
+        return self.source[program.start:].strip().rstrip(")").strip()
+
+    @property
+    def program(self) -> Word | None:
+        """The word that names what runs, past everything in front of it."""
+        called = self._called
+        return called[0] if called else None
+
+    @property
+    def operands(self) -> tuple[Word, ...]:
+        """Everything after the program word, minus a trailing ``)``."""
+        return tuple(word for word in self._called[1:]
+                     if word.text != ")")
+
+    @property
+    def _called(self) -> tuple[Word, ...]:
+        """The words from the program on, with the prefixes dropped.
+
+        A prefix is not the command: ``time fvm flutter test`` runs fvm,
+        and ``do dart format "$f"`` inside a loop runs dart.
+        """
+        remaining = list(self.words)
+        while remaining and _is_prefix(remaining[0]):
+            remaining.pop(0)
+        return tuple(remaining)
+
+    @property
+    def opens(self) -> int:
+        """How many subshells this segment opens."""
+        return sum(1 for word in self.words if word.text == "(")
+
+    @property
+    def closes(self) -> int:
+        """How many subshells this segment closes."""
+        return sum(1 for word in self.words if word.text == ")")
+
+
+@dataclass(frozen=True)
+class Violation:
+    """One segment that must not run, and what it should have been.
+
+    Args:
+        program: the word that decided — ``fvm``, ``flutter`` or
+            ``dart``.
+        pinned: True when the program was ``fvm`` in the wrong place,
+            False when the Flutter toolchain ran outside the pin. The
+            two need different sentences.
+        directory: the effective working directory as the repository
+            names it, or None when it could not be established.
+        correction: the whole command to send instead, already relative
+            to where the next call will start.
+    """
+
+    program: str
+    pinned: bool
+    directory: str | None
+    correction: str
+
+
+def inspect(command: str, cwd: str | None,
+            root: Path) -> Violation | None:
+    """The first thing in ``command`` that must not run, if there is one.
+
+    Args:
+        command: the shell command as the tool call spelled it.
+        cwd: the working directory the harness reported, or None when it
+            reported none.
+        root: the repository root, which ``frontend/`` hangs off.
+
+    Returns:
+        The violation to answer with, or None when nothing in the
+        command is this guard's business.
+    """
+    start = _known_directory(cwd)
+    directory = start
+    stack: list[PurePosixPath | None] = []
+    for segment in segments(command):
+        for _ in range(segment.opens):
+            stack.append(directory)
+        program = segment.program
+        if program is not None:
+            violation = _violation(segment, program, directory, root,
+                                   start)
+            if violation is not None:
+                return violation
+            if program.text == "cd":
+                directory = _moved(directory, segment.operands)
+        for _ in range(segment.closes):
+            directory = stack.pop() if stack else directory
+    return None
+
+
+def segments(command: str) -> tuple[Segment, ...]:
+    """Cut a command line into the commands it would run, in order.
+
+    Splits on ``&&``, ``||``, ``;``, ``|``, ``&`` and newlines outside
+    quotes, keeps ``(`` and ``)`` as words of their own, and drops
+    heredoc bodies — those are data the command hands to a program, not
+    commands this shell runs.
+
+    Args:
+        command: the shell command as the tool call spelled it.
+
+    Returns:
+        One segment per command, empty ones dropped.
+    """
+    return tuple(_cut(_without_heredoc_bodies(command)))
+
+
+def _violation(segment: Segment, program: Word,
+               directory: PurePosixPath | None, root: Path,
+               start: PurePosixPath | None) -> Violation | None:
+    """Whether this segment's program may run where it would run."""
+    if program.text == PINNED_PROGRAM:
+        if _inside_frontend(directory, root):
+            return None
+        return Violation(program=program.text, pinned=True,
+                         directory=_named(directory, root),
+                         correction=_correction(segment, False, root,
+                                                start))
+    if program.text in UNPINNED_PROGRAMS:
+        return Violation(program=program.text, pinned=False,
+                         directory=_named(directory, root),
+                         correction=_correction(segment, True, root,
+                                                start))
+    return None
+
+
+def _correction(segment: Segment, insert_pin: bool, root: Path,
+                start: PurePosixPath | None) -> str:
+    """The command to send instead, from where the next call starts.
+
+    The prefix follows the harness's working directory rather than the
+    segment's, because that is where the agent will send this from: a
+    call already made from ``frontend/`` needs no ``cd``, and one made
+    from ``backend/`` needs a different one than from the root.
+    """
+    command = segment.call
+    if insert_pin:
+        command = f"{PINNED_PROGRAM} {command}"
+    prefix = _reach_frontend(root, start)
+    return command if prefix is None else f"cd {prefix} && {command}"
+
+
+def _reach_frontend(root: Path, start: PurePosixPath | None) -> str | None:
+    """How to get to ``frontend/`` from where the call was made.
+
+    Returns:
+        The argument for ``cd``, or None when the call was already made
+        in ``frontend/`` itself.
+    """
+    frontend = PurePosixPath(root.as_posix()) / FRONTEND
+    if start is None:
+        return frontend.as_posix()
+    if start == frontend:
+        return None
+    return posixpath.relpath(frontend.as_posix(), start.as_posix())
+
+
+def _known_directory(cwd: str | None) -> PurePosixPath | None:
+    """The reported working directory, when it is one this can use."""
+    if not cwd or not cwd.startswith("/"):
+        return None
+    return PurePosixPath(posixpath.normpath(cwd))
+
+
+def _moved(directory: PurePosixPath | None,
+           operands: tuple[Word, ...]) -> PurePosixPath | None:
+    """Where a ``cd`` leaves the working directory.
+
+    Anything but exactly one literal operand leaves it unknown: no
+    argument is ``$HOME``, ``-`` is the previous directory, and a word
+    the shell would expand is not a path this can follow. An absolute
+    target is knowable again even from an unknown directory.
+    """
+    if len(operands) != 1 or not operands[0].literal:
+        return None
+    target = operands[0].text
+    if target.startswith("-"):
+        return None
+    if target.startswith("/"):
+        return PurePosixPath(posixpath.normpath(target))
+    if directory is None:
+        return None
+    return PurePosixPath(posixpath.normpath(f"{directory}/{target}"))
+
+
+def _inside_frontend(directory: PurePosixPath | None, root: Path) -> bool:
+    """Whether the pin applies where this directory sits."""
+    if directory is None:
+        return False
+    frontend = PurePosixPath(root.as_posix()) / FRONTEND
+    return directory == frontend or frontend in directory.parents
+
+
+def _named(directory: PurePosixPath | None, root: Path) -> str | None:
+    """A directory as the repository names it, for the reason line."""
+    if directory is None:
+        return None
+    top = PurePosixPath(root.as_posix())
+    if directory == top:
+        return "the repository root"
+    if top in directory.parents:
+        return directory.relative_to(top).as_posix() + "/"
+    return directory.as_posix()
+
+
+def _is_prefix(word: Word) -> bool:
+    """Whether this word stands in front of a command rather than being one."""
+    return (word.text in ("(", ")") or word.text in PREFIX_WORDS
+            or _is_assignment(word))
+
+
+def _is_assignment(word: Word) -> bool:
+    """Whether a word is a ``NAME=value`` prefix rather than a command."""
+    name, separator, _ = word.text.partition("=")
+    if not separator or not name:
+        return False
+    return all(character in _ASSIGNMENT_CHARACTERS for character in name)
+
+
+def _without_heredoc_bodies(command: str) -> str:
+    """The command with everything a heredoc feeds a program removed.
+
+    A body is text, and a line of it that happens to start with
+    ``flutter`` runs nothing. Leaving it in would make the guard reject
+    what a command writes, which is the false positive that gets a guard
+    disabled.
+    """
+    lines = command.splitlines()
+    kept: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        kept.append(line)
+        index += 1
+        delimiter = _heredoc_delimiter(line)
+        if delimiter is None:
+            continue
+        while index < len(lines) and lines[index].strip() != delimiter:
+            index += 1
+        index += 1
+    return "\n".join(kept)
+
+
+def _heredoc_delimiter(line: str) -> str | None:
+    """The word a heredoc opened on this line ends at, if it opened one."""
+    marker = line.find("<<")
+    if marker < 0:
+        return None
+    rest = line[marker + 2:].lstrip("-").strip()
+    if not rest or rest.startswith("<"):
+        return None
+    word = rest.split()[0]
+    return word.strip("'\"")
+
+
+def _cut(command: str) -> list[Segment]:
+    """Scan the command once, emitting a segment per operator."""
+    found: list[Segment] = []
+    words: list[Word] = []
+    start = 0
+    index = 0
+    while index < len(command):
+        character = command[index]
+        if character in " \t\r":
+            index += 1
+            continue
+        operator = _operator_at(command, index)
+        if operator is not None:
+            found.append(_segment(words, command[start:index], start))
+            words = []
+            index += len(operator)
+            start = index
+            continue
+        if character in "()":
+            words.append(Word(text=character, literal=True, start=index))
+            index += 1
+            continue
+        word, index = _word_at(command, index)
+        words.append(word)
+    found.append(_segment(words, command[start:], start))
+    return [segment for segment in found if segment.words]
+
+
+def _operator_at(command: str, index: int) -> str | None:
+    """The operator starting here, longest first, or None."""
+    for operator in _OPERATORS:
+        if command.startswith(operator, index):
+            return operator
+    return None
+
+
+def _word_at(command: str, index: int) -> tuple[Word, int]:
+    """Read one word, and say where it ended.
+
+    Quoting is removed from the text, because ``cd "frontend"`` names
+    the same directory as ``cd frontend``. What is *not* removed is the
+    record that the shell would have expanded something: a word holding
+    a substitution or a variable stays non-literal however it is quoted,
+    since its text is not the path it will become.
+    """
+    text: list[str] = []
+    literal = True
+    start = index
+    while index < len(command):
+        character = command[index]
+        if character in " \t\r()" or _operator_at(command, index):
+            break
+        if character == "\\":
+            if index + 1 < len(command):
+                text.append(command[index + 1])
+                index += 2
+                continue
+            index += 1
+            continue
+        if character == "'":
+            quoted, index = _until(command, index + 1, "'")
+            text.append(quoted)
+            continue
+        if character == '"':
+            quoted, index = _until(command, index + 1, '"')
+            text.append(quoted)
+            literal = literal and not _expands(quoted)
+            continue
+        if character == "$" and command.startswith("$(", index):
+            substitution, index = _balanced(command, index + 2)
+            text.append(f"$({substitution})")
+            literal = False
+            continue
+        if character == "`":
+            quoted, index = _until(command, index + 1, "`")
+            text.append(f"`{quoted}`")
+            literal = False
+            continue
+        text.append(character)
+        literal = literal and not _expands(character)
+        index += 1
+    return Word(text="".join(text), literal=literal, start=start), index
+
+
+def _until(command: str, index: int, closing: str) -> tuple[str, int]:
+    """Everything up to the closing quote; an unclosed one runs to the end."""
+    end = command.find(closing, index)
+    if end < 0:
+        return command[index:], len(command)
+    return command[index:end], end + 1
+
+
+def _balanced(command: str, index: int) -> tuple[str, int]:
+    """Everything up to the ``)`` that closes a ``$(``, nesting counted."""
+    depth = 1
+    start = index
+    while index < len(command):
+        if command[index] == "(":
+            depth += 1
+        elif command[index] == ")":
+            depth -= 1
+            if depth == 0:
+                return command[start:index], index + 1
+        index += 1
+    return command[start:], len(command)
+
+
+def _expands(text: str) -> bool:
+    """Whether the shell would turn this text into something else."""
+    return any(character in text for character in _EXPANSIONS)
+
+
+def _segment(words: list[Word], source: str, offset: int) -> Segment:
+    """One segment, with its words placed in its own trimmed source.
+
+    The words carry offsets into the whole command line; a segment is
+    quoted back on its own, so they are rebased onto what it kept.
+    """
+    lead = len(source) - len(source.lstrip())
+    base = offset + lead
+    placed = tuple(replace(word, start=word.start - base)
+                   for word in words)
+    return Segment(words=placed, source=source.strip())

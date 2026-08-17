@@ -7,6 +7,9 @@ a group is one ``add_parser`` call plus a handler inside that group.
 
 A group loads what it needs itself. The roadmap is not loaded here,
 because a group that has no roadmap to read must not pay for one.
+
+Not every group reads a record. ``guard`` answers the harness rather
+than a person, and its only input is the payload on its stdin.
 """
 
 from __future__ import annotations
@@ -16,10 +19,11 @@ import sys
 
 from .errors import CairnError
 from .exits import EXIT_ERROR
+from .guard import cli as guard_cli
 from .roadmap import cli as roadmap_cli
 from .task import cli as task_cli
 
-GROUPS = (roadmap_cli, task_cli)
+GROUPS = (roadmap_cli, task_cli, guard_cli)
 
 
 def main(argv: list[str]) -> int:

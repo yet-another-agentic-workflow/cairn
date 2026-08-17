@@ -25,6 +25,7 @@ bin/cairn task path F048
 | --------- | -------------- | -------------------------------- |
 | `roadmap` | `doc/roadmap/` | [doc/roadmap.md](doc/roadmap.md) |
 | `task`    | one task, and every tracked file | [doc/task.md](doc/task.md) |
+| `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
 
 ## The commit hook
 
@@ -42,6 +43,26 @@ Worktrees sharing one `.git` are turned on together. What the hook
 enforces, and the one file exempt from it, is in
 [doc/task.md](doc/task.md).
 
+## The tool hook
+
+`guard bash` runs before every Bash call the agent makes, and refuses
+one that would run `fvm` outside `frontend/`, or `flutter` or `dart`
+without `fvm`. It is configured in the tracked `.claude/settings.json`,
+so every worktree reads the same hook, and it needs nothing installed —
+but Claude Code asks the maintainer to approve a project hook once per
+worktree, and until then the guard is inert. `/hooks` lists what a
+session actually loaded.
+
+A refusal names the command to send instead, so the agent corrects
+itself. What is refused, what passes, and what the guard cannot see is
+in [doc/guard.md](doc/guard.md).
+
+The two hooks are the same idea at two moments — a rule that was
+violated twice stops being prose and becomes something that fails
+([P003](../doc/principles/P003-repeated-violation-becomes-a-guard.md)).
+They share no code: one runs at commit time over the repository, the
+other before a tool call over one string.
+
 ## The command-tree convention
 
 > Every command sits under the noun it is about.
@@ -49,15 +70,16 @@ enforces, and the one file exempt from it, is in
 ```text
 cairn roadmap  status | next | overview | friction
 cairn task     new | path | organize | check | place | accept
+cairn guard    bash
 cairn adr      for | graph | check | audit
 cairn arch     check
 cairn context  <path>
 ```
 
-`roadmap`, and `task path`, `task organize`, `task check` and `task
-accept`, exist today. The rest is the planned tree and nothing else — no
-stub parsers, no placeholder modules — recorded here so that the tasks
-adding those commands do not each invent a shape.
+`roadmap`, `guard bash`, and `task path`, `task organize`, `task check`
+and `task accept`, exist today. The rest is the planned tree and nothing
+else — no stub parsers, no placeholder modules — recorded here so that
+the tasks adding those commands do not each invent a shape.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where
@@ -91,7 +113,8 @@ bin/
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
 │   ├── repository.py     REPOSITORY_ROOT, what git holds, and the writes
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
-│   └── task/             the task group; see doc/task.md
+│   ├── task/             the task group; see doc/task.md
+│   └── guard/            the tool hook; see doc/guard.md
 ├── doc/                  one reference file per group
 └── tests/                unittest, no third-party test dependency
 ```
@@ -134,6 +157,11 @@ precondition refuses. All three are answers rather than failures, which
 is why none of them is `1` — a script could not otherwise tell "not
 acceptable yet" from "git is missing".
 
+`guard bash` is the one command that returns `0` on every path,
+including its own failures. Its verdict is a payload the harness reads,
+and it runs in front of every Bash call: a guard that turned a bug of
+its own into a blocked call would be worse than no guard.
+
 ## Tests
 
 ```sh
@@ -146,11 +174,16 @@ defaults to is the one in this repository. That last one matters because
 every other test passes `--roadmap`, so without it the default could
 point at nothing and the suite would still be green.
 
-`test_task.py` carries the same kind of backstop for the guard: it runs
-the scan over this repository, and asks the same repository whether every
-task sits in the tier its status implies. The hook misses a commit made
-with `--no-verify` and every clone where it was never turned on; the
-suite does not.
+`test_task.py` carries the same kind of backstop for the commit hook: it
+runs the scan over this repository, and asks the same repository whether
+every task sits in the tier its status implies. The hook misses a commit
+made with `--no-verify` and every clone where it was never turned on;
+the suite does not.
+
+`test_guard.py` carries one too, for the same reason and the other hook:
+the four toolchain commands `CLAUDE.md` documents are asked of the real
+repository root, so a root that resolved anywhere would not pass
+unnoticed.
 
 Both backstops read. Neither calls `task organize` — a test that moved
 this repository's task directories would rewrite the tree as a side
