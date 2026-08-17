@@ -28,9 +28,11 @@ alternatives:
     rejected_because: >-
       It moves a mechanical check onto the maintainer, every time.
 derives:
+  - "T021 the path-reference guard"
   - "F064 fvm guard hook"
 binds:
   - .claude/**
+  - .githooks/**
   - CLAUDE.md
 ---
 

@@ -7,7 +7,8 @@ A cairn is a stack of stones earlier travellers leave so later ones find
 the way. That is what these records are for, and the later traveller is
 usually an agent.
 
-It needs Python 3 and PyYAML, and nothing else:
+It needs Python 3 and PyYAML, plus git for the commands that ask what the
+repository holds:
 
 ```sh
 pip install pyyaml        # or: apt install python3-yaml
@@ -17,11 +18,28 @@ pip install pyyaml        # or: apt install python3-yaml
 bin/cairn --help
 bin/cairn roadmap --help
 bin/cairn roadmap status
+bin/cairn task path F048
 ```
 
-| Group     | Reads         | Reference                          |
-| --------- | ------------- | ---------------------------------- |
-| `roadmap` | `doc/roadmap/`| [doc/roadmap.md](doc/roadmap.md)   |
+| Group     | Reads          | Reference                        |
+| --------- | -------------- | -------------------------------- |
+| `roadmap` | `doc/roadmap/` | [doc/roadmap.md](doc/roadmap.md) |
+| `task`    | one task, and every tracked file | [doc/task.md](doc/task.md) |
+
+## The commit hook
+
+`task check` also runs before every commit, so that a task named by its
+directory cannot reach a commit unnoticed. The hook script is tracked —
+`.githooks/pre-commit` — and turning it on is once per clone, because
+`core.hooksPath` is git config rather than repository content:
+
+```sh
+bin/cairn task check --install-hook
+```
+
+Worktrees sharing one `.git` are turned on together. What the hook
+enforces, and the one file exempt from it, is in
+[doc/task.md](doc/task.md).
 
 ## The command-tree convention
 
@@ -29,15 +47,16 @@ bin/cairn roadmap status
 
 ```text
 cairn roadmap  status | next | overview | friction
-cairn task     new | path | place | accept | archive
+cairn task     new | path | check | place | accept | archive
 cairn adr      for | graph | check | audit
 cairn arch     check
 cairn context  <path>
 ```
 
-Only `roadmap` exists today. The rest is the planned tree and nothing
-else — no stub parsers, no placeholder modules — recorded here so that
-the tasks adding those commands do not each invent a shape.
+`roadmap`, and `task path` and `task check`, exist today. The rest is the
+planned tree and nothing else — no stub parsers, no placeholder modules —
+recorded here so that the tasks adding those commands do not each invent
+a shape.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where
@@ -69,10 +88,16 @@ bin/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   └── roadmap/          the roadmap group; see doc/roadmap.md
+│   ├── repository.py     REPOSITORY_ROOT, and what git says it holds
+│   ├── roadmap/          the roadmap group; see doc/roadmap.md
+│   └── task/             the task group; see doc/task.md
 ├── doc/                  one reference file per group
 └── tests/                unittest, no third-party test dependency
 ```
+
+`repository.py` belongs to no group: the roadmap hangs off the repository
+root and the task group reports findings relative to it, so the root is
+one expression in one place.
 
 `cairn_lib` rather than `cairn`, because the package cannot share a name
 with the executable beside it.
@@ -93,10 +118,13 @@ to stderr and exits 1, so every group reports a failure the same way.
 | ---- | ---------------------------------------------------------- |
 | `0`  | the command succeeded                                       |
 | `1`  | the records could not be read, or the output not written    |
-| `2`  | `roadmap next` found no task it can recommend right now     |
+| `2`  | an answer of the group's own                                |
 
 `0` and `1` are in `exits.py` and belong to every group. A group may add
-codes above them for answers of its own; `2` is the only one so far.
+codes above them for answers of its own: `roadmap next` returns `2` when
+it has nothing to recommend, `task check` when it found a task named by
+its path. Both are answers rather than failures, which is why neither is
+`1`.
 
 ## Tests
 
@@ -109,3 +137,8 @@ that asking for no group fails cleanly, and that the roadmap the tool
 defaults to is the one in this repository. That last one matters because
 every other test passes `--roadmap`, so without it the default could
 point at nothing and the suite would still be green.
+
+`test_task.py` carries the same kind of backstop for the guard: it runs
+the scan over this repository and fails on a finding. The hook misses a
+commit made with `--no-verify` and every clone where it was never turned
+on; the suite does not.

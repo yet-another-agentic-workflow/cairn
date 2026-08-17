@@ -32,6 +32,7 @@ alternatives:
       An agent does not grep for something whose existence it does not
       suspect. The failure is silent and looks like a confident answer.
 derives:
+  - "T021 cairn task path|check"
   - "F066 cairn adr for|graph|check"
   - "F069 cairn context"
   - "F070 cairn arch check"

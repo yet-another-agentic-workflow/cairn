@@ -17,8 +17,9 @@ import sys
 from .errors import CairnError
 from .exits import EXIT_ERROR
 from .roadmap import cli as roadmap_cli
+from .task import cli as task_cli
 
-GROUPS = (roadmap_cli,)
+GROUPS = (roadmap_cli, task_cli)
 
 
 def main(argv: list[str]) -> int:
