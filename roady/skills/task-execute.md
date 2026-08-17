@@ -12,6 +12,18 @@ ready → in-progress → review
 
 ## What to read
 
+```sh
+bin/cairn context <path>...
+```
+
+**First, for every path the plan names.** One command for the slice the
+file is in and what that slice may reach, the decisions and principles
+that bind it, the traps aimed at it, and the other unfinished tasks
+already in it — four reads and a hope, in one answer. The query does not
+have to exist, which is the case that matters: the file you are about to
+add is a valid question. It names what to open next rather than inlining
+it, so the pages below and the ones it prints are the reading.
+
 `bin/cairn task path <ID>` prints the task's directory. A `ready` task
 sits in the working set, at the top of `tasks/`; do not assume the tier,
 and never write the path into a file.

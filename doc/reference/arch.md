@@ -2,14 +2,16 @@
 
 One query over the slice registries — `frontend/doc/slices/` and
 `backend/doc/slices/` — against the schema they share,
-[`doc/architecture/slices/schema.yml`](../../doc/architecture/slices/schema.yml).
+[`doc/architecture/slices/schema.yml`](../../doc/architecture/slices/schema.yml),
+and over the traps in the documentation against
+[`doc/architecture/traps/schema.yml`](../../doc/architecture/traps/schema.yml).
 The group writes nothing. Installation and the shape of the tool are in
 [`../README.md`](../README.md); the overview above this reference is
 [the toolbox](../../doc/toolbox.md).
 
 | Command            | Answers                                          |
 | ------------------ | ------------------------------------------------ |
-| `cairn arch check` | "Do the registries still describe the code?"     |
+| `cairn arch check` | "Do the registries and the traps still describe the code?" |
 
 ```sh
 bin/cairn arch --help
@@ -27,8 +29,8 @@ bin/cairn arch check
 bin/cairn arch check --json
 ```
 
-Seven groups of rule over sixteen slices, one finding per line, each
-naming the file that carries it:
+Eight groups of rule over sixteen slices and every trap, one finding per
+line, each naming the file that carries it:
 
 ```text
 frontend/doc/slices/notes/meta.yml: may_depend_on sync: via 'frontend/lib/sync/ports/**' names nothing that exists
@@ -44,6 +46,7 @@ frontend/lib/notes/presentation/search/search_field.dart: no slice of the fronte
 | `ports`    | a `via` or an `import` naming nothing that exists, a `via` naming a path the target slice does not own, a `from` that is not a path the slice owns |
 | `children` | a child depending on a slice its parent may not            |
 | `docs`     | a `doc` path that is not tracked                           |
+| `traps`    | a `trap:` block that will not parse, has no heading above it, carries no `binds` or an undeclared key, binds a glob matching no tracked file, or sits in a markdown file outside the scanned roots |
 
 Nothing found prints `no findings` and exits `0`. Anything found prints
 the findings on stdout and one summary line on stderr, and exits `2` — a
@@ -81,6 +84,32 @@ a declaration inside one of the files under that package. The second half
 is load-bearing on the server, where Kotlin lets a file hold more than
 one class — `RegistrationPolicy` lives in `RegistrationProperties.kt`.
 
+### Why the traps are checked here
+
+A trap is a heading, a fenced `yaml` block carrying `binds:`, and the
+prose below it, written in the document its subject already has —
+[`doc/architecture/traps/schema.yml`](../../doc/architecture/traps/schema.yml)
+is the format, and [`context`](context.md#how-a-trap-is-matched) is what
+reads it. It gets no group of its own for three reasons: it is an
+architecture record with `binds` globs, this check already joins globs
+against tracked files, and riding along puts the format in the
+pre-commit hook before `D012` writes the first entry.
+
+One rule is worth naming. **A `trap:` block outside the scanned roots is
+a finding, not a silent miss** — a trap nothing surfaces is the failure
+the whole format exists to prevent. So every tracked markdown file is
+read, not only the ones under the roots. The two exclusions the schema
+declares, task directories and design notes, are carved out of the
+question entirely: a block in either is neither a trap nor a finding,
+because both are working documents where the format is routinely quoted.
+
+Fences nest by length, so a three-backtick block inside a four-backtick
+fence is quoted rather than declared. Without that, every page
+explaining the format would register a trap nobody wrote.
+
+Over today's corpus this group reports nothing, because no trap has been
+written in the format yet. That is `D012`.
+
 ### The hook
 
 `.githooks/pre-commit` runs `task check`, then `adr check`, then this, so
@@ -98,12 +127,19 @@ fix is one line in one `meta.yml`.
 ```text
 bin/cairn_lib/arch/
 ├── model.py      Slice, Dependency, ApprovedException, Registry,
-│                 Vocabulary, Architecture
-├── loading.py    schema.yml -> the registries, and their slices
+│                 Vocabulary, Trap, TrapFormat, Architecture
+├── loading.py    both schemas -> the registries, their slices, the traps
+├── traps.py      the markdown walk: fences, headings, and the binding
 ├── checking.py   the rules, each naming the file and what is wrong
 ├── errors.py     ArchError, so the top level reports it like any group
 └── cli.py        add_group(), the handler, and both renderings
 ```
+
+`Architecture.owning(path)` and `.overlapping(query)` are the two
+ownership questions, on the model rather than in `checking.py`, because
+`cairn context` asks the same two. The first answers about one file with
+the deepest claim winning; the second about everything at or below a
+directory.
 
 It reuses `adr/globs.py` rather than carrying a second matcher: `owns`,
 `binds` and `via` are the same kind of glob, and two matchers would drift
@@ -137,14 +173,15 @@ of the registry is still checked.
 python3 -m unittest discover -s bin/tests
 ```
 
-`test_arch.py` writes fixtures into a temporary registry carrying this
-repository's real `schema.yml`, with one substitution: its `registries:`
-block, which names directories that only exist here. Every rule is
-therefore checked against the vocabulary that ships.
+`test_arch.py` writes fixtures into a temporary registry carrying both
+of this repository's real schemas, with one substitution: the
+`registries:` block, which names directories that only exist here. Every
+rule is therefore checked against the vocabulary that ships.
 
 Its backstops run over this repository — the check finds nothing, every
-declared root holds tracked files, every slice carries both halves, and
-the approved-exception count is asserted at two. That last one is a
+declared root holds tracked files, every slice carries both halves,
+every trap binds a path this repository tracks, and the
+approved-exception count is asserted at two. That last one is a
 ratchet rather than a fact: raising it means editing a test, which is
 where a decision to tolerate one more reach-through should have to be
 made.

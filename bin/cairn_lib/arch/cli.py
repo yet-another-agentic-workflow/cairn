@@ -3,7 +3,10 @@
 ``check`` reads both registries against the schema they share and
 reports what has stopped being true — a field the schema does not allow,
 two slices owning one path, a path no slice owns, a port that no longer
-exists. The pre-commit hook runs it after ``adr check``.
+exists. It reads the traps in the same pass, because a trap is a
+binding over paths like the rest and the failure is the same one: a
+record that has stopped describing what is there. The pre-commit hook
+runs it after ``adr check``.
 
 It reads no imports. Comparing `may_depend_on` against the imports that
 actually exist is `F070`, and doing it here would remove that task's
@@ -52,9 +55,9 @@ def add_group(groups) -> None:
 
 
 def _run_check(arguments) -> int:
-    architecture = load_architecture(REPOSITORY_ROOT)
     tracked = tuple(path.as_posix()
                     for path in tracked_files(REPOSITORY_ROOT))
+    architecture = load_architecture(REPOSITORY_ROOT, tracked)
     findings = checking.check(architecture, tracked)
     if arguments.json:
         print(json.dumps({"findings": [{"path": finding.path,

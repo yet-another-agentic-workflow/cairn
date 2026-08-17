@@ -8,6 +8,8 @@ Groups:
     roadmap     questions about the backlog in doc/roadmap/
     task        where one task sits, and the rule that says so
     adr         what binds this path, and what rests on this claim
+    arch        whether the slice registries still describe the code
+    context     everything that governs a path, in one answer
     guard       what the harness refuses before it runs
 
 Usage:
@@ -24,6 +26,8 @@ Usage:
     bin/cairn adr rests-on <ID>#<claim> [--json]
     bin/cairn adr check [--json]
     bin/cairn adr list [--table | --json]
+    bin/cairn arch check [--json]
+    bin/cairn context <path>... [--json]
     bin/cairn guard bash < payload.json
 
 Exit codes:

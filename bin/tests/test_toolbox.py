@@ -7,6 +7,13 @@ Backward, every ``bin/cairn`` invocation the page carries names a
 command that exists, so a renamed or withdrawn command cannot leave a
 row behind that still reads as true.
 
+A group that registers no subcommand is read as a bare verb: what
+follows it is an argument, so ``bin/cairn <group>`` is the invocation a
+row has to carry, and the token after it is not asked to resolve.
+Without that, ``context``'s own row would fail the backward check while
+the forward check never asked for it — the one command in the tree the
+backstop could not see.
+
 This reads the tree rather than ``--help`` text. Parsing help output is
 what ``test_cairn.py`` does for its own purpose; here it would make a
 documentation test depend on argparse's line wrapping, and a page that
@@ -38,6 +45,7 @@ REFERENCE_PAGES = ("bin/doc/roadmap.md",
                    "bin/doc/task.md",
                    "bin/doc/adr.md",
                    "bin/doc/arch.md",
+                   "bin/doc/context.md",
                    "bin/doc/guard.md")
 
 # ``bin/cairn <group> <command>``, both bare words, on one line. The scan
@@ -79,11 +87,21 @@ def canonical(parser: argparse.ArgumentParser):
         yield name, subparser
 
 
-def shipped_commands() -> list[tuple[str, str]]:
-    """Every ``(group, command)`` that ships, under its canonical name."""
-    return [(group, command)
-            for group, group_parser in canonical(build_parser())
-            for command, _ in canonical(group_parser)]
+def shipped_invocations() -> list[str]:
+    """Every invocation a row has to carry, under its canonical name.
+
+    A group holding commands contributes one per command; a bare verb
+    contributes itself, because there is no second word to name it by.
+    """
+    found: list[str] = []
+    for group, group_parser in canonical(build_parser()):
+        commands = [command for command, _ in canonical(group_parser)]
+        if not commands:
+            found.append(f"bin/cairn {group}")
+            continue
+        found.extend(f"bin/cairn {group} {command}"
+                     for command in commands)
+    return found
 
 
 def registered_commands() -> set[tuple[str, str]]:
@@ -91,6 +109,12 @@ def registered_commands() -> set[tuple[str, str]]:
     return {(group, command)
             for group, group_parser in subparsers(build_parser())
             for command, _ in subparsers(group_parser)}
+
+
+def bare_groups() -> set[str]:
+    """The groups whose next token is an argument, not a command."""
+    return {group for group, group_parser in subparsers(build_parser())
+            if not list(subparsers(group_parser))}
 
 
 class EveryCommandHasARowTest(unittest.TestCase):
@@ -101,9 +125,8 @@ class EveryCommandHasARowTest(unittest.TestCase):
     def test_every_shipped_command_is_named_on_the_page(self):
         text = toolbox_text()
 
-        for group, command in shipped_commands():
-            invocation = f"bin/cairn {group} {command}"
-            with self.subTest(command=f"{group} {command}"):
+        for invocation in shipped_invocations():
+            with self.subTest(command=invocation):
                 # assertTrue, not assertIn: the haystack is the whole
                 # page, and a failure that prints it hides the one line
                 # it is about.
@@ -114,15 +137,22 @@ class EveryCommandHasARowTest(unittest.TestCase):
 
     def test_the_tree_is_reachable_and_not_empty(self):
         """A walk that found nothing would pass the check above."""
-        self.assertGreater(len(shipped_commands()), 1)
+        self.assertGreater(len(shipped_invocations()), 1)
+
+    def test_a_bare_verb_is_asked_for_a_row_of_its_own(self):
+        """The group with no subcommand is the one this would miss."""
+        self.assertIn("bin/cairn context", shipped_invocations())
 
 
 class EveryRowNamesARealCommandTest(unittest.TestCase):
 
     def test_every_invocation_on_the_page_resolves(self):
         known = registered_commands()
+        bare = bare_groups()
 
         for group, command in INVOCATION.findall(toolbox_text()):
+            if group in bare:
+                continue    # what follows a bare verb is a path
             with self.subTest(invocation=f"{group} {command}"):
                 self.assertIn((group, command), known,
                               "doc/toolbox.md names a command the tree "

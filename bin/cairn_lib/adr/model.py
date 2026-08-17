@@ -276,3 +276,25 @@ class Corpus:
     def decisions(self) -> tuple[Record, ...]:
         return tuple(record for record in self.ordered
                      if record.is_decision)
+
+    def binding(self, query: str) -> tuple[tuple[Record,
+                                                 tuple[str, ...]], ...]:
+        """Every record with a ``binds`` glob that could cover this path.
+
+        The filter P001 says an agent should never compute for itself.
+        It sits on the corpus rather than in a command because two
+        commands ask it — ``adr for``, and ``cairn context`` — and two
+        loops would drift in exactly the cases that are hard to notice.
+
+        Args:
+            query: a file or a directory, repo-relative. It does not
+                have to exist; asking about a file you are adding is the
+                main case.
+
+        Returns:
+            One pair per matching record, in file order: the record, and
+            the globs that brought it in. Empty means nothing binds it.
+        """
+        found = ((record, record.binding_globs(query))
+                 for record in self.ordered)
+        return tuple((record, globs) for record, globs in found if globs)

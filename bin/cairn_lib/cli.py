@@ -10,6 +10,9 @@ because a group that has no roadmap to read must not pay for one.
 
 Not every group reads a record. ``guard`` answers the harness rather
 than a person, and its only input is the payload on its stdin.
+``context`` owns no data at all: it asks the other groups' loaders one
+question each and joins the answers, which is why it is the one group
+that is a bare verb rather than a noun.
 """
 
 from __future__ import annotations
@@ -19,13 +22,15 @@ import sys
 
 from .adr import cli as adr_cli
 from .arch import cli as arch_cli
+from .context import cli as context_cli
 from .errors import CairnError
 from .exits import EXIT_ERROR
 from .guard import cli as guard_cli
 from .roadmap import cli as roadmap_cli
 from .task import cli as task_cli
 
-GROUPS = (roadmap_cli, task_cli, adr_cli, arch_cli, guard_cli)
+GROUPS = (roadmap_cli, task_cli, adr_cli, arch_cli, context_cli,
+          guard_cli)
 
 
 def main(argv: list[str]) -> int:

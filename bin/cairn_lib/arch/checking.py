@@ -1,6 +1,6 @@
-"""Is each registry still true?
+"""Is each registry still true, and is each trap still findable?
 
-Seven groups of rule over sixteen slices, deterministic and in
+Eight groups of rule over sixteen slices, deterministic and in
 milliseconds, so that a registry which has stopped describing the code
 cannot reach a commit unnoticed:
 
@@ -17,13 +17,21 @@ ports      a via or an import naming nothing, or naming something the
            target slice does not own
 children   a child depending on a slice its parent may not
 docs       a doc path that is not tracked
+traps      a trap: block that will not read, has no heading to name it,
+           binds nothing tracked, or sits where nothing looks for it
 ```
 
-The vocabulary comes from `doc/architecture/slices/schema.yml` rather
-than from constants here, so adding a field to the schema does not need
-a code change to stop this calling it unknown. What stays in code is the
-part a schema cannot express: what containment means, which claim wins
-when two match, and the joins against what git tracks.
+**Traps ride along here rather than in a group of their own.** A trap is
+an architecture record with `binds:` globs, this check already joins
+globs against tracked files, and riding along puts the format in the
+pre-commit hook before `D012` writes the first entry.
+
+The vocabulary comes from `doc/architecture/slices/schema.yml` and
+`doc/architecture/traps/schema.yml` rather than from constants here, so
+adding a field to either does not need a code change to stop this
+calling it unknown. What stays in code is the part a schema cannot
+express: what containment means, which claim wins when two match, and
+the joins against what git tracks.
 
 **Nothing here reads an import.** Comparing the rule against the imports
 that actually exist is `F070`; this checks the registry against itself
@@ -46,6 +54,8 @@ from .model import (
     Dependency,
     Registry,
     Slice,
+    Trap,
+    TrapFormat,
 )
 
 # What a fully qualified class is declared as, in either language. A port
@@ -101,6 +111,7 @@ def check(architecture: Architecture,
         findings.extend(_doc_rules(entry, known))
     findings.extend(_duplicate_rules(architecture))
     findings.extend(_coverage_rules(architecture, known))
+    findings.extend(_trap_rules(architecture, known))
     return tuple(findings)
 
 
@@ -244,7 +255,7 @@ def _owns_rules(architecture: Architecture, entry: Slice,
     if parent is None:
         return
     for path in sorted(tracked):
-        if not _owned_by(entry, path) or _owned_by(parent, path):
+        if not entry.claims(path) or parent.claims(path):
             continue
         yield Finding(entry.path, "owns",
                       f"owns {path}, which its parent '{parent.id}' does "
@@ -263,15 +274,12 @@ def _coverage_rules(architecture: Architecture,
     if not tracked:
         return
     for registry in architecture.registries:
-        within = architecture.within(registry.name)
         for path in sorted(path for path in tracked
                            if registry.covers(path)):
-            owners = [entry for entry in within
-                      if _owned_by(entry, path)]
-            if not owners:
+            claimants = architecture.owning(path, registry.name)
+            if not claimants:
                 yield _unowned(registry, path)
                 continue
-            claimants = _deepest(architecture, owners)
             if len(claimants) > 1:
                 named = ", ".join(sorted(one.id for one in claimants))
                 yield Finding(claimants[0].path, "owns",
@@ -283,15 +291,6 @@ def _unowned(registry: Registry, path: str) -> Finding:
     return Finding(path, "coverage",
                    f"no slice of the {registry.name} registry owns this "
                    f"path; add it to one slice's owns:")
-
-
-def _deepest(architecture: Architecture,
-             owners: list[Slice]) -> list[Slice]:
-    """Drop every owner that another owner sits inside."""
-    ancestors = {ancestor.key
-                 for entry in owners
-                 for ancestor in architecture.ancestors(entry)}
-    return [entry for entry in owners if entry.key not in ancestors]
 
 
 def _port_rules(architecture: Architecture, entry: Slice,
@@ -317,7 +316,7 @@ def _exception_port(architecture: Architecture, entry: Slice,
                      "approved_exceptions: import", tracked)
     if exception.origin is None:
         return
-    if not _owned_by(entry, exception.origin):
+    if not entry.claims(exception.origin):
         yield Finding(entry.path, "ports",
                       f"approved_exceptions: from "
                       f"'{exception.origin}' is not a path this slice "
@@ -340,7 +339,7 @@ def _port(architecture: Architecture, entry: Slice, target: Slice | None,
         return
     if target is None:
         return
-    outside = [path for path in found if not _owned_by(target, path)]
+    outside = [path for path in found if not target.claims(path)]
     if outside:
         yield Finding(entry.path, "ports",
                       f"{label}: '{port}' names {outside[0]}, which "
@@ -369,7 +368,7 @@ def _class_files(architecture: Architecture, target: Slice | None,
     fragment = f"/{package.replace('.', '/')}/"
     candidates = [path for path in sorted(tracked)
                   if fragment in f"/{path}"
-                  and (target is None or _owned_by(target, path))]
+                  and (target is None or target.claims(path))]
     named = [path for path in candidates
              if PurePosixPath(path).stem == name]
     if named:
@@ -417,5 +416,56 @@ def _doc_rules(entry: Slice,
                           f"doc: '{path}' is not a tracked file")
 
 
-def _owned_by(entry: Slice, path: str) -> bool:
-    return any(matches(glob, path) for glob in entry.owns)
+def _trap_rules(architecture: Architecture,
+                tracked: frozenset[str]) -> Iterator[Finding]:
+    """Can this trap still be found, and does it still bind anything?
+
+    A trap is prose plus one binding, so there is little to break — and
+    each way of breaking it ends with the same failure: a fact somebody
+    paid to learn that nothing shows the next reader.
+    """
+    trap_format = architecture.trap_format
+    for trap in architecture.traps:
+        if trap.reason is not None:
+            yield Finding(trap.location, "traps", trap.reason)
+            continue
+        if not trap_format.covers(trap.path):
+            yield Finding(trap.location, "traps", _misplaced(trap_format))
+            continue
+        if not trap.title:
+            yield Finding(trap.location, "traps",
+                          "no heading above the block; the heading is "
+                          "the trap's title, and where a reader is sent")
+        yield from _trap_fields(trap, trap_format)
+        yield from _trap_binds(trap, tracked)
+
+
+def _misplaced(trap_format: TrapFormat) -> str:
+    roots = ", ".join(f"{root}/" for root in trap_format.roots)
+    return (f"a trap: block here is surfaced by nothing; the scanned "
+            f"roots are {roots}")
+
+
+def _trap_fields(trap: Trap,
+                 trap_format: TrapFormat) -> Iterator[Finding]:
+    for name in trap_format.required_fields:
+        if not trap.fields.get(name):
+            yield Finding(trap.location, "traps",
+                          f"no {name}:, without which the trap answers "
+                          f"no question about a path")
+    known = frozenset(trap_format.known_fields)
+    for name in trap.fields:
+        if name not in known:
+            yield Finding(trap.location, "traps",
+                          f"unknown field '{name}'; the trap format "
+                          f"declares no such field")
+
+
+def _trap_binds(trap: Trap,
+                tracked: frozenset[str]) -> Iterator[Finding]:
+    if not tracked:
+        return
+    for glob in trap.binds:
+        if not any(matches(glob, path) for path in tracked):
+            yield Finding(trap.location, "traps",
+                          f"binds: '{glob}' matches no tracked file")

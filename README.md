@@ -21,6 +21,7 @@ bin/cairn roadmap status
 bin/cairn task path F048
 bin/cairn task new --type F --slug a-slug --title "A title" --dry-run
 bin/cairn adr for frontend/lib/notes
+bin/cairn context frontend/lib/notes/presentation/notes_list.dart
 ```
 
 | Group     | Reads          | Reference                        |
@@ -28,10 +29,11 @@ bin/cairn adr for frontend/lib/notes
 | `roadmap` | `doc/roadmap/` | [doc/roadmap.md](doc/roadmap.md) |
 | `task`    | one task, and every branch, tree and file | [doc/task.md](doc/task.md) |
 | `adr`     | `doc/adr/` and `doc/principles/` | [doc/adr.md](doc/adr.md) |
-| `arch`    | the two slice registries | [doc/arch.md](doc/arch.md) |
+| `arch`    | the two slice registries, and the traps | [doc/arch.md](doc/arch.md) |
+| `context` | all four of the above, keyed by a path | [doc/context.md](doc/context.md) |
 | `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
 
-Those five are the reference. The overview above them is
+Those six are the reference. The overview above them is
 [`doc/toolbox.md`](../doc/toolbox.md), which answers "which command
 answers which question" for every command this repository is run with —
 the toolchains and the by-hand checks as much as this tool.
@@ -41,9 +43,9 @@ the toolchains and the by-hand checks as much as this tool.
 `task check`, then `adr check`, then `arch check` run before every
 commit, so that a task named by its directory, a task in the wrong tier,
 an id two directories claim, a task and a milestone that contradict each
-other, a decision graph with a dangling reference or a cycle in it, and a
-slice registry that has stopped describing the code can none of them
-reach a commit unnoticed. The hook script is tracked —
+other, a decision graph with a dangling reference or a cycle in it, a
+slice registry that has stopped describing the code, and a trap bound to
+a path that moved can none of them reach a commit unnoticed. The hook script is tracked —
 `.githooks/pre-commit` — and turning it on is once per clone, because
 `core.hooksPath` is git config rather than repository content:
 
@@ -91,10 +93,10 @@ cairn context  <path>
 
 `roadmap`, `guard bash`, `task new`, `task path`, `task organize`,
 `task place`, `task check` and `task accept`, `adr for`, `adr graph`,
-`adr rests-on`, `adr check` and `adr list`, and `arch check`, exist
-today. The rest is the planned tree and nothing else — no stub parsers,
-no placeholder modules — recorded here so that the tasks adding those
-commands do not each invent a shape.
+`adr rests-on`, `adr check` and `adr list`, `arch check`, and `context`,
+exist today. The rest is the planned tree and nothing else — no stub
+parsers, no placeholder modules — recorded here so that the tasks adding
+those commands do not each invent a shape.
 
 The planned half stays here and reaches no further. `doc/toolbox.md`
 carries only what ships, so that a command without a row there can be
@@ -119,6 +121,11 @@ under any one group would hide it from the other three: nobody looks
 under `arch` for which tasks touch a file. A cross-cutting query is a
 better thing to name as an exception than to misfile.
 
+It owns no data to go with the exception: no loader, no format, no
+cache. Anything it needed that a group could answer was lifted into that
+group — `Corpus.binding` is called by `adr for` and by `context` alike —
+so the join can never disagree with the commands it joins.
+
 That is the exception's boundary too. A second bare verb wants a very
 good reason; the test it has to pass is `context`'s — that every group in
 the tree is one of its inputs, and none of them is its subject.
@@ -136,7 +143,8 @@ bin/
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
 │   ├── task/             the task group; see doc/task.md
 │   ├── adr/              the decision graph; see doc/adr.md
-│   ├── arch/             the slice registries; see doc/arch.md
+│   ├── arch/             the slice registries and the traps; see doc/arch.md
+│   ├── context/          the join over all four; see doc/context.md
 │   └── guard/            the tool hook; see doc/guard.md
 ├── doc/                  one reference file per group
 └── tests/                unittest, no third-party test dependency
@@ -225,10 +233,16 @@ to prevent.
 
 `test_arch.py` does the same for the registries: the check over this
 repository finds nothing, every declared root holds tracked files, every
-slice carries both its halves, and the approved-exception count is
-asserted at the number it stands at. That last one is a ratchet — one
-more tolerated reach-through means editing a test, which is where that
-decision belongs.
+slice carries both its halves, every trap binds a path this repository
+tracks, and the approved-exception count is asserted at the number it
+stands at. That last one is a ratchet — one more tolerated reach-through
+means editing a test, which is where that decision belongs.
+
+`test_context.py` needs no backstop of its own: what `context` reports
+is what the other three groups answered, and each of them is guarded
+where it lives. What it tests is the join — a directory that reaches
+seven slices, a path no slice owns, a path outside every registry — and
+it builds the model directly rather than writing a repository to read.
 
 Every backstop reads. None of them calls `task organize` or `task new` — a
 test that moved this repository's task directories, or created a task in

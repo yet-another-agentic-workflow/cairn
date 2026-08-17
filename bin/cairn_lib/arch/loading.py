@@ -5,6 +5,12 @@ module knows. Everything else follows from it: a registry is a
 directory, every directory below it is a slice, and a slice is the
 `meta.yml` inside it.
 
+The traps are the second half, and they hang off a schema of their own —
+a trap lives in the documentation rather than in a registry, so where to
+look is a different question with a different answer. Reading them needs
+the tracked file list, because a trap is looked for in what the
+repository holds rather than in what is lying in the working tree.
+
 A `meta.yml` that cannot be read does not stop the load. It is carried
 beside the slices as an :class:`Unreadable`, so ``check`` can report it
 and the rest of the registry is still checked.
@@ -13,6 +19,7 @@ and the rest of the registry is still checked.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Sequence
 
 try:
     import yaml
@@ -30,14 +37,21 @@ from .model import (
     Dependency,
     Registry,
     Slice,
+    TrapFormat,
     Unreadable,
     Vocabulary,
 )
+from .traps import TRAP_KEY, load_traps
 
 # The schema both registries are read against. Repo-relative, because it
 # is what says where the registries are and something has to say where
 # the schema is.
 SCHEMA_FILE = Path("doc") / "architecture" / "slices" / "schema.yml"
+
+# The other format this group reads: where a trap may live, and what its
+# block carries. A separate file because it is a separate record — a
+# trap belongs to a document, not to a registry.
+TRAP_SCHEMA_FILE = Path("doc") / "architecture" / "traps" / "schema.yml"
 
 # What a slice directory holds. The schema describes the shape in prose
 # (`slice_directory`); the file name itself lives here, the way the adr
@@ -52,24 +66,29 @@ _SOURCE_ROOTS = "source_roots"
 _TEST_ROOTS = "test_roots"
 
 
-def load_architecture(root: Path = REPOSITORY_ROOT) -> Architecture:
-    """Read every registry the schema declares, and their slices.
+def load_architecture(root: Path = REPOSITORY_ROOT,
+                      tracked: Sequence[str] = ()) -> Architecture:
+    """Read every registry the schema declares, their slices and the traps.
 
     Args:
-        root: the repository root, the one the schema hangs off.
+        root: the repository root, the one both schemas hang off.
+        tracked: every path git tracks, repo-relative. Without it the
+            traps come back empty, the same way the rules in ``check``
+            that join against the file system say nothing without it.
 
     Returns:
         An :class:`Architecture` carrying the registries in declaration
-        order, every slice in file order, and the vocabulary they were
-        read against.
+        order, every slice in file order, every trap in file order, and
+        the two vocabularies they were read against.
 
     Raises:
-        ArchError: the schema is missing, will not parse, declares no
+        ArchError: either schema is missing, will not parse, declares no
             registries, or names a directory that is not there.
     """
     schema = read_yaml_mapping(root / SCHEMA_FILE)
     vocabulary = _vocabulary(schema)
     registries = _registries(root, schema)
+    trap_format = _trap_format(read_yaml_mapping(root / TRAP_SCHEMA_FILE))
 
     slices: list[Slice] = []
     unreadable: list[Unreadable] = []
@@ -77,7 +96,9 @@ def load_architecture(root: Path = REPOSITORY_ROOT) -> Architecture:
         _read_registry(root, registry, slices, unreadable)
     return Architecture(root=root, registries=registries,
                         slices=tuple(slices), vocabulary=vocabulary,
-                        unreadable=tuple(unreadable))
+                        unreadable=tuple(unreadable),
+                        traps=load_traps(root, tracked, trap_format),
+                        trap_format=trap_format)
 
 
 def read_yaml_mapping(path: Path) -> dict:
@@ -115,6 +136,46 @@ def load_vocabulary(root: Path = REPOSITORY_ROOT) -> Vocabulary:
             slice.
     """
     return _vocabulary(read_yaml_mapping(root / SCHEMA_FILE))
+
+
+def load_trap_format(root: Path = REPOSITORY_ROOT) -> TrapFormat:
+    """Where a trap may live, and what its block carries.
+
+    Args:
+        root: the repository root.
+
+    Raises:
+        ArchError: the trap schema is missing, unparsable, or declares
+            neither the block's fields nor where they are scanned for.
+    """
+    return _trap_format(read_yaml_mapping(root / TRAP_SCHEMA_FILE))
+
+
+def _trap_format(schema: dict) -> TrapFormat:
+    """The trap schema as one vocabulary, read as data throughout."""
+    fields = _mapping(schema, TRAP_KEY, TRAP_SCHEMA_FILE)
+    required = _mapping(fields, "required_fields", TRAP_SCHEMA_FILE)
+    optional = fields.get("optional_fields")
+    scanned = _mapping(schema, "scanned", TRAP_SCHEMA_FILE)
+    return TrapFormat(
+        roots=_roots(scanned.get("roots")),
+        exclusions=_declared(scanned.get("exclusions")),
+        required_fields=tuple(required),
+        optional_fields=tuple(optional if isinstance(optional, dict)
+                              else {}),
+    )
+
+
+def _declared(value) -> tuple[str, ...]:
+    """A block written as a mapping of glob to reason, or as a list.
+
+    The exclusions carry the reason each one is there, which is the
+    whole point of writing them down; a list of bare globs is read too,
+    so the schema is not obliged to explain itself twice.
+    """
+    if isinstance(value, dict):
+        return tuple(str(name).strip() for name in value)
+    return _text_list(value)
 
 
 def _vocabulary(schema: dict) -> Vocabulary:
@@ -265,11 +326,11 @@ def _body(declared) -> dict:
     return declared if isinstance(declared, dict) else {}
 
 
-def _mapping(document: dict, key: str) -> dict:
+def _mapping(document: dict, key: str, source: Path = SCHEMA_FILE) -> dict:
     """One nested mapping, naming the schema when it is not there."""
     found = document.get(key)
     if not isinstance(found, dict):
-        raise ArchError(f"{SCHEMA_FILE} declares no {key} mapping")
+        raise ArchError(f"{source} declares no {key} mapping")
     return found
 
 

@@ -27,11 +27,13 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from cairn_lib.adr.globs import matches  # noqa: E402
 from cairn_lib.arch import checking  # noqa: E402
 from cairn_lib.arch.cli import EXIT_FINDINGS  # noqa: E402
 from cairn_lib.arch.errors import ArchError  # noqa: E402
 from cairn_lib.arch.loading import (  # noqa: E402
     SCHEMA_FILE,
+    TRAP_SCHEMA_FILE,
     load_architecture,
 )
 from cairn_lib.cli import main  # noqa: E402
@@ -39,6 +41,7 @@ from cairn_lib.exits import EXIT_OK  # noqa: E402
 from cairn_lib.repository import REPOSITORY_ROOT, tracked_files  # noqa: E402
 
 SCHEMA = REPOSITORY_ROOT / SCHEMA_FILE
+TRAP_SCHEMA = REPOSITORY_ROOT / TRAP_SCHEMA_FILE
 
 REGISTRY = "doc/slices"
 
@@ -63,6 +66,96 @@ TRACKED = ("src/notes/note.dart", "src/notes/data/notes_table.dart",
            "src/notes/editor/editor.dart")
 
 DROP = object()
+
+# A trap, and the ways of getting one wrong. Each is written into a page
+# that carries a title of its own, so the fenced block starts on line 5.
+TRAP_PAGE = "doc/architecture/theming.md"
+
+WELL_FORMED_BLOCK = """\
+```yaml
+trap:
+  binds:
+    - src/notes/note.dart
+```
+
+A shared colour role is not a shared colour: Material tints the bar and
+not the body behind it.
+"""
+
+WELL_FORMED = f"""\
+### AppBar applies surfaceTint at elevation 3
+
+{WELL_FORMED_BLOCK}"""
+
+GONE = WELL_FORMED.replace("src/notes/note.dart", "src/notes/gone.dart")
+
+UNPARSABLE = """\
+### AppBar applies surfaceTint at elevation 3
+
+```yaml
+trap:
+  binds: [unclosed
+```
+"""
+
+NO_BINDS = """\
+### AppBar applies surfaceTint at elevation 3
+
+```yaml
+trap:
+  binds:
+```
+"""
+
+EMPTY_BINDS = """\
+### AppBar applies surfaceTint at elevation 3
+
+```yaml
+trap:
+  binds: []
+```
+"""
+
+UNKNOWN_KEY = """\
+### AppBar applies surfaceTint at elevation 3
+
+```yaml
+trap:
+  binds:
+    - src/notes/note.dart
+  severity: high
+```
+"""
+
+# A `yaml` block is an example until its top-level key says otherwise.
+# The prose names the key, so the page is read rather than skipped.
+AN_EXAMPLE = """\
+### How a slice is written
+
+```yaml
+id: notes
+owns:
+  - src/notes/**
+```
+
+The `trap:` key is what marks a block, and this one carries none.
+"""
+
+# The page that explains the format. Fences nest by length, so the inner
+# block is content of the outer fence and declares nothing.
+QUOTED = """\
+### How a trap is written
+
+````text
+### AppBar applies surfaceTint at elevation 3
+
+```yaml
+trap:
+  binds:
+    - src/notes/note.dart
+```
+````
+"""
 
 NOTES = {
     "id": "notes",
@@ -103,13 +196,21 @@ def exception(imported: str, why: str = "Tolerated for now.",
 
 def write_registry(files: dict[str, str],
                    registries: dict | None = None) -> Path:
-    """A temporary registry carrying this repository's own vocabulary."""
+    """A temporary registry carrying this repository's own vocabulary.
+
+    Both schemas are copied, the slice one with its ``registries:``
+    block replaced. The trap format is copied unchanged: its roots are
+    documentation directories, which a fixture can create as easily as
+    this repository has them.
+    """
     root = Path(tempfile.mkdtemp())
     schema = yaml.safe_load(SCHEMA.read_text(encoding="utf-8"))
     schema["registries"] = registries or REGISTRIES
     (root / SCHEMA_FILE).parent.mkdir(parents=True)
     (root / SCHEMA_FILE).write_text(yaml.safe_dump(schema),
                                     encoding="utf-8")
+    (root / TRAP_SCHEMA_FILE).parent.mkdir(parents=True)
+    shutil.copyfile(TRAP_SCHEMA, root / TRAP_SCHEMA_FILE)
     (root / REGISTRY).mkdir(parents=True)
     for name, text in files.items():
         path = root / name
@@ -137,18 +238,19 @@ class RegistryTestCase(unittest.TestCase):
 
     def architecture(self, files: dict[str, str],
                      registries: dict | None = None,
-                     sources: dict[str, str] | None = None):
+                     sources: dict[str, str] | None = None,
+                     tracked=()):
         root = write_registry(files, registries)
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         for name, text in (sources or {}).items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        return load_architecture(root)
+        return load_architecture(root, tracked)
 
     def check(self, files: dict[str, str], tracked=TRACKED, **kwargs):
-        return checking.check(self.architecture(files, **kwargs),
-                              tracked)
+        architecture = self.architecture(files, tracked=tracked, **kwargs)
+        return checking.check(architecture, tracked)
 
     def check_slice(self, tracked=TRACKED, **overrides):
         """The two-slice registry with one field of `notes` changed."""
@@ -511,6 +613,116 @@ class CheckDocRulesTest(RegistryTestCase):
         self.assertEqual(messages(findings), [])
 
 
+class TrapTestCase(RegistryTestCase):
+    """A trap written into a page of the fixture registry's repository.
+
+    The trap format is copied from this repository unchanged, so the
+    roots and the two exclusions a fixture uses are the ones that ship.
+    """
+
+    def page(self, body: str) -> str:
+        return f"# Theming\n\n{body}\n"
+
+    def traps(self, body: str, path: str = TRAP_PAGE):
+        architecture = self.architecture(
+            {**both_slices(), path: self.page(body)},
+            tracked=(*TRACKED, path))
+        return architecture.traps
+
+    def trap_findings(self, body: str, path: str = TRAP_PAGE):
+        return self.check({**both_slices(), path: self.page(body)},
+                          tracked=(*TRACKED, path))
+
+
+class TrapLoadingTest(TrapTestCase):
+
+    def test_a_block_carries_its_heading_its_binding_and_its_prose(self):
+        found = self.traps(WELL_FORMED)[0]
+
+        self.assertEqual(found.title,
+                         "AppBar applies surfaceTint at elevation 3")
+        self.assertEqual(found.anchor,
+                         "appbar-applies-surfacetint-at-elevation-3")
+        self.assertEqual(found.binds, ("src/notes/note.dart",))
+        self.assertIn("shared colour role", found.body)
+        self.assertEqual(found.link, f"{TRAP_PAGE}#{found.anchor}")
+
+    def test_a_loaded_trap_answers_about_the_path_it_binds(self):
+        """The question `cairn context` asks of every trap it loads."""
+        found = self.traps(WELL_FORMED)[0]
+
+        self.assertEqual(found.binding_globs("src/notes/note.dart"),
+                         ("src/notes/note.dart",))
+        self.assertEqual(found.binding_globs("src/sync/sync.dart"), ())
+
+    def test_a_yaml_block_that_is_not_a_trap_is_not_one(self):
+        self.assertEqual(self.traps(AN_EXAMPLE), ())
+
+    def test_a_block_inside_a_longer_fence_is_quoted_not_declared(self):
+        """A page explaining the format must not register a trap."""
+        self.assertEqual(self.traps(QUOTED), ())
+
+    def test_a_block_in_an_excluded_directory_is_neither(self):
+        # The task directory is spelled without an id on purpose: a
+        # tracked file naming one is a `task check` finding.
+        for path in ("doc/design-notes/a-note.md",
+                     "doc/roadmap/tasks/a-task/30-plan.md"):
+            with self.subTest(path=path):
+                self.assertEqual(self.traps(WELL_FORMED, path), ())
+                self.assertEqual(messages(
+                    self.trap_findings(WELL_FORMED, path)), [])
+
+
+class CheckTrapRulesTest(TrapTestCase):
+
+    def test_a_well_formed_trap_is_no_finding(self):
+        self.assertEqual(messages(self.trap_findings(WELL_FORMED)), [])
+
+    def test_a_block_that_will_not_parse(self):
+        findings = self.trap_findings(UNPARSABLE)
+
+        self.assertEqual(rules(findings), ["traps"])
+        self.assertIn("will not parse", messages(findings)[0])
+
+    def test_a_block_with_no_binds(self):
+        findings = self.trap_findings(NO_BINDS)
+
+        self.assertIn("no binds:", messages(findings)[0])
+
+    def test_a_block_whose_binds_is_empty(self):
+        findings = self.trap_findings(EMPTY_BINDS)
+
+        self.assertIn("no binds:", messages(findings)[0])
+
+    def test_a_key_the_format_does_not_declare(self):
+        findings = self.trap_findings(UNKNOWN_KEY)
+
+        self.assertIn("unknown field 'severity'", messages(findings)[0])
+
+    def test_a_glob_that_matches_no_tracked_file(self):
+        findings = self.trap_findings(GONE)
+
+        self.assertIn("matches no tracked file", messages(findings)[0])
+
+    def test_a_block_with_no_heading_above_it(self):
+        findings = self.check(
+            {**both_slices(), TRAP_PAGE: WELL_FORMED_BLOCK},
+            tracked=(*TRACKED, TRAP_PAGE))
+
+        self.assertIn("no heading above the block", messages(findings)[0])
+
+    def test_a_block_in_a_file_no_root_covers(self):
+        findings = self.trap_findings(WELL_FORMED, "src/notes/theming.md")
+
+        self.assertEqual(rules(findings), ["traps"])
+        self.assertIn("surfaced by nothing", messages(findings)[0])
+
+    def test_a_finding_names_the_file_and_the_line(self):
+        findings = self.trap_findings(GONE)
+
+        self.assertEqual(findings[0].path, f"{TRAP_PAGE}:5")
+
+
 class CommandTest(unittest.TestCase):
     """The command, driven through the top-level parser.
 
@@ -546,9 +758,10 @@ class BackstopTest(unittest.TestCase):
     """
 
     def setUp(self):
-        self.architecture = load_architecture(REPOSITORY_ROOT)
         self.tracked = tuple(path.as_posix()
                              for path in tracked_files(REPOSITORY_ROOT))
+        self.architecture = load_architecture(REPOSITORY_ROOT,
+                                              self.tracked)
 
     def test_both_registries_describe_what_is_there(self):
         findings = checking.check(self.architecture, self.tracked)
@@ -572,6 +785,31 @@ class BackstopTest(unittest.TestCase):
                 page = f"{entry.directory}/{entry.id}.md"
                 self.assertIn(page, self.tracked)
                 self.assertEqual(entry.doc[0], page)
+
+    def test_every_trap_this_repository_holds_binds_a_tracked_path(self):
+        """Empty until D012 re-files them, and not vacuous even then.
+
+        A trap binding a path that moved is a trap nobody is shown
+        again, which is the one failure the binding exists to prevent.
+        """
+        for trap in self.architecture.traps:
+            for glob in trap.binds:
+                with self.subTest(trap=trap.location, glob=glob):
+                    self.assertTrue(
+                        any(matches(glob, path)
+                            for path in self.tracked),
+                        f"{trap.location}: binds '{glob}', which "
+                        f"matches nothing this repository tracks")
+
+    def test_every_scanned_root_is_a_directory_this_repository_holds(self):
+        """A root nothing matches would make the placement rule
+        vacuous."""
+        for root in self.architecture.trap_format.roots:
+            with self.subTest(root=root):
+                self.assertTrue(
+                    any(path.startswith(f"{root}/")
+                        for path in self.tracked),
+                    f"{root} holds nothing this repository tracks")
 
     def test_the_exception_count_is_the_number_that_only_shrinks(self):
         """Two, both on the client, both reaching into a data/ layer.

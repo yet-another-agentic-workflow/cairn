@@ -78,7 +78,7 @@ def _load() -> Corpus:
 
 def _run_for(arguments) -> int:
     corpus = _load()
-    answers = [(query, _binding(corpus, query))
+    answers = [(query, corpus.binding(query))
                for query in arguments.path]
     if arguments.json:
         print(json.dumps({"paths": [_for_payload(query, found)
@@ -88,14 +88,6 @@ def _run_for(arguments) -> int:
         _print_lines(_for_lines(answers))
     _report_unreadable(corpus)
     return EXIT_OK
-
-
-def _binding(corpus: Corpus,
-             query: str) -> tuple[tuple[Record, tuple[str, ...]], ...]:
-    """Every record with a ``binds`` glob that could cover this path."""
-    found = ((record, record.binding_globs(query))
-             for record in corpus.ordered)
-    return tuple((record, globs) for record, globs in found if globs)
 
 
 def _for_lines(answers) -> list[str]:
