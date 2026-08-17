@@ -138,14 +138,15 @@ deliberately has no skill.
 bin/cairn roadmap status [--details] [--sort KEYS] [--quiet]
 ```
 
-Prints every task as one line — milestone id, task id, status, title —
-with nothing else on stdout, so each line of the output is a task:
+Prints every task as one line — milestone id, task id, status, holder,
+title — with nothing else on stdout, so each line of the output is a
+task:
 
 ```text
-v1  D006  ready    Fix code comments that describe behaviour the code lacks
-v1  T002  backlog  Encapsulate the sync scheduler and give the flush preconditions
-v1  D001  done     Correct the Argon2id example in the encryption spec
-v2  B008  backlog  Sort note titles with accent folding
+v1  D006  ready        -                            Fix code comments that describe behaviour the code lacks
+v1  T002  in-progress  agent2:feat/T002-scheduler   Encapsulate the sync scheduler and give the flush preconditions
+v1  D001  done         -                            Correct the Argon2id example in the encryption spec
+v2  B008  backlog      -                            Sort note titles with accent folding
 ```
 
 Filtering is `grep`; the command itself only decides what a line says
@@ -156,10 +157,12 @@ cairn roadmap status | grep ' ready '          # everything ready
 cairn roadmap status | grep '^v1 '             # everything in v1
 cairn roadmap status | grep '^v1 .* ready '    # both at once
 cairn roadmap status | awk '{print $3}' | sort | uniq -c   # counts
+cairn roadmap status | awk '$4 != "-"'         # everything held
 ```
 
 A task the plan has not placed in a milestone shows `-` in the first
-column, so every line has the same four fields.
+column, and a task nobody is working on shows `-` in the fourth, so
+every line has the same five fields.
 
 By default tasks come in the order the plan works through them, on the
 same signals `next` ranks by: milestone order, then lifecycle status,
@@ -169,6 +172,47 @@ ordered its `tasks:` deliberately is listed in that order. `--sort`
 below asks for another order. Warnings go to stderr; `--quiet`
 suppresses them.
 
+### The holder column
+
+The holder says who is working on the task, as
+`<worktree directory>:<branch>`. It is derived, never recorded: three
+worktrees share one `.git`, the branch convention
+`<type>/<TaskID>-<slug>` carries the task id, and git knows which
+worktree has each branch checked out. So the board answers "who is on
+this?" from `main`, before the work is merged, and there is no claim to
+make and none to go stale.
+
+```text
+keepclone-agent2:doc/F062-show-who-holds-a-task   a worktree holds it
+doc/F013-conflict-copies                          no worktree does
+agent1:feat/F013-x,feat/F013-x-2                  two branches
+-                                                 nobody
+```
+
+A branch holds a task when the task's id stands on its own in the branch
+name — bounded by non-alphanumeric characters, case folded — so `F062`
+does not claim `feat/F0620-elsewhere`, and `feat/f062-…` does claim
+`F062`. Several branches naming one task are all listed, comma-separated
+in branch-name order; a leftover branch beside a live one is the case
+worth seeing. Every local branch counts whatever the task's status, so a
+`done` task whose branch was never deleted still shows it. Remote
+branches are not read: `origin/main` trails local `main`, and merged work
+would report as held.
+
+The cell is never truncated and never contains a space, so it greps
+against a real branch name and `awk` still counts fields:
+
+```sh
+cairn roadmap status | grep ' F062 '           # who holds this task
+cairn roadmap status | grep agent2             # what that worktree holds
+```
+
+Outside a git repository, or with git unavailable or too old to say
+where a branch is checked out, every holder cell is `-` and the reason
+is one more warning on stderr — `--quiet` suppresses it like the rest.
+The column stays in the output, so a script never has to ask how many
+fields today's line has.
+
 ### roadmap status --details
 
 `--details` (`-d`) puts two more columns before the title: the
@@ -176,14 +220,14 @@ components the task touches, and the tasks it depends on. The title
 stays last, so a line is still one task and `grep` still works.
 
 ```text
-v1  B002  ready    frontend          U002        Flush pending snapshots
-v1  T005  ready    frontend          B004        Route label note writes
-v3  F016  backlog  frontend          B004,⚠U004  Preserve Keep timestamps
-v3  F015  backlog  backend,frontend  ⚠U004       Attachments as blobs
+v1  B002  ready    -  frontend          U002        Flush pending snapshots
+v1  T005  ready    -  frontend          B004        Route label note writes
+v3  F016  backlog  -  frontend          B004,⚠U004  Preserve Keep timestamps
+v3  F015  backlog  -  backend,frontend  ⚠U004       Attachments as blobs
 ```
 
 A task that names no component, or depends on nothing, shows `-` in that
-column, so every line has the same six fields.
+column, so every line has the same seven fields.
 
 `⚠` on a dependency means the plan reaches it only *after* the task that
 needs it — work down this list and you arrive at the task with a
@@ -280,6 +324,7 @@ bin/cairn_lib/roadmap/
 ├── ranking.py     the ranking and the dependency filter
 ├── reporting.py   text and JSON rendering, for `next`
 ├── ordering.py    sort keys and the plan order, for `status`
+├── holders.py     which branch holds which task, for `status`
 ├── listing.py     one line per task, for `status`
 ├── overview.py    CSV rendering, for `overview`
 └── cli.py         add_group(), the handlers, and this group's exit code
@@ -299,7 +344,9 @@ Consistency reporting lives in `loading.py`, so every command warns about
 the same things: a status outside the vocabulary, a directory that does
 not match its id, a duplicate id, and a missing `10-description.md`. No
 command refuses to run over an inconsistent roadmap — an answer plus a
-warning beats no answer.
+warning beats no answer. `status` adds one warning of its own, that the
+holder column could not be read, through the same channel — so `--quiet`
+covers it too, and a derived column never costs an answer.
 
 `RoadmapError` derives from `CairnError`, so the entry point reports it
 as `error: …` with exit code 1 without knowing this group exists.

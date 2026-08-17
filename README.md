@@ -99,8 +99,9 @@ bin/
 `repository.py` belongs to no group: the roadmap hangs off the repository
 root and the task group reports findings relative to it, so the root is
 one expression in one place. Every git call this tool makes goes through
-it — reading what is tracked, what the branch carries and what is
-uncommitted, and writing a rename, a staged file and an amend. It never
+it — reading what is tracked, what the branch carries, what is
+uncommitted and which branch is checked out where, and writing a rename,
+a staged file and an amend. It never
 reads an exit code as an answer; `task/hook.py` is the one place that
 needs one, and says so.
 

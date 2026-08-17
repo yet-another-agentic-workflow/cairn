@@ -6,6 +6,9 @@ reports findings relative to it. One expression, one place.
 
 ``tracked_files`` is the honest answer to "what does the repository
 hold": git already knows, and its answer excludes what is generated.
+``branch_checkouts`` answers the other question the worktrees raise —
+which local branches exist, and which directory has each of them checked
+out.
 
 The writers are ``move_tracked``, ``stage`` and ``amend_head``, and all
 three write through git rather than around it — a rename git has staged
@@ -54,6 +57,19 @@ class Commit:
         """The first line of the message, or "" when there is none."""
         lines = self.message.splitlines()
         return lines[0] if lines else ""
+
+
+@dataclass(frozen=True)
+class Checkout:
+    """A local branch, and the worktree that has it checked out.
+
+    Worktrees sharing one ``.git`` can hold a branch once at most, so
+    the two together say everything about where a branch is being
+    worked: a branch nobody has checked out carries ``None``.
+    """
+
+    branch: str
+    worktree: Path | None
 
 
 def tracked_files(root: Path = REPOSITORY_ROOT) -> tuple[Path, ...]:
@@ -211,6 +227,32 @@ def worktree_holding(root: Path, branch: str) -> Path | None:
     return None
 
 
+def branch_checkouts(root: Path) -> tuple[Checkout, ...]:
+    """Every local branch, and where each one is checked out.
+
+    One call rather than a branch list joined against the worktree
+    list: the ref itself knows which working tree holds it, so asking
+    the refs answers both halves at once.
+
+    Args:
+        root: a directory inside any of the working trees. The answer
+            covers the whole repository, not just that worktree.
+
+    Returns:
+        One ``Checkout`` per local branch, in git's order — refs sorted
+        by their full name.
+
+    Raises:
+        CairnError: git is not installed, ``root`` is not a working
+            tree, or git is too old to answer where a branch is checked
+            out.
+    """
+    listing = _git_output(root, "for-each-ref",
+                          f"--format={_CHECKOUT_FORMAT}", "refs/heads")
+    return tuple(_checkout(line) for line in listing.splitlines()
+                 if line.strip())
+
+
 def stage(root: Path, *paths: Path) -> None:
     """Stage the content of paths git already knows about.
 
@@ -251,6 +293,18 @@ def amend_head(root: Path) -> str:
 
 # What ``git worktree list --porcelain`` calls the line holding a path.
 _WORKTREE_RECORD = "worktree "
+
+# One line per branch: its short name, a tab, and the working tree
+# holding it — empty when none does. A tab, because a branch name may
+# not contain one while a directory may.
+_CHECKOUT_FORMAT = "%(refname:short)%09%(worktreepath)"
+
+
+def _checkout(line: str) -> Checkout:
+    """One ``_CHECKOUT_FORMAT`` line: the branch, then where it lives."""
+    branch, _, worktree = line.partition("\t")
+    return Checkout(branch=branch,
+                    worktree=Path(worktree) if worktree else None)
 
 
 def _commit(record: str) -> Commit:
