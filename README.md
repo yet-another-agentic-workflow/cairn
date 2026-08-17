@@ -28,8 +28,9 @@ bin/cairn task path F048
 
 ## The commit hook
 
-`task check` also runs before every commit, so that a task named by its
-directory cannot reach a commit unnoticed. The hook script is tracked —
+`task check` also runs before every commit, so that neither a task named
+by its directory nor a task in the wrong tier can reach a commit
+unnoticed. The hook script is tracked —
 `.githooks/pre-commit` — and turning it on is once per clone, because
 `core.hooksPath` is git config rather than repository content:
 
@@ -47,24 +48,24 @@ enforces, and the one file exempt from it, is in
 
 ```text
 cairn roadmap  status | next | overview | friction
-cairn task     new | path | check | place | accept | archive
+cairn task     new | path | organize | check | place | accept
 cairn adr      for | graph | check | audit
 cairn arch     check
 cairn context  <path>
 ```
 
-`roadmap`, and `task path` and `task check`, exist today. The rest is the
-planned tree and nothing else — no stub parsers, no placeholder modules —
-recorded here so that the tasks adding those commands do not each invent
-a shape.
+`roadmap`, and `task path`, `task organize` and `task check`, exist
+today. The rest is the planned tree and nothing else — no stub parsers,
+no placeholder modules — recorded here so that the tasks adding those
+commands do not each invent a shape.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where
 work stands at `cairn roadmap`.
 
 **About, not reads.** A command routinely reads more than its own noun's
-data — `arch check` reads every import in the codebase, `task archive`
-rewrites task paths across the repository, `roadmap friction` reads the
+data — `arch check` reads every import in the codebase, `task check`
+reads every file the repository tracks, `roadmap friction` reads the
 result files of a range of tasks. What places a command is its subject.
 
 **`context` is the exception, and the only one.** It answers "what
@@ -88,7 +89,7 @@ bin/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   ├── repository.py     REPOSITORY_ROOT, and what git says it holds
+│   ├── repository.py     REPOSITORY_ROOT, what git holds, and one git mv
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
 │   └── task/             the task group; see doc/task.md
 ├── doc/                  one reference file per group
@@ -123,8 +124,8 @@ to stderr and exits 1, so every group reports a failure the same way.
 `0` and `1` are in `exits.py` and belong to every group. A group may add
 codes above them for answers of its own: `roadmap next` returns `2` when
 it has nothing to recommend, `task check` when it found a task named by
-its path. Both are answers rather than failures, which is why neither is
-`1`.
+its path or sitting in the wrong tier. Both are answers rather than
+failures, which is why neither is `1`.
 
 ## Tests
 
@@ -139,6 +140,12 @@ every other test passes `--roadmap`, so without it the default could
 point at nothing and the suite would still be green.
 
 `test_task.py` carries the same kind of backstop for the guard: it runs
-the scan over this repository and fails on a finding. The hook misses a
-commit made with `--no-verify` and every clone where it was never turned
-on; the suite does not.
+the scan over this repository, and asks the same repository whether every
+task sits in the tier its status implies. The hook misses a commit made
+with `--no-verify` and every clone where it was never turned on; the
+suite does not.
+
+Both backstops read. Neither calls `task organize` — a test that moved
+this repository's task directories would rewrite the tree as a side
+effect of running the suite, so the mover is exercised against a
+temporary `git init` tree instead.

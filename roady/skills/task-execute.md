@@ -12,9 +12,13 @@ ready → in-progress → review
 
 ## What to read
 
-* `doc/roadmap/tasks/<task>/00-meta.yml`
-* `doc/roadmap/tasks/<task>/10-description.md` — why, and the acceptance criteria
-* `doc/roadmap/tasks/<task>/30-plan.md` — how, its boundaries and its done gate
+`bin/cairn task path <ID>` prints the task's directory. A `ready` task
+sits in the working set, at the top of `tasks/`; do not assume the tier,
+and never write the path into a file.
+
+* `00-meta.yml`
+* `10-description.md` — why, and the acceptance criteria
+* `30-plan.md` — how, its boundaries and its done gate
 * the code and documentation those name
 
 Do **not** read `schema.yml` or `instructions.md` to execute a task. They
@@ -53,6 +57,21 @@ git switch -c <type>/<TaskID>-<slug> main    # <type> from the commit vocabulary
 The branch is cut from `main`, never from the worktree's own branch and
 never from `origin/main`. Then set `status: in-progress` in `00-meta.yml`
 and open `40-log.md`.
+
+A `ready` task is already in the working set, so it does not move. A
+`backlog` task executed without a separate prepare pass does:
+
+```sh
+bin/cairn task organize <ID>     # backlog/ -> the top level
+```
+
+That move and the status edit belong in one commit — `bin/cairn task
+check`, which the pre-commit hook runs, refuses a tree where the two
+disagree.
+
+The working set is scanned by that same check, so nothing written during
+execution — the log, the result — may spell a real task path. Write
+`doc/roadmap/tasks/<id>-<slug>/`, or name the task by its id.
 
 If the plan turns out to be wrong, correct the plan and say in the log what
 changed and why. A plan that no longer describes the work is worse than no

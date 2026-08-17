@@ -28,6 +28,10 @@ must_not: [modify source code, implement the task, decide architecture alone]
 * its epic, its milestone, and every `depends_on` target
 * the ADRs and architecture docs the work would touch
 
+`bin/cairn task path <ID>` finds the directory. A task waiting to be
+prepared sits in `backlog/`; do not assume a tier, and never write the
+path into a file.
+
 ---
 
 ## 1. Close the open questions
@@ -93,8 +97,17 @@ Verify the metadata is consistent, dependencies are understood, and the
 plan matches the goal. Re-score `ai_confidence` against the rubric in
 `instructions.md`, with `ai_confidence_reason` whenever it is below 5.
 
-Then set `status: ready` in `00-meta.yml`.
+Then set `status: ready` in `00-meta.yml` and move the task into the
+working set:
 
-If preparation is incomplete, leave the status alone and say what is
-missing. A task moved to `ready` with an open question is a defect that
-surfaces during execution, when it is expensive.
+```sh
+bin/cairn task organize <ID>     # backlog/ -> the top level
+```
+
+Both belong in one commit: a tree whose status and location disagree is
+what `bin/cairn task check` refuses, and the pre-commit hook runs it.
+
+If preparation is incomplete, leave the status alone — and with it the
+tier — and say what is missing. A task moved to `ready` with an open
+question is a defect that surfaces during execution, when it is
+expensive.

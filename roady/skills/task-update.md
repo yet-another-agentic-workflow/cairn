@@ -78,6 +78,16 @@ in-progress → backlog: "the approach changed and is not yet understood"
 
 Never move a task backwards without writing down why.
 
+A status change that crosses a tier takes the directory with it, in the
+same commit:
+
+```sh
+bin/cairn task organize <ID>     # the top level -> backlog/
+```
+
+`ready → backlog` and `in-progress → backlog` both cross. The other
+updates here — a score, a milestone, a sharper description — do not.
+
 ---
 
 ## Failure handling

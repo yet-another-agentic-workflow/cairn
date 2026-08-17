@@ -112,9 +112,13 @@ task look ready defeats the only purpose the field has.
 ## Output
 
 ```text
-doc/roadmap/tasks/<task-id>-<slug>/
+doc/roadmap/tasks/backlog/<task-id>-<slug>/
   00-meta.yml         status: backlog
   10-description.md
 ```
+
+A new task is written straight into `backlog/`, because that is the tier
+its status implies. `bin/cairn task check` reports it if it lands
+anywhere else, and `bin/cairn task organize <ID>` moves it there.
 
 Next step: `task-prepare`.
