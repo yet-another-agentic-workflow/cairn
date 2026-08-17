@@ -7,21 +7,53 @@ reports findings relative to it. One expression, one place.
 ``tracked_files`` is the honest answer to "what does the repository
 hold": git already knows, and its answer excludes what is generated.
 
-``move_tracked`` is the one function here that writes, and it writes
-through git rather than around it — a rename git has staged is a rename
-in ``git status`` and follows the file in ``git log --follow``. Every
-other reader in this tool stays read-only.
+The writers are ``move_tracked``, ``stage`` and ``amend_head``, and all
+three write through git rather than around it — a rename git has staged
+is a rename in ``git status`` and follows the file in ``git log
+--follow``, and an amend runs the hooks a commit runs. What they write
+is decided by the caller; nothing here has an opinion about when.
+
+Every command runs through ``_git_output``, which fails when git fails.
+An exit code is never an answer here — ``task/hook.py`` is the one place
+that needs one, and it says so.
 """
 
 from __future__ import annotations
 
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import CairnError
 
 # This module sits in cairn_lib -> bin -> the repository root.
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+
+# How many characters of a hash a person reads in a line of output.
+ABBREVIATED_HASH = 7
+
+
+@dataclass(frozen=True)
+class Commit:
+    """One commit: what it is called, and what it says.
+
+    The whole message rather than the subject, because the footer is
+    part of what a caller asks a commit about.
+    """
+
+    hash: str
+    message: str
+
+    @property
+    def short(self) -> str:
+        """The hash as a line of output names it."""
+        return self.hash[:ABBREVIATED_HASH]
+
+    @property
+    def subject(self) -> str:
+        """The first line of the message, or "" when there is none."""
+        lines = self.message.splitlines()
+        return lines[0] if lines else ""
 
 
 def tracked_files(root: Path = REPOSITORY_ROOT) -> tuple[Path, ...]:
@@ -62,6 +94,169 @@ def move_tracked(root: Path, source: Path, destination: Path) -> None:
             destination that is already there.
     """
     _git_output(root, "mv", str(source), str(destination))
+
+
+def current_branch(root: Path) -> str:
+    """The branch checked out in ``root``.
+
+    Args:
+        root: a directory inside the git working tree to ask about.
+
+    Returns:
+        The branch name, or ``"HEAD"`` on a detached head. git refuses
+        to create a branch called ``HEAD``, so that answer is
+        unambiguous — which is why this asks ``--abbrev-ref`` rather
+        than ``symbolic-ref``, whose answer to the same question is an
+        exit code.
+
+    Raises:
+        CairnError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    return _git_output(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+
+
+def commits_ahead(root: Path, base: str) -> tuple[Commit, ...]:
+    """The commits ``HEAD`` carries that ``base`` does not.
+
+    One call answers three questions: whether ``HEAD`` is already
+    reachable from ``base`` (the answer is empty), how many commits the
+    branch carries, and what each of them says.
+
+    Args:
+        root: a directory inside the git working tree.
+        base: the revision to compare against, usually a branch name.
+
+    Returns:
+        The commits in ``base..HEAD``, newest first.
+
+    Raises:
+        CairnError: git is not installed, ``root`` is not a working
+            tree, or ``base`` does not resolve.
+    """
+    listing = _git_output(root, "log", "-z", "--format=%H%n%B",
+                          f"{base}..HEAD")
+    return tuple(_commit(record) for record in listing.split("\0")
+                 if record.strip())
+
+
+def commits_behind(root: Path, base: str) -> int:
+    """How many commits ``base`` carries that ``HEAD`` does not.
+
+    Zero means ``base`` is an ancestor of ``HEAD``, which is what a
+    fast-forward merge of ``HEAD`` into ``base`` needs.
+
+    Args:
+        root: a directory inside the git working tree.
+        base: the revision to compare against, usually a branch name.
+
+    Returns:
+        The number of commits in ``HEAD..base``.
+
+    Raises:
+        CairnError: git is not installed, ``root`` is not a working
+            tree, or ``base`` does not resolve.
+    """
+    counted = _git_output(root, "rev-list", "--count", f"HEAD..{base}")
+    return int(counted.strip())
+
+
+def uncommitted(root: Path) -> tuple[str, ...]:
+    """Everything in the working tree that is not in a commit.
+
+    Args:
+        root: a directory inside the git working tree. The answer covers
+            the whole tree, not just that directory.
+
+    Returns:
+        One porcelain line per path — staged, modified and untracked
+        alike, each already relative to the repository root. Empty means
+        a clean tree.
+
+    Raises:
+        CairnError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    listing = _git_output(root, "status", "--porcelain")
+    return tuple(line for line in listing.splitlines() if line.strip())
+
+
+def worktree_holding(root: Path, branch: str) -> Path | None:
+    """Where ``branch`` is checked out, if it is checked out anywhere.
+
+    Worktrees sharing one ``.git`` can only hold a branch once, so a
+    command addressed at another branch has to name the directory that
+    holds it.
+
+    Args:
+        root: a directory inside any of the working trees.
+        branch: the branch to look for, without ``refs/heads/``.
+
+    Returns:
+        The worktree's directory, or ``None`` when no worktree holds
+        that branch.
+
+    Raises:
+        CairnError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    listing = _git_output(root, "worktree", "list", "--porcelain")
+    wanted = f"branch refs/heads/{branch}"
+    directory: Path | None = None
+    for line in listing.splitlines():
+        if line.startswith(_WORKTREE_RECORD):
+            directory = Path(line[len(_WORKTREE_RECORD):])
+        elif line == wanted:
+            return directory
+    return None
+
+
+def stage(root: Path, *paths: Path) -> None:
+    """Stage the content of paths git already knows about.
+
+    ``move_tracked`` stages a rename with the content the index held, so
+    a file that was edited before it moved needs this afterwards.
+
+    Args:
+        root: a directory inside the git working tree.
+        paths: the files to stage.
+
+    Raises:
+        CairnError: git is not installed, ``root`` is not a working
+            tree, or a path is not in it.
+    """
+    _git_output(root, "add", "--", *(str(path) for path in paths))
+
+
+def amend_head(root: Path) -> str:
+    """Fold what is staged into the tip commit, keeping its message.
+
+    The hooks run, as they do for any commit: a guard that the amended
+    commit would fail is a guard worth hearing from.
+
+    Args:
+        root: a directory inside the git working tree.
+
+    Returns:
+        The hash of the amended commit, which is a new one.
+
+    Raises:
+        CairnError: git is not installed, ``root`` is not a working
+            tree, there is no commit to amend, a hook refused, or git
+            has no identity configured.
+    """
+    _git_output(root, "commit", "--amend", "--no-edit")
+    return _git_output(root, "rev-parse", "HEAD").strip()
+
+
+# What ``git worktree list --porcelain`` calls the line holding a path.
+_WORKTREE_RECORD = "worktree "
+
+
+def _commit(record: str) -> Commit:
+    """One ``%H%n%B`` record: the hash, then the whole message."""
+    hash_, _, message = record.partition("\n")
+    return Commit(hash=hash_.strip(), message=message.strip())
 
 
 def _git_output(root: Path, *arguments: str) -> str:

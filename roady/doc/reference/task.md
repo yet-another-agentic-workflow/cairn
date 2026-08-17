@@ -1,9 +1,10 @@
 # cairn task
 
 Where one task sits, and the two rules that put it there. `path` and
-`check` only read — the roadmap, and the files git tracks; `organize` is
-the one command in this tool that writes, and it writes one `git mv` per
-task. Installation and the shape of the tool are in
+`check` only read — the roadmap, and the files git tracks; `organize`
+writes one `git mv` per task, and `accept` makes the whole `review →
+done` transition and folds it into the commit that did the work.
+Installation and the shape of the tool are in
 [`../README.md`](../README.md).
 
 | Command                   | Answers                                     |
@@ -11,6 +12,7 @@ task. Installation and the shape of the tool are in
 | `cairn task path <ID>`    | "Where is that task's directory?"           |
 | `cairn task organize`     | "Put every task in the tier its status implies." |
 | `cairn task check`        | "Does anything break either rule?"          |
+| `cairn task accept <ID>`  | "This task is reviewed: finish it."         |
 
 ## The two rules
 
@@ -188,6 +190,129 @@ The tier half reads the roadmap through the same loader `path` uses, and
 compares each task's directory with the tier its status implies. It is
 the same question `organize` answers by repairing it.
 
+## task accept
+
+```sh
+bin/cairn task accept F060            # done, archived, amended
+bin/cairn task accept F060 --dry-run  # the same plan, nothing written
+```
+
+Accepting a reviewed task is three edits in two places: the status in
+`00-meta.yml`, the directory into `tasks/archive/`, and both onto the
+commit that did the work. The status edit is the one that gets
+forgotten, and by the time it is noticed the branch has usually been
+merged — which costs an interactive rebase plus a `git reset --hard`
+across the other worktrees, with the care not to lose work that implies.
+
+```text
+$ bin/cairn task accept F060
+F060: review -> done
+  3 commits ahead of main; amending the tip 2cce4b5 "the tip subject"
+  doc/roadmap/tasks/<id>-<slug> -> doc/roadmap/tasks/archive/<id>-<slug>
+amended 9f21ab0
+next: git -C {keepclone}/keepclone merge --ff-only keepclone-agent1
+```
+
+`--dry-run` prints the same block with `would amend`, no `amended` line,
+and nothing written. It is the honest rehearsal, because deciding the
+transition reads and the writing is one function.
+
+### Why an amend, and not a commit
+
+Two constraints meet here:
+
+```yaml
+status_lives_in_00-meta.yml: >-
+  one source of truth. Deriving it from commit footers was rejected:
+  git log is an event store, status is state, and a rebase rewrites
+  events.
+no_status-only_commit: >-
+  a commit that changes one line of YAML makes the log unreadable.
+```
+
+Both hold at once because **the commit being changed has not reached
+`main` yet**. Amending it is what the maintainer does by hand today,
+only deterministic — and the second precondition below is what keeps it
+to a commit nobody else has.
+
+The amend runs the hooks, `.githooks/pre-commit` among them. A guard
+that the amended commit would fail is a guard worth hearing from, so
+there is no `--no-verify`.
+
+### What it refuses
+
+Three preconditions, and the absence of a branch. Every one is answered
+before the first write, which is what makes "a refusal leaves the
+repository exactly as it found it" a property of the order rather than
+of a rollback:
+
+```text
+F060 is ready, not review
+the tip commit is already reachable from main
+the working tree holds uncommitted changes
+   M frontend/lib/notes/presentation/note_editor/note_editor_screen.dart
+  ?? scratch.txt
+HEAD is detached; there is no branch to merge
+```
+
+Every reason that applies is reported, not the first — one round trip
+instead of three. They go to **stderr**, and stdout stays empty: this
+command's stdout is the record of a transition, and a refusal is not
+one. Exit code `2`, for `check`'s reason: a script has to be able to
+tell "not acceptable yet" from "git is missing".
+
+The unclean-tree rule counts an untracked file too. An amend folds in
+whatever is staged, so the only tree in which what it folds in is known
+is an empty one.
+
+A detached head is a refusal rather than an error because the tree is
+otherwise fine: there is simply no branch to name in the merge line.
+
+### The merge is printed, never run
+
+`main` lives in its own worktree here, and a branch checked out in one
+worktree cannot be merged from another — so the line names the directory
+that holds `main`, read a moment earlier:
+
+```text
+next: git -C {keepclone}/keepclone merge --ff-only keepclone-agent1
+```
+
+When no worktree holds `main`, the bare `git merge --ff-only <branch>`
+is printed instead. When the branch is behind `main`, `--ff-only` would
+refuse, so the rebase that makes it work is printed above it. A printed
+command that would fail is worse than none.
+
+Nothing here pushes.
+
+### The footer is a cross-check, never a source
+
+When no commit ahead of `main` carries `Closes <ID>`, this warns on
+stderr and proceeds:
+
+```text
+no commit ahead of main carries 'Closes F060'.
+The footer is a cross-check; check you are on the right branch.
+```
+
+Every commit on the branch, not the tip alone: a task may land as two
+commits with the footer on the first, and reading the tip alone would
+warn about a branch that is correct. A cross-check that blocked would be
+a second source of truth, which is the thing being avoided.
+
+### When the amend fails
+
+The status edit and the rename are left staged, and the command says so:
+
+```text
+the status edit and the move are staged; the amend did not run.
+Finish it with: git commit --amend --no-edit
+```
+
+Rolling back would mean untested code running after something already
+went wrong. The partial state is the one the maintainer builds by hand
+anyway, and one command finishes it.
+
 ## The hook
 
 ```sh
@@ -215,8 +340,10 @@ bin/cairn_lib/task/
 ├── errors.py   TaskError, which the modules here raise
 ├── paths.py    task_directory(), path_references(), and the exemption
 ├── tiers.py    tier_for_status(), tier_of(), misplaced(), organize()
+├── status.py   set_status(), and why it is a line edit
+├── accept.py   branch_state(), refusals(), plan(), perform()
 ├── hook.py     install_hook(), and the git config it reads
-└── cli.py      add_group(), the handlers, and this group's exit code
+└── cli.py      add_group(), the handlers, and this group's exit codes
 ```
 
 `path_references` is a pure function over a root, a list of files and
@@ -228,8 +355,31 @@ default root.
 `tiers.py` keeps the same split. `tier_for_status`, `tier_of` and
 `misplaced` take a status or a loaded roadmap and answer with data, so
 the tier table is tested without a git repository; only `organize`
-touches disk, and it delegates the rename to `repository.move_tracked` —
-the one function in this tool that writes.
+touches disk, and it delegates the rename to `repository.move_tracked`.
+
+`accept.py` keeps it again, and it is where the split pays most.
+`branch_state` is the only git reader; `refusals`, `plan` and
+`next_commands` are functions of the `BranchState` it returns, so every
+precondition and the printed merge line are tested against a fixture
+with no repository at all. `perform` is the only writer, and it calls
+`organize` for the move rather than inventing a second path that moves a
+task directory.
+
+`perform`'s order is forced rather than chosen: `organize` derives a
+task's destination from the status **as loaded**, so a roadmap read
+before the edit still sees `review`, decides the task is in its tier and
+moves nothing. The status has to be on disk and the roadmap re-read
+before the move — and `git mv` stages the rename of an index entry that
+still holds the old content, so the edit needs its own `git add`
+afterwards.
+
+`status.py` is separate because it is a different kind of thing: the
+first function here that writes a roadmap file's *content*. `accept`
+writes a transition; `set_status` writes a field, as a line edit. A
+PyYAML round trip would reflow every `>-` block scalar, lose the field
+order the file was written in, and touch twenty lines to change one. It
+refuses rather than guessing when a file does not hold exactly one
+top-level `status:` line.
 
 `TaskError` gets a module of its own rather than living in the module
 that raises it, as `RoadmapError` does: two modules raise this one, and
@@ -242,10 +392,17 @@ python3 -m unittest discover -s bin/tests
 ```
 
 `test_task.py` drives `path` and `misplaced` against a roadmap in a
-temporary directory, the scan against a fixture tree, and `organize` and
-`install_hook` against a temporary `git init` repository — never against
-this one, whose `.git/config` the maintainer's worktrees share and whose
-task directories a sweep would really move.
+temporary directory, the scan against a fixture tree, and `organize`,
+`install_hook` and `accept`'s `perform` against a temporary `git init`
+repository — never against this one, whose `.git/config` the
+maintainer's worktrees share and whose task directories a sweep would
+really move.
+
+`accept` is why no test drives the CLI on a path that writes: the
+command takes no `--roadmap`, on purpose, so a test that ran it would
+accept a real task. Every write is exercised through `perform` against a
+temporary tree, including the amend a hook refuses — which is what
+proves the edit and the rename are left staged.
 
 The two checks that do read this repository read only: no tracked file
 names a task by its path, and no task sits outside its tier.

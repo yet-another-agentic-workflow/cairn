@@ -54,10 +54,10 @@ cairn arch     check
 cairn context  <path>
 ```
 
-`roadmap`, and `task path`, `task organize` and `task check`, exist
-today. The rest is the planned tree and nothing else — no stub parsers,
-no placeholder modules — recorded here so that the tasks adding those
-commands do not each invent a shape.
+`roadmap`, and `task path`, `task organize`, `task check` and `task
+accept`, exist today. The rest is the planned tree and nothing else — no
+stub parsers, no placeholder modules — recorded here so that the tasks
+adding those commands do not each invent a shape.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where
@@ -89,7 +89,7 @@ bin/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   ├── repository.py     REPOSITORY_ROOT, what git holds, and one git mv
+│   ├── repository.py     REPOSITORY_ROOT, what git holds, and the writes
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
 │   └── task/             the task group; see doc/task.md
 ├── doc/                  one reference file per group
@@ -98,7 +98,11 @@ bin/
 
 `repository.py` belongs to no group: the roadmap hangs off the repository
 root and the task group reports findings relative to it, so the root is
-one expression in one place.
+one expression in one place. Every git call this tool makes goes through
+it — reading what is tracked, what the branch carries and what is
+uncommitted, and writing a rename, a staged file and an amend. It never
+reads an exit code as an answer; `task/hook.py` is the one place that
+needs one, and says so.
 
 `cairn_lib` rather than `cairn`, because the package cannot share a name
 with the executable beside it.
@@ -124,8 +128,10 @@ to stderr and exits 1, so every group reports a failure the same way.
 `0` and `1` are in `exits.py` and belong to every group. A group may add
 codes above them for answers of its own: `roadmap next` returns `2` when
 it has nothing to recommend, `task check` when it found a task named by
-its path or sitting in the wrong tier. Both are answers rather than
-failures, which is why neither is `1`.
+its path or sitting in the wrong tier, and `task accept` when a
+precondition refuses. All three are answers rather than failures, which
+is why none of them is `1` — a script could not otherwise tell "not
+acceptable yet" from "git is missing".
 
 ## Tests
 
