@@ -60,15 +60,34 @@ Do not invent requirements to make a task look complete.
 
 ---
 
-## 3. Classify and place
+## 3. Classify, then let the tool write the skeleton
 
-Assign a semantic id from `schema.yml`: `F` feature, `T` todo, `B` bug,
-`D` documentation, `U` unclear. Prefer the smallest accurate
-classification; when the intent is unclear, `U` is the honest answer.
+Choose the kind: `F` feature, `T` todo, `B` bug, `D` documentation, `U`
+unclear. Prefer the smallest accurate classification; when the intent is
+unclear, `U` is the honest answer.
 
-Fill `10-description.md` with its five sections — Abstract, Context, Goal,
-Acceptance Criteria, Evidence — and `00-meta.yml` with identity, epic,
-milestone, components and dependencies.
+The **id is not yours to choose** — three worktrees share one `.git`, and
+an id picked by listing the directory you are standing in collides with
+one picked next door:
+
+```sh
+bin/cairn task new --type F --slug <slug> --title "<title>"
+```
+
+It allocates against every branch and every working tree, and writes the
+directory in `backlog/` with both files in the shape `schema.yml`
+declares. `--dry-run` prints the id and the paths without writing, if you
+want to see the id first. The slug is lower case words joined by hyphens,
+and it should stay stable afterwards.
+
+What comes back is a skeleton: `id`, `title`, `status` and `created` are
+filled and **every other field is empty, on purpose**. Filling them is
+this step's work — epic, milestone, components, dependencies, the abstract,
+and the scores below. An empty field is a question; leaving one empty is
+not an option, and neither is answering it to make the task look complete.
+
+Fill `10-description.md`'s five sections — Abstract, Context, Goal,
+Acceptance Criteria, Evidence — under the headings the command wrote.
 
 If a milestone is assigned, add the task to that milestone's `meta.yml` and
 pick its position in the `tasks:` order deliberately — that order outranks
@@ -112,13 +131,19 @@ task look ready defeats the only purpose the field has.
 ## Output
 
 ```text
+bin/cairn task new --type <F|T|B|D|U> --slug <slug> --title "<title>"
+
 doc/roadmap/tasks/backlog/<task-id>-<slug>/
-  00-meta.yml         status: backlog
-  10-description.md
+  00-meta.yml         status: backlog; four fields filled, the rest yours
+  10-description.md   the title and the five headings, all empty
 ```
 
-A new task is written straight into `backlog/`, because that is the tier
-its status implies. `bin/cairn task check` reports it if it lands
-anywhere else, and `bin/cairn task organize <ID>` moves it there.
+The command writes the directory straight into `backlog/`, because that is
+the tier its status implies. `bin/cairn task check` reports it if it ends
+up anywhere else, and `bin/cairn task organize <ID>` moves it there.
+
+It stages nothing, and it writes no `milestone:` — placing a task means
+writing the milestone's `tasks:` order in the same breath, which is step 3
+above.
 
 Next step: `task-prepare`.

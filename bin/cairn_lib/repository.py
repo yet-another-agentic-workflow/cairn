@@ -6,9 +6,12 @@ reports findings relative to it. One expression, one place.
 
 ``tracked_files`` is the honest answer to "what does the repository
 hold": git already knows, and its answer excludes what is generated.
-``branch_checkouts`` answers the other question the worktrees raise —
-which local branches exist, and which directory has each of them checked
-out.
+``branches``, ``tree_directories`` and ``worktrees`` widen that to what
+*every* branch and every working tree holds, because three worktrees
+share one ``.git`` here and a question about identity is a question
+about all of them. ``branch_checkouts`` answers the narrower half of the
+same question from the refs' side — which local branches exist, and
+which directory has each of them checked out.
 
 The writers are ``move_tracked``, ``stage`` and ``amend_head``, and all
 three write through git rather than around it — a rename git has staged
@@ -34,6 +37,24 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 # How many characters of a hash a person reads in a line of output.
 ABBREVIATED_HASH = 7
+
+# Where git keeps the two kinds of branch. A ref under the first is one
+# somebody here can move; a ref under the second belongs to a remote.
+LOCAL_BRANCH_PREFIX = "refs/heads/"
+REMOTE_BRANCH_PREFIX = "refs/remotes/"
+
+
+@dataclass(frozen=True)
+class Worktree:
+    """One working tree sharing this repository's ``.git``.
+
+    ``branch`` is ``None`` on a detached head. That is a state a
+    worktree is routinely left in, and never a reason to stop reading
+    the list.
+    """
+
+    root: Path
+    branch: str | None
 
 
 @dataclass(frozen=True)
@@ -197,6 +218,75 @@ def uncommitted(root: Path) -> tuple[str, ...]:
     return tuple(line for line in listing.splitlines() if line.strip())
 
 
+def branches(root: Path) -> tuple[str, ...]:
+    """Every branch this repository knows, local and remote-tracking.
+
+    Args:
+        root: a directory inside any of the working trees. Worktrees
+            share one ``.git``, so the answer is the same from each.
+
+    Returns:
+        Full ref names — ``refs/heads/main``,
+        ``refs/remotes/origin/main`` — in git's order, which is
+        alphabetical. Tags and the stash are not branches and are not
+        here.
+
+    Raises:
+        CairnError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    listing = _git_output(root, "for-each-ref", "--format=%(refname)",
+                          LOCAL_BRANCH_PREFIX, REMOTE_BRANCH_PREFIX)
+    return tuple(line.strip() for line in listing.splitlines()
+                 if line.strip())
+
+
+def tree_directories(root: Path, ref: str, prefix: str) -> tuple[str, ...]:
+    """Every directory ``ref`` holds below ``prefix``.
+
+    Args:
+        root: a directory inside any of the working trees.
+        ref: the revision to read, as ``branches`` names it.
+        prefix: the path to read below, relative to the repository root.
+
+    Returns:
+        Repository-relative paths, nested tiers included. git also
+        answers with the directories leading down to ``prefix`` itself,
+        and with those alone when ``prefix`` is not in that ref at all —
+        so a caller filters by what a name means rather than by how many
+        it got.
+
+    Raises:
+        CairnError: git is not installed, ``root`` is not a working
+            tree, or ``ref`` does not resolve.
+    """
+    listing = _git_output(root, "ls-tree", "-r", "-d", "--name-only",
+                          "-z", ref, "--", prefix)
+    return tuple(name for name in listing.split("\0") if name)
+
+
+def worktrees(root: Path) -> tuple[Worktree, ...]:
+    """Every working tree sharing this repository's ``.git``.
+
+    Args:
+        root: a directory inside any of them.
+
+    Returns:
+        One record per working tree, the main one first, each naming
+        the branch it holds or ``None`` when its head is detached. A
+        worktree git has not pruned yet is still listed, so a caller
+        that reads files has to expect a directory that is gone.
+
+    Raises:
+        CairnError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    return tuple(Worktree(root=Path(record[_WORKTREE_KEY]),
+                          branch=_branch_of(record))
+                 for record in _worktree_records(root)
+                 if _WORKTREE_KEY in record)
+
+
 def worktree_holding(root: Path, branch: str) -> Path | None:
     """Where ``branch`` is checked out, if it is checked out anywhere.
 
@@ -216,14 +306,9 @@ def worktree_holding(root: Path, branch: str) -> Path | None:
         CairnError: git is not installed, or ``root`` is not a working
             tree.
     """
-    listing = _git_output(root, "worktree", "list", "--porcelain")
-    wanted = f"branch refs/heads/{branch}"
-    directory: Path | None = None
-    for line in listing.splitlines():
-        if line.startswith(_WORKTREE_RECORD):
-            directory = Path(line[len(_WORKTREE_RECORD):])
-        elif line == wanted:
-            return directory
+    for worktree in worktrees(root):
+        if worktree.branch == branch:
+            return worktree.root
     return None
 
 
@@ -291,8 +376,46 @@ def amend_head(root: Path) -> str:
     return _git_output(root, "rev-parse", "HEAD").strip()
 
 
-# What ``git worktree list --porcelain`` calls the line holding a path.
-_WORKTREE_RECORD = "worktree "
+# What ``git worktree list --porcelain`` calls the lines this reads.
+_WORKTREE_KEY = "worktree"
+_BRANCH_KEY = "branch"
+
+
+def _worktree_records(root: Path) -> tuple[dict[str, str], ...]:
+    """``git worktree list --porcelain`` as one mapping per worktree.
+
+    Records are separated by a blank line, and every line is a key with
+    an optional value: ``worktree <path>``, ``HEAD <sha>``, ``branch
+    <ref>``, or a bare word — ``detached``, ``bare``, ``prunable``. The
+    bare words map to ``""``, so a reader asks for the key it wants and
+    never has to know the whole vocabulary.
+    """
+    listing = _git_output(root, "worktree", "list", "--porcelain")
+    records: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for line in listing.splitlines():
+        if not line.strip():
+            records.append(current)
+            current = {}
+            continue
+        key, _, value = line.partition(" ")
+        current[key] = value.strip()
+    records.append(current)
+    return tuple(record for record in records if record)
+
+
+def _branch_of(record: dict[str, str]) -> str | None:
+    """The branch a worktree record names, without ``refs/heads/``.
+
+    A detached worktree carries no ``branch`` line at all, which is why
+    this answers ``None`` rather than the empty string.
+    """
+    ref = record.get(_BRANCH_KEY)
+    if not ref:
+        return None
+    return ref[len(LOCAL_BRANCH_PREFIX):] if ref.startswith(
+        LOCAL_BRANCH_PREFIX) else ref
+
 
 # One line per branch: its short name, a tab, and the working tree
 # holding it — empty when none does. A tab, because a branch name may

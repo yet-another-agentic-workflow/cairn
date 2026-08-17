@@ -1,25 +1,28 @@
 # cairn task
 
-Where one task sits, and the two rules that put it there. `path` and
-`check` only read — the roadmap, and the files git tracks; `organize`
-writes one `git mv` per task, and `accept` makes the whole `review →
-done` transition and folds it into the commit that did the work.
-Installation and the shape of the tool are in
-[`../README.md`](../README.md).
+Where one task sits, and the three rules that put it there. `path` and
+`check` only read — the roadmap, the files git tracks, and every branch
+and working tree; `new` writes two files, `organize` writes one `git mv`
+per task, and `accept` makes the whole `review → done` transition and
+folds it into the commit that did the work. Installation and the shape of
+the tool are in [`../README.md`](../README.md).
 
 | Command                   | Answers                                     |
 | ------------------------- | ------------------------------------------- |
+| `cairn task new`          | "Which id is free, and write the task."     |
 | `cairn task path <ID>`    | "Where is that task's directory?"           |
 | `cairn task organize`     | "Put every task in the tier its status implies." |
-| `cairn task check`        | "Does anything break either rule?"          |
+| `cairn task check`        | "Does anything break any of the rules?"     |
 | `cairn task accept <ID>`  | "This task is reviewed: finish it."         |
 
-## The two rules
+## The three rules
 
 > Reference a task by its id, never by its path.
 
 > A task sits in the tier its status implies, and the move rides the
 > commit that changed the status.
+
+> An id is claimed once, across every branch and every working tree.
 
 A task moves between tiers twice in its life — into the working set when
 it is prepared, into the archive when it is accepted — and its id never
@@ -29,6 +32,117 @@ repository-absolute and clickable in no editor.
 
 The rules themselves, the three tiers and why they are not one folder per
 status are in [`doc/roadmap/00-RULES.md`](../../doc/roadmap/00-RULES.md).
+
+## task new
+
+```sh
+bin/cairn task new --type F --slug allocate-ids --title "Allocate ids"
+bin/cairn task new --type F --slug allocate-ids --title "Allocate ids" \
+    --dry-run
+```
+
+```text
+F073: next free F; 4 branches and 4 working trees claim 129 ids
+  doc/roadmap/tasks/backlog/<id>-<slug>/00-meta.yml        13 fields empty
+  doc/roadmap/tasks/backlog/<id>-<slug>/10-description.md  5 sections
+next: fill them; doc/roadmap/skills/task-create.md says what each means
+```
+
+`--type` is a kind letter as `schema.yml` declares it — `F` feature, `T`
+todo, `B` bug, `D` documentation, `U` unclear — and one it does not
+declare is refused rather than invented. `--slug` is lower case words
+and digits joined by single hyphens, refused before anything is read.
+
+`--dry-run` prints the same block with `would create` on the two paths
+and writes nothing. That is the honest read of the allocation: it
+exercises the whole sweep and prints the id the next task will get.
+
+### Where the id comes from
+
+Three worktrees are driven in parallel here, and they share one `.git`.
+An id chosen by listing the directory you happen to be standing in
+collides with one chosen next door, and the collision is invisible until
+the branches meet. So the sweep reads **four kinds of source**:
+
+```text
+every working tree's doc/roadmap/tasks/**    on disk
+every local branch no worktree holds         from its commit
+every remote-tracking ref                    from its commit
+```
+
+The working-tree scan is not an optimisation, it is the only source that
+finds a task **created and not yet committed** — which is exactly the
+window a collision opens in.
+
+The counts in the first line are printed for one reason: they are how a
+reader tells a full sweep from one that only saw this checkout. A sweep
+of the whole repository costs about 25 ms.
+
+**A branch checked out somewhere is read from that working tree and not
+from its commit.** Forced rather than preferred — see the finding below.
+
+### One past the highest, never a gap
+
+The next id is one past the highest of that kind, and not the lowest
+unused number. An id is permanent identity: re-using one left free by a
+directory that was renamed or removed makes that id mean two different
+tasks in the history, and `git log --follow` walks from one into the
+other. There are no gaps today; the rule is written down before the day
+there is one. Three digits, as every id here is — past `999` the format
+widens rather than an id being re-used.
+
+### Every field that needs judgement arrives empty
+
+The field order and the five headings come out of `schema.yml`, so this
+tool carries no second copy of the shape and refuses rather than writing
+half a file when the schema does not declare it.
+
+```yaml
+id: F073
+title: "Allocate ids"
+status: backlog
+epic:
+milestone:
+abstract:
+components: []
+depends_on: []
+impact:
+confidence:
+ease:
+ICE:
+evidence_confidence:
+consistency:
+created: 2026-08-17
+ai_confidence:
+ai_confidence_reason:
+```
+
+`[]` where the declared type is a `list<…>`, nothing otherwise. Four
+values the command knows; thirteen it does not, and it invents none of
+them — a default score is indistinguishable from a judged one, and
+`ai_confidence: 5` on a task nobody has examined defeats the only
+purpose that field has. What each field means is in
+[`task-create`](../../doc/roadmap/skills/task-create.md).
+
+The description is the title, then the five headings, each with nothing
+under it.
+
+### What it does not do
+
+It writes two files and stops: no `git add`, because this tool stays out
+of the maintainer's index and two new files show up in `git status` on
+their own. It writes no `milestone:`, because placing a task means
+writing the milestone's `tasks:` order in the same breath, which is
+`task place`. And it does not refuse while an unrelated duplicate
+stands — creating a task must not be blocked by a defect it has nothing
+to do with.
+
+A directory that is already there is refused rather than written into:
+two tasks in one directory is the collision this command exists to
+prevent.
+
+`new` takes no `--roadmap`, for `organize`'s reason: it writes this
+repository's tree and reads this repository's refs.
 
 ## task path
 
@@ -109,16 +223,20 @@ no findings
 0
 ```
 
-Two kinds of finding, one line each on stdout and what to do about each
+Three kinds of finding, one line each on stdout and what to do about each
 on stderr:
 
 ```text
 frontend/lib/notes/presentation/note_editor/note_editor_screen.dart:552: F048 named by path
 doc/roadmap/tasks/<id>-<slug>: done, belongs in doc/roadmap/tasks/archive/
+F073: claimed as F073-alpha (agent-one, working tree) and F073-beta (refs/heads/two, branch)
 1 path reference. Name the task by its id; 'bin/cairn task path <ID>'
 resolves one. See doc/roadmap/00-RULES.md.
 1 task out of place. 'bin/cairn task organize' moves them, in the commit
 that changed the status.
+1 duplicate id. An id is permanent identity: rename one directory, and
+'bin/cairn task new' allocates a free id against every branch. See
+doc/roadmap/00-RULES.md.
 ```
 
 Exit codes: `0` nothing found, `2` findings, `1` the check could not run.
@@ -128,6 +246,40 @@ Exit codes: `0` nothing found, `2` findings, `1` the check could not run.
 The second kind is what makes the hook block a commit mid-edit: a status
 flipped to `done` without the move is exactly the tree the tiers exist to
 prevent, and the message names the command that fixes it.
+
+### The duplicate finding leads with the id
+
+The other two lead with a path. This one cannot: there is no single path
+to name, and the rule this repository runs on is that a task is named by
+its id. It reports the same sweep `new` allocates against, less the
+remote-tracking refs — nobody here can rename a directory inside someone
+else's push, so reporting it would be a finding with no fix.
+
+One line per id, and **one claimant per directory name**, not per source.
+A committed task is claimed by every working tree and every branch that
+carries it; here that is eight sources for one directory, and listing all
+of them buries the one name that is the odd one out. Of the sources
+holding a name, a working tree is the one named, because that is where
+the directory can be renamed.
+
+The board is the other half of this. A duplicate used to be dropped from
+the model with a warning on stderr, so the second task was on no board at
+all; now both are listed and marked. See
+[`roadmap.md`](roadmap.md#a-duplicate-is-two-marked-lines).
+
+### Why a checked-out branch is read from its working tree
+
+Because otherwise the finding would outlive its fix. An agent clearing a
+collision renames its task directory; if the sweep read that branch from
+its last commit, the finding would still stand — and it would block the
+very commit that clears it. Reading the working tree makes the fix
+committable, and it is the more truthful answer anyway: the working tree
+is what that branch commits next.
+
+A slug renamed on one branch and not on another does read as a duplicate,
+and correctly — `schema.yml` says a slug should stay stable after
+creation. `git commit --no-verify` is the escape, as for every other
+finding.
 
 ### What counts as a path reference
 
@@ -189,6 +341,10 @@ and the prefix another roadmap would vary is the thing being enforced.
 The tier half reads the roadmap through the same loader `path` uses, and
 compares each task's directory with the tier its status implies. It is
 the same question `organize` answers by repairing it.
+
+The duplicate half reads every working tree and every local branch, which
+is the one question this repository's own checkout cannot answer. It adds
+about 25 ms to a check that already walks every tracked file.
 
 ## task accept
 
@@ -338,6 +494,8 @@ a clone where nobody ran the install line.
 ```text
 bin/cairn_lib/task/
 ├── errors.py   TaskError, which the modules here raise
+├── ids.py      what an id is, sweep(), next_free(), conflicts()
+├── new.py      allocate(), render_meta(), render_description(), create()
 ├── paths.py    task_directory(), path_references(), and the exemption
 ├── tiers.py    tier_for_status(), tier_of(), misplaced(), organize()
 ├── status.py   set_status(), and why it is a line edit
@@ -351,6 +509,27 @@ the prefix, so the matching rules are tested against a fixture tree with
 no git and no repository involved. Only `cli.py` knows that the file
 list comes from git and that the prefix comes from the roadmap's
 default root.
+
+`ids.py` is the module that owns what a task id looks like — `paths.py`
+imports `TASK_ID` from it rather than the other way round, because
+allocating an id is the harder half of recognising one. It keeps the
+split too: `sweep` is the only reader, and `next_free` and `conflicts`
+are functions of the claims it returns, so both rules are tested against
+a list of `Claim` with no git repository at all. The tasks directory
+arrives as an argument, exactly as `path_references`'s prefix does.
+
+`new.py` keeps it again. `render_meta` and `render_description` are
+functions of the schema and four values, `allocate` is a function of a
+sweep and a schema, and `create` is the only thing that touches disk.
+`allocate` is handed both reads rather than doing them, because the two
+roots involved are different — the repository's for the sweep, the
+roadmap's for the schema — and a function taking both would be a
+function of nothing.
+
+The schema itself is read by `roadmap/schema.py`, beside the loader,
+because `schema.yml` is a roadmap file. Each accessor names the key it
+wanted when the schema does not declare it, so a restructured schema
+cannot break the derivation silently.
 
 `tiers.py` keeps the same split. `tier_for_status`, `tier_of` and
 `misplaced` take a status or a loaded roadmap and answer with data, so
@@ -398,11 +577,24 @@ repository — never against this one, whose `.git/config` the
 maintainer's worktrees share and whose task directories a sweep would
 really move.
 
+`sweep` gets a repository of its own with worktrees of its own, for the
+same reason twice over: it reads every working tree the maintainer has
+open, so a test that wrote into one would reach work in progress. The
+fixture builds what the property needs — a second worktree with an
+uncommitted task directory, a checked-out branch whose directory was
+renamed but not committed, a detached worktree, a branch nobody holds,
+and a worktree deleted from disk without being pruned.
+
 `accept` is why no test drives the CLI on a path that writes: the
 command takes no `--roadmap`, on purpose, so a test that ran it would
-accept a real task. Every write is exercised through `perform` against a
-temporary tree, including the amend a hook refuses — which is what
-proves the edit and the rename are left staged.
+accept a real task. `new` inherits that, and it is why the CLI is
+exercised only on the paths that refuse or rehearse — an unknown type, a
+slug that is not one, and `--dry-run`, which is asserted to leave the
+working tree exactly as it found it. Every write is exercised through
+`create` and `perform` against temporary trees, including the amend a
+hook refuses — which is what proves the edit and the rename are left
+staged.
 
-The two checks that do read this repository read only: no tracked file
-names a task by its path, and no task sits outside its tier.
+The three checks that do read this repository read only: no tracked file
+names a task by its path, no task sits outside its tier, and no id is
+claimed twice anywhere.

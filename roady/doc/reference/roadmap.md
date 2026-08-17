@@ -213,6 +213,38 @@ is one more warning on stderr — `--quiet` suppresses it like the rest.
 The column stays in the output, so a script never has to ask how many
 fields today's line has.
 
+### A duplicate is two marked lines
+
+`schema.yml` says a task id must be unique, and two worktrees can still
+claim one. When that happens both tasks get a line, the second directly
+after the first, and both ids are marked:
+
+```text
+v1  ⚠B016  done     -  Read-only editor, keyboard and disabled controls
+v1  ⚠B016  backlog  -  Reset the pull cursor on re-enrolment
+v1  B017   done     -  Wrap the title and move on to the body
+```
+
+The second used to be missing from this list altogether — the loader kept
+the first of a pair and said so on stderr, which is not where the board is
+read, so the milestone's single slot stood in for two tasks until somebody
+noticed. A line each is the fix: a summary line would have left the second
+task exactly as invisible.
+
+Marked on both sides, because either line has to be readable on its own.
+The glyph sits in front of the id, so `grep B016` still matches. Both
+lines carry the same holder, because a holder is derived from a branch
+name and a branch names an id rather than a directory.
+
+Ordering never sees a duplicate — the second line is interleaved after
+the order is decided — so `next`, `overview` and every `--sort` behave
+exactly as they do without one, and `roadmap status | wc -l` is the one
+count that changes.
+
+Fixing it is a rename, and `bin/cairn task check` reports the same
+duplicate as a finding, so the pre-commit hook blocks a commit while it
+stands.
+
 ### roadmap status --details
 
 `--details` (`-d`) puts two more columns before the title: the
@@ -321,6 +353,7 @@ This command was `bin/task-overview.py` until it moved under `roadmap`.
 bin/cairn_lib/roadmap/
 ├── model.py       Task, Milestone, Roadmap, status vocabulary
 ├── loading.py     directory -> model, and the errors it raises
+├── schema.py      schema.yml -> the shape a task is written in
 ├── ranking.py     the ranking and the dependency filter
 ├── reporting.py   text and JSON rendering, for `next`
 ├── ordering.py    sort keys and the plan order, for `status`
@@ -347,6 +380,19 @@ command refuses to run over an inconsistent roadmap — an answer plus a
 warning beats no answer. `status` adds one warning of its own, that the
 holder column could not be read, through the same channel — so `--quiet`
 covers it too, and a derived column never costs an answer.
+
+`Roadmap.tasks` is keyed by id, so a duplicate has one winner there — the
+first read. The others sit in `Roadmap.duplicates` **beside** the dict
+rather than in it: re-keying it would reach dependency resolution, the
+milestone lists, the CSV and the ranking, while making the defect visible
+only needs the board, which is `listing.py`'s job.
+
+`schema.py` reads what `schema.yml` declares — the metadata field order
+and each field's type, the description's headings, the id prefixes — for
+`cairn task new`, which writes a task in that shape rather than carrying
+a copy of it. Every accessor raises `RoadmapError` naming the key it
+wanted: half a metadata file is worse than none, because the half that is
+there looks complete.
 
 `RoadmapError` derives from `CairnError`, so the entry point reports it
 as `error: …` with exit code 1 without knowing this group exists.
