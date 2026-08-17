@@ -28,20 +28,22 @@ bin/cairn adr for frontend/lib/notes
 | `roadmap` | `doc/roadmap/` | [doc/roadmap.md](doc/roadmap.md) |
 | `task`    | one task, and every branch, tree and file | [doc/task.md](doc/task.md) |
 | `adr`     | `doc/adr/` and `doc/principles/` | [doc/adr.md](doc/adr.md) |
+| `arch`    | the two slice registries | [doc/arch.md](doc/arch.md) |
 | `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
 
-Those four are the reference. The overview above them is
+Those five are the reference. The overview above them is
 [`doc/toolbox.md`](../doc/toolbox.md), which answers "which command
 answers which question" for every command this repository is run with —
 the toolchains and the by-hand checks as much as this tool.
 
 ## The commit hook
 
-`task check` and then `adr check` run before every commit, so that a
-task named by its directory, a task in the wrong tier, an id two
-directories claim, a task and a milestone that contradict each other,
-and a decision graph with a dangling reference or a cycle in it can none
-of them reach a commit unnoticed. The hook script is tracked —
+`task check`, then `adr check`, then `arch check` run before every
+commit, so that a task named by its directory, a task in the wrong tier,
+an id two directories claim, a task and a milestone that contradict each
+other, a decision graph with a dangling reference or a cycle in it, and a
+slice registry that has stopped describing the code can none of them
+reach a commit unnoticed. The hook script is tracked —
 `.githooks/pre-commit` — and turning it on is once per clone, because
 `core.hooksPath` is git config rather than repository content:
 
@@ -51,7 +53,8 @@ bin/cairn task check --install-hook
 
 Worktrees sharing one `.git` are turned on together. What the hook
 enforces, and the one file exempt from it, is in
-[doc/task.md](doc/task.md) and [doc/adr.md](doc/adr.md#the-hook).
+[doc/task.md](doc/task.md), [doc/adr.md](doc/adr.md#the-hook) and
+[doc/arch.md](doc/arch.md#the-hook).
 
 ## The tool hook
 
@@ -87,10 +90,10 @@ cairn context  <path>
 ```
 
 `roadmap`, `guard bash`, `task new`, `task path`, `task organize`,
-`task place`, `task check` and `task accept`, and `adr for`, `adr
-graph`, `adr rests-on`, `adr check` and `adr list`, exist today. The
-rest is the planned tree and nothing else — no stub parsers, no
-placeholder modules — recorded here so that the tasks adding those
+`task place`, `task check` and `task accept`, `adr for`, `adr graph`,
+`adr rests-on`, `adr check` and `adr list`, and `arch check`, exist
+today. The rest is the planned tree and nothing else — no stub parsers,
+no placeholder modules — recorded here so that the tasks adding those
 commands do not each invent a shape.
 
 The planned half stays here and reaches no further. `doc/toolbox.md`
@@ -103,9 +106,10 @@ question about a decision starts at `cairn adr`, a question about where
 work stands at `cairn roadmap`.
 
 **About, not reads.** A command routinely reads more than its own noun's
-data — `arch check` reads every import in the codebase, `task check`
-reads every file the repository tracks, `roadmap friction` reads the
-result files of a range of tasks. What places a command is its subject.
+data — `arch check` joins the registries against every file the
+repository tracks, `task check` reads every file too, `roadmap friction`
+reads the result files of a range of tasks. What places a command is its
+subject.
 
 **`context` is the exception, and the only one.** It answers "what
 governs this path?" by returning the slice and its rules, the binding
@@ -132,6 +136,7 @@ bin/
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
 │   ├── task/             the task group; see doc/task.md
 │   ├── adr/              the decision graph; see doc/adr.md
+│   ├── arch/             the slice registries; see doc/arch.md
 │   └── guard/            the tool hook; see doc/guard.md
 ├── doc/                  one reference file per group
 └── tests/                unittest, no third-party test dependency
@@ -217,6 +222,13 @@ asks every `binds` glob in the corpus whether it still matches a tracked
 file and overlaps the directory above it — a glob the matcher misses is
 a decision an agent never sees, which is the failure that group exists
 to prevent.
+
+`test_arch.py` does the same for the registries: the check over this
+repository finds nothing, every declared root holds tracked files, every
+slice carries both its halves, and the approved-exception count is
+asserted at the number it stands at. That last one is a ratchet — one
+more tolerated reach-through means editing a test, which is where that
+decision belongs.
 
 Every backstop reads. None of them calls `task organize` or `task new` — a
 test that moved this repository's task directories, or created a task in

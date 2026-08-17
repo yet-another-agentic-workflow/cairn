@@ -1,0 +1,421 @@
+"""Is each registry still true?
+
+Seven groups of rule over sixteen slices, deterministic and in
+milliseconds, so that a registry which has stopped describing the code
+cannot reach a commit unnoticed:
+
+```text
+file       a meta.yml that will not read, a directory that is not a
+           slice, an id that disagrees with its directory or that two
+           directories claim, a slice with no prose page beside its
+           meta.yml
+fields     what a slice must carry, must not carry, and what an entry
+           of may_depend_on or approved_exceptions has to say
+owns       two slices claiming one path, and a child escaping its parent
+coverage   a tracked path under a root that no slice owns
+ports      a via or an import naming nothing, or naming something the
+           target slice does not own
+children   a child depending on a slice its parent may not
+docs       a doc path that is not tracked
+```
+
+The vocabulary comes from `doc/architecture/slices/schema.yml` rather
+than from constants here, so adding a field to the schema does not need
+a code change to stop this calling it unknown. What stays in code is the
+part a schema cannot express: what containment means, which claim wins
+when two match, and the joins against what git tracks.
+
+**Nothing here reads an import.** Comparing the rule against the imports
+that actually exist is `F070`; this checks the registry against itself
+and against the paths that are there.
+
+A finding is an answer, not a failure. Nothing here writes.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Iterator, Sequence
+
+from ..adr.globs import matches
+from .model import (
+    Architecture,
+    ApprovedException,
+    Dependency,
+    Registry,
+    Slice,
+)
+
+# What a fully qualified class is declared as, in either language. A port
+# written as a class rather than a path is resolved against the files its
+# target slice owns, and this is how the declaration is recognised when
+# the file is not named after it — `RegistrationPolicy` lives in
+# `RegistrationProperties.kt`, and Kotlin allows that.
+_DECLARATION = ("class", "object", "interface", "enum class",
+                "annotation class", "typealias", "fun", "val", "const val")
+
+# A port naming a path always carries a separator; one naming a class
+# never does. That is the whole test, and it is why a `via` cannot be a
+# bare file name.
+_PATH_MARKER = "/"
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One rule broken, and the file that carries it."""
+
+    path: str
+    rule: str
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.path}: {self.message}"
+
+
+def check(architecture: Architecture,
+          tracked: Sequence[str] = ()) -> tuple[Finding, ...]:
+    """Every rule the registries break, in file order.
+
+    Args:
+        architecture: the loaded registries, with the vocabulary they
+            were read against.
+        tracked: every path the repository tracks, repo-relative. The
+            rules that join against the file system are skipped when it
+            is empty, because "nothing matches" is what an empty list
+            would say.
+
+    Returns:
+        One finding per broken rule. Empty means both registries
+        describe what is there.
+    """
+    known = frozenset(str(path).replace("\\", "/") for path in tracked)
+    findings = list(_unreadable(architecture))
+    for entry in architecture.slices:
+        findings.extend(_file_rules(entry, known))
+        findings.extend(_field_rules(architecture, entry))
+        findings.extend(_owns_rules(architecture, entry, known))
+        findings.extend(_port_rules(architecture, entry, known))
+        findings.extend(_child_rules(architecture, entry))
+        findings.extend(_doc_rules(entry, known))
+    findings.extend(_duplicate_rules(architecture))
+    findings.extend(_coverage_rules(architecture, known))
+    return tuple(findings)
+
+
+def _duplicate_rules(architecture: Architecture) -> Iterator[Finding]:
+    """One id, one slice — within a registry.
+
+    Two directories of the same name at different depths would both load,
+    and every lookup after that answers with whichever came first.
+    """
+    seen: dict[tuple[str, str], Slice] = {}
+    for entry in architecture.slices:
+        first = seen.get(entry.key)
+        if first is None:
+            seen[entry.key] = entry
+            continue
+        yield Finding(entry.path, "file",
+                      f"id '{entry.id}' is already claimed by "
+                      f"{first.path}")
+
+
+def _unreadable(architecture: Architecture) -> Iterator[Finding]:
+    for entry in architecture.unreadable:
+        yield Finding(entry.path, "file", entry.reason)
+
+
+def _file_rules(entry: Slice,
+                tracked: frozenset[str]) -> Iterator[Finding]:
+    """The id against its directory, and the page beside the fields."""
+    directory = PurePosixPath(entry.directory).name
+    if entry.id and entry.id != directory:
+        yield Finding(entry.path, "file",
+                      f"id '{entry.id}' sits in a directory called "
+                      f"'{directory}'; a slice is named by both")
+        return
+    page = f"{entry.directory}/{entry.id}.md"
+    if tracked and page not in tracked:
+        yield Finding(entry.path, "file",
+                      f"no {entry.id}.md beside meta.yml; a slice is a "
+                      f"folder holding the fields and the page, so the "
+                      f"two cannot drift apart")
+
+
+def _field_rules(architecture: Architecture,
+                 entry: Slice) -> Iterator[Finding]:
+    vocabulary = architecture.vocabulary
+    for name in vocabulary.required_fields:
+        if name not in entry.fields:
+            yield Finding(entry.path, "fields",
+                          f"no {name}:, which every slice carries")
+    known = frozenset(vocabulary.known_fields)
+    for name in entry.fields:
+        if name not in known:
+            yield Finding(entry.path, "fields",
+                          f"unknown field '{name}'; schema.yml declares "
+                          f"no such field")
+    for name, least in vocabulary.min_items.items():
+        value = entry.fields.get(name)
+        if isinstance(value, list) and len(value) < least:
+            yield Finding(entry.path, "fields",
+                          f"{name}: has {len(value)} entries; "
+                          f"schema.yml asks for {least}")
+    yield from _dependency_fields(architecture, entry)
+    yield from _exception_fields(architecture, entry)
+
+
+def _dependency_fields(architecture: Architecture,
+                       entry: Slice) -> Iterator[Finding]:
+    vocabulary = architecture.vocabulary
+    seen: set[str] = set()
+    for dependency in entry.may_depend_on:
+        named = dependency.slice_id or "?"
+        yield from _entry_fields(entry, "may_depend_on", named,
+                                 dependency.fields,
+                                 vocabulary.dependency_fields,
+                                 vocabulary.required_dependency_fields)
+        for name, least in vocabulary.dependency_min_items.items():
+            value = dependency.fields.get(name)
+            if isinstance(value, list) and len(value) < least:
+                yield Finding(entry.path, "fields",
+                              f"may_depend_on {named}: {name} has "
+                              f"{len(value)} entries; schema.yml asks "
+                              f"for {least}")
+        yield from _dependency_target(architecture, entry, dependency)
+        if dependency.slice_id in seen:
+            yield Finding(entry.path, "fields",
+                          f"may_depend_on names '{dependency.slice_id}' "
+                          f"twice; one edge carries every port")
+        seen.add(dependency.slice_id)
+
+
+def _dependency_target(architecture: Architecture, entry: Slice,
+                       dependency: Dependency) -> Iterator[Finding]:
+    """The far end of an edge: a slice of this registry, not this one."""
+    if not dependency.slice_id:
+        return
+    if dependency.slice_id == entry.id:
+        yield Finding(entry.path, "fields",
+                      "may_depend_on names this slice itself")
+        return
+    if architecture.slice(entry.registry, dependency.slice_id) is None:
+        yield Finding(entry.path, "fields",
+                      f"may_depend_on: '{dependency.slice_id}' is no "
+                      f"slice of the {entry.registry} registry")
+
+
+def _exception_fields(architecture: Architecture,
+                      entry: Slice) -> Iterator[Finding]:
+    vocabulary = architecture.vocabulary
+    for exception in entry.approved_exceptions:
+        named = exception.imported or "?"
+        yield from _entry_fields(entry, "approved_exceptions", named,
+                                 exception.fields,
+                                 vocabulary.exception_fields,
+                                 vocabulary.required_exception_fields)
+
+
+def _entry_fields(entry: Slice, field: str, named: str, written,
+                  declared: tuple[str, ...],
+                  required: tuple[str, ...]) -> Iterator[Finding]:
+    """One entry of a list field, against what the schema declares."""
+    for name in required:
+        # An empty list is the `min_items` rule's to report, so that one
+        # missing port is not two findings.
+        value = written.get(name)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            yield Finding(entry.path, "fields",
+                          f"{field} {named}: no {name}:, without which "
+                          f"the record is invalid")
+    for name in written:
+        if name not in declared:
+            yield Finding(entry.path, "fields",
+                          f"{field} {named}: unknown field '{name}'")
+
+
+def _owns_rules(architecture: Architecture, entry: Slice,
+                tracked: frozenset[str]) -> Iterator[Finding]:
+    """A child's claim has to lie inside its parent's."""
+    if not tracked:
+        return
+    parent = architecture.parent(entry)
+    if parent is None:
+        return
+    for path in sorted(tracked):
+        if not _owned_by(entry, path) or _owned_by(parent, path):
+            continue
+        yield Finding(entry.path, "owns",
+                      f"owns {path}, which its parent '{parent.id}' does "
+                      f"not; a child narrows its parent and cannot reach "
+                      f"outside it")
+
+
+def _coverage_rules(architecture: Architecture,
+                    tracked: frozenset[str]) -> Iterator[Finding]:
+    """Every path under a root belongs to exactly one slice.
+
+    Two slices matching one path is a conflict unless one of them is the
+    other's ancestor: a child's claim narrows its parent's rather than
+    colliding with it, and the deepest match owns the path.
+    """
+    if not tracked:
+        return
+    for registry in architecture.registries:
+        within = architecture.within(registry.name)
+        for path in sorted(path for path in tracked
+                           if registry.covers(path)):
+            owners = [entry for entry in within
+                      if _owned_by(entry, path)]
+            if not owners:
+                yield _unowned(registry, path)
+                continue
+            claimants = _deepest(architecture, owners)
+            if len(claimants) > 1:
+                named = ", ".join(sorted(one.id for one in claimants))
+                yield Finding(claimants[0].path, "owns",
+                              f"{path} is owned by {named}; a path "
+                              f"belongs to exactly one slice")
+
+
+def _unowned(registry: Registry, path: str) -> Finding:
+    return Finding(path, "coverage",
+                   f"no slice of the {registry.name} registry owns this "
+                   f"path; add it to one slice's owns:")
+
+
+def _deepest(architecture: Architecture,
+             owners: list[Slice]) -> list[Slice]:
+    """Drop every owner that another owner sits inside."""
+    ancestors = {ancestor.key
+                 for entry in owners
+                 for ancestor in architecture.ancestors(entry)}
+    return [entry for entry in owners if entry.key not in ancestors]
+
+
+def _port_rules(architecture: Architecture, entry: Slice,
+                tracked: frozenset[str]) -> Iterator[Finding]:
+    """A port that names nothing, or names another slice's file."""
+    if not tracked:
+        return
+    for dependency in entry.may_depend_on:
+        target = architecture.slice(entry.registry, dependency.slice_id)
+        for port in dependency.via:
+            yield from _port(architecture, entry, target, port,
+                             f"may_depend_on {dependency.slice_id}: via",
+                             tracked)
+    for exception in entry.approved_exceptions:
+        yield from _exception_port(architecture, entry, exception,
+                                   tracked)
+
+
+def _exception_port(architecture: Architecture, entry: Slice,
+                    exception: ApprovedException,
+                    tracked: frozenset[str]) -> Iterator[Finding]:
+    yield from _port(architecture, entry, None, exception.imported,
+                     "approved_exceptions: import", tracked)
+    if exception.origin is None:
+        return
+    if not _owned_by(entry, exception.origin):
+        yield Finding(entry.path, "ports",
+                      f"approved_exceptions: from "
+                      f"'{exception.origin}' is not a path this slice "
+                      f"owns")
+
+
+def _port(architecture: Architecture, entry: Slice, target: Slice | None,
+          port: str, label: str,
+          tracked: frozenset[str]) -> Iterator[Finding]:
+    """One `via` or `import`, resolved against what the repository holds.
+
+    ``target`` is the slice the port is expected to sit in, where the
+    edge names one. An exception names no slice, so its import is only
+    asked to exist.
+    """
+    found = _resolve(architecture, target, port, tracked)
+    if not found:
+        yield Finding(entry.path, "ports",
+                      f"{label}: '{port}' names nothing that exists")
+        return
+    if target is None:
+        return
+    outside = [path for path in found if not _owned_by(target, path)]
+    if outside:
+        yield Finding(entry.path, "ports",
+                      f"{label}: '{port}' names {outside[0]}, which "
+                      f"'{target.id}' does not own")
+
+
+def _resolve(architecture: Architecture, target: Slice | None, port: str,
+             tracked: frozenset[str]) -> list[str]:
+    """The tracked paths a port names, as a path glob or as a class."""
+    if _PATH_MARKER in port:
+        return sorted(path for path in tracked if matches(port, path))
+    return _class_files(architecture, target, port, tracked)
+
+
+def _class_files(architecture: Architecture, target: Slice | None,
+                 port: str, tracked: frozenset[str]) -> list[str]:
+    """The file declaring a fully qualified class, if one does.
+
+    The package is a path fragment, so the candidates are the files under
+    it; the class is either the file's own name or a declaration inside
+    one of them, because Kotlin lets a file hold more than one class.
+    """
+    package, _, name = port.rpartition(".")
+    if not package or not name:
+        return []
+    fragment = f"/{package.replace('.', '/')}/"
+    candidates = [path for path in sorted(tracked)
+                  if fragment in f"/{path}"
+                  and (target is None or _owned_by(target, path))]
+    named = [path for path in candidates
+             if PurePosixPath(path).stem == name]
+    if named:
+        return named
+    return [path for path in candidates
+            if _declares(architecture.root / path, name)]
+
+
+def _declares(path: Path, name: str) -> bool:
+    """Does this file declare something called ``name``?"""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    pattern = "|".join(_DECLARATION)
+    return re.search(rf"\b(?:{pattern})\s+{re.escape(name)}\b",
+                     text) is not None
+
+
+def _child_rules(architecture: Architecture,
+                 entry: Slice) -> Iterator[Finding]:
+    """A child may not reach what its parent may not.
+
+    Its parent is the one addition: a child sits inside it, so depending
+    on it is depending on the slice it is part of.
+    """
+    parent = architecture.parent(entry)
+    if parent is None:
+        return
+    allowed = {*parent.depends_on, parent.id}
+    for target in entry.depends_on:
+        if target and target not in allowed:
+            yield Finding(entry.path, "children",
+                          f"may_depend_on: '{target}', which its parent "
+                          f"'{parent.id}' may not depend on")
+
+
+def _doc_rules(entry: Slice,
+               tracked: frozenset[str]) -> Iterator[Finding]:
+    if not tracked:
+        return
+    for path in entry.doc:
+        if path not in tracked:
+            yield Finding(entry.path, "docs",
+                          f"doc: '{path}' is not a tracked file")
+
+
+def _owned_by(entry: Slice, path: str) -> bool:
+    return any(matches(glob, path) for glob in entry.owns)

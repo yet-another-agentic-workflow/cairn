@@ -37,6 +37,7 @@ TOOLBOX = REPOSITORY_ROOT / "doc" / "toolbox.md"
 REFERENCE_PAGES = ("bin/doc/roadmap.md",
                    "bin/doc/task.md",
                    "bin/doc/adr.md",
+                   "bin/doc/arch.md",
                    "bin/doc/guard.md")
 
 # ``bin/cairn <group> <command>``, both bare words, on one line. The scan

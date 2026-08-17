@@ -18,13 +18,14 @@ import argparse
 import sys
 
 from .adr import cli as adr_cli
+from .arch import cli as arch_cli
 from .errors import CairnError
 from .exits import EXIT_ERROR
 from .guard import cli as guard_cli
 from .roadmap import cli as roadmap_cli
 from .task import cli as task_cli
 
-GROUPS = (roadmap_cli, task_cli, adr_cli, guard_cli)
+GROUPS = (roadmap_cli, task_cli, adr_cli, arch_cli, guard_cli)
 
 
 def main(argv: list[str]) -> int:
