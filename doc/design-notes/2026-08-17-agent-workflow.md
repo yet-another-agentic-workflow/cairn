@@ -230,7 +230,8 @@ index, because the ADR index answers "what binds you", and a frame is a
 different question.
 
 A design note must end with an **Outcome** block. Without it, it is a
-transcript, and a transcript is not an artefact.
+transcript, and a transcript is not an artefact. The rules for this
+directory are in [`00-RULES.md`](00-RULES.md).
 
 ---
 
