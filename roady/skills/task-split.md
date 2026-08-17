@@ -26,6 +26,8 @@ must_not: [implement, write execution plans, modify source code,
 
 * `doc/roadmap/instructions.md`
 * the task's files, its epic, its milestone, its dependencies
+* `doc/toolbox.md` — which command answers which question, for anything
+  this skill does not name
 
 ---
 
@@ -60,6 +62,20 @@ Each gets its own id, a title that stands alone on the board, the epic and
 milestone it belongs to, and the context it needs — moved, not duplicated.
 Carry the evidence with the part it belongs to.
 
+The id is not yours to choose, and a split is where inventing one hurts
+most: several tasks are created in one pass, and three worktrees share one
+`.git`, so ids picked by reading the directory you are standing in collide
+next door and stay invisible until the branches meet.
+
+```sh
+bin/cairn task new --type F --slug <slug> --title "<title>" --dry-run
+bin/cairn task new --type F --slug <slug> --title "<title>"
+```
+
+`--dry-run` prints the id the next task will get without writing anything,
+which is how you see the ids a split is about to consume. Run the command
+once per part; each call allocates against everything that exists.
+
 ---
 
 ## 3. Wire the dependencies
@@ -92,5 +108,13 @@ file leads to the other.
 ## 5. Validate
 
 Ids are unique, references resolve, no cycles were introduced, and no
-information was lost. If the task cannot be meaningfully split, say why and
-leave it alone — an artificial subtask costs more than a large task does.
+information was lost. The first of those is a command rather than a read
+— it sweeps every branch and working tree, which this checkout cannot see
+on its own:
+
+```sh
+bin/cairn task check
+```
+
+If the task cannot be meaningfully split, say why and leave it alone — an
+artificial subtask costs more than a large task does.

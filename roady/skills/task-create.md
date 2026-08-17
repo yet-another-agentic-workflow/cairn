@@ -27,6 +27,8 @@ must_not: [implement, write a plan, set status to ready, modify source code]
 * `doc/roadmap/instructions.md` — the scoring rules
 * existing epics and milestones
 * related tasks, and the ADRs the work would touch
+* `doc/toolbox.md` — which command answers which question, for anything
+  this skill does not name
 
 ---
 
@@ -35,6 +37,22 @@ must_not: [implement, write a plan, set status to ready, modify source code]
 Search before writing: an existing task, an existing implementation, an
 existing ADR. If the work is already represented, extend that task instead
 of creating a second one.
+
+The board answers the first of those in one line each — the titles are on
+stdout, so the search is `grep`:
+
+```sh
+bin/cairn roadmap status | grep -i trash
+```
+
+A title is not the whole task, and an idea already captured is often
+captured under a different word. `bin/cairn roadmap overview` writes every
+task's metadata *and* its whole description to `gen/tasks.csv`, which is
+the one place the abstracts can be searched at once:
+
+```sh
+bin/cairn roadmap overview && grep -i trash gen/tasks.csv
+```
 
 ---
 

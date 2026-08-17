@@ -28,6 +28,11 @@ bin/cairn task new --type F --slug a-slug --title "A title" --dry-run
 | `task`    | one task, and every branch, tree and file | [doc/task.md](doc/task.md) |
 | `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
 
+Those three are the reference. The overview above them is
+[`doc/toolbox.md`](../doc/toolbox.md), which answers "which command
+answers which question" for every command this repository is run with —
+the toolchains and the by-hand checks as much as this tool.
+
 ## The commit hook
 
 `task check` also runs before every commit, so that a task named by its
@@ -83,6 +88,11 @@ cairn context  <path>
 the planned tree and nothing else — no stub parsers, no placeholder
 modules — recorded here so that the tasks adding those commands do not
 each invent a shape.
+
+The planned half stays here and reaches no further. `doc/toolbox.md`
+carries only what ships, so that a command without a row there can be
+read as unshipped — a property mirroring this tree into it would
+destroy, and the tasks adding those commands already look here.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where

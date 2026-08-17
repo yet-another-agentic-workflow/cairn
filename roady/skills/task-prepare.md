@@ -27,6 +27,8 @@ must_not: [modify source code, implement the task, decide architecture alone]
 * the task's `00-meta.yml` and `10-description.md`
 * its epic, its milestone, and every `depends_on` target
 * the ADRs and architecture docs the work would touch
+* `doc/toolbox.md` — which command answers which question, for anything
+  this skill does not name
 
 `bin/cairn task path <ID>` finds the directory. A task waiting to be
 prepared sits in `backlog/`; do not assume a tier, and never write the

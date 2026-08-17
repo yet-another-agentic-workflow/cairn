@@ -20,6 +20,8 @@ and never write the path into a file.
 * `10-description.md` — why, and the acceptance criteria
 * `30-plan.md` — how, its boundaries and its done gate
 * the code and documentation those name
+* `doc/toolbox.md` — which command answers which question, for anything
+  this skill does not name
 
 Do **not** read `schema.yml` or `instructions.md` to execute a task. They
 describe how the roadmap is maintained, not how a task is run. Everything
@@ -168,6 +170,19 @@ later, across several tasks, by `workflow-retro`.
 
 Set `status: review` in `00-meta.yml` and propose the commit message. The
 maintainer reviews, accepts, and merges.
+
+Accepting has no skill because it is the maintainer's judgement, but the
+three edits it makes are one command — so name it rather than leaving
+"and merges" to be worked out:
+
+```sh
+bin/cairn task accept <ID>
+```
+
+It sets `done`, moves the directory into `tasks/archive/` and folds both
+onto the commit that did the work, then prints the merge line rather than
+running it. **Do not run it yourself.** A task you have just set to
+`review` has not been reviewed.
 
 If the task cannot be finished, set `blocked` or `in-progress`, say why in
 the log, and stop. Do not hide a blocker behind partial work.

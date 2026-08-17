@@ -4,6 +4,7 @@ What the harness refuses before it runs. Every other group answers a
 person asking about a record; this one answers Claude Code asking, on
 every Bash call, whether the call may run. Installation and the shape of
 the tool are in [`../README.md`](../README.md).
+The overview above this reference is [the toolbox](../../doc/toolbox.md).
 
 | Command             | Answers                                        |
 | ------------------- | ---------------------------------------------- |

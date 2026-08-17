@@ -36,7 +36,15 @@ def main(argv: list[str]) -> int:
         return EXIT_ERROR
 
 
-def _parse_arguments(argv: list[str]) -> argparse.Namespace:
+def build_parser() -> argparse.ArgumentParser:
+    """The whole command tree, built without running anything.
+
+    Separate from parsing so that the tree itself is an answerable
+    question: ``bin/tests/test_toolbox.py`` walks it to check that every
+    command that ships has a row in ``doc/toolbox.md``. Reading
+    ``--help`` text instead would make a documentation test depend on
+    argparse's line wrapping.
+    """
     parser = argparse.ArgumentParser(
         prog="cairn",
         description="Read the project's records: the roadmap, and the "
@@ -45,4 +53,8 @@ def _parse_arguments(argv: list[str]) -> argparse.Namespace:
     groups = parser.add_subparsers(dest="group", required=True)
     for module in GROUPS:
         module.add_group(groups)
-    return parser.parse_args(argv)
+    return parser
+
+
+def _parse_arguments(argv: list[str]) -> argparse.Namespace:
+    return build_parser().parse_args(argv)

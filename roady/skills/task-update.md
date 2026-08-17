@@ -28,6 +28,8 @@ must_not: [implement, modify source code, write an execution result,
 * `doc/roadmap/instructions.md` — the scoring rules
 * the task's files, its epic, its milestone, its dependencies
 * the tasks that reference it, and the ADRs it touches
+* `doc/toolbox.md` — which command answers which question, for anything
+  this skill does not name
 
 ---
 
@@ -49,6 +51,25 @@ accumulated.
 Determine what the change touches: description, metadata, classification,
 milestone, and which other non-final tasks assume what is being changed.
 Update those in the same pass.
+
+Two searches find them, and neither is a judgement call. `--details` puts
+the `depends_on` column on every line, so one grep answers "who is waiting
+on this?" — the task's own line matches too:
+
+```sh
+bin/cairn roadmap status -d | grep F014
+```
+
+A task can assume another without depending on it, and that shows up as
+prose rather than as a field:
+
+```sh
+grep -rl F014 doc/roadmap/tasks/
+```
+
+Both are cheap and neither is complete on its own. What you do with the
+hits is the judgement: a task that merely mentions this one may need
+nothing.
 
 ---
 

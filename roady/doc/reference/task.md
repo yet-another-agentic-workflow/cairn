@@ -7,6 +7,7 @@ per task, `place` writes the milestone and its order together, and
 `accept` makes the whole `review → done` transition and folds it into the
 commit that did the work. Installation and the shape of the tool are in
 [`../README.md`](../README.md).
+The overview above this reference is [the toolbox](../../doc/toolbox.md).
 
 | Command                   | Answers                                     |
 | ------------------------- | ------------------------------------------- |
