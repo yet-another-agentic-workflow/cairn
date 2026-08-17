@@ -7,6 +7,7 @@ the way. Every command sits under the noun that owns the data it reads.
 Groups:
     roadmap     questions about the backlog in doc/roadmap/
     task        where one task sits, and the rule that says so
+    adr         what binds this path, and what rests on this claim
     guard       what the harness refuses before it runs
 
 Usage:
@@ -18,13 +19,19 @@ Usage:
     bin/cairn roadmap <command> --roadmap other/roadmap
     bin/cairn task path <ID>
     bin/cairn task check [--install-hook]
+    bin/cairn adr for <path>... [--json]
+    bin/cairn adr graph <ID> [--json]
+    bin/cairn adr rests-on <ID>#<claim> [--json]
+    bin/cairn adr check [--json]
+    bin/cairn adr list [--table | --json]
     bin/cairn guard bash < payload.json
 
 Exit codes:
     0  the command succeeded
     1  the records could not be read, or the output not written
     2  an answer of the group's own: ``roadmap next`` has nothing to
-       recommend, or ``task check`` found a task named by its path
+       recommend, ``task check`` found a task named by its path, or
+       ``adr check`` found a broken decision graph
 """
 
 from __future__ import annotations

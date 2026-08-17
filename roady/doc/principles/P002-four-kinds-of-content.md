@@ -25,6 +25,8 @@ alternatives:
     rejected_because: >-
       It is what produced the problem. Knowledge with a longer life than
       the task ends up with the task's life.
+# Reverse edges are derived, never written:
+#   bin/cairn adr graph P002
 binds:
   - doc/roadmap/**
 ---

@@ -20,25 +20,28 @@ bin/cairn roadmap --help
 bin/cairn roadmap status
 bin/cairn task path F048
 bin/cairn task new --type F --slug a-slug --title "A title" --dry-run
+bin/cairn adr for frontend/lib/notes
 ```
 
 | Group     | Reads          | Reference                        |
 | --------- | -------------- | -------------------------------- |
 | `roadmap` | `doc/roadmap/` | [doc/roadmap.md](doc/roadmap.md) |
 | `task`    | one task, and every branch, tree and file | [doc/task.md](doc/task.md) |
+| `adr`     | `doc/adr/` and `doc/principles/` | [doc/adr.md](doc/adr.md) |
 | `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
 
-Those three are the reference. The overview above them is
+Those four are the reference. The overview above them is
 [`doc/toolbox.md`](../doc/toolbox.md), which answers "which command
 answers which question" for every command this repository is run with —
 the toolchains and the by-hand checks as much as this tool.
 
 ## The commit hook
 
-`task check` also runs before every commit, so that a task named by its
-directory, a task in the wrong tier, an id two directories claim and a
-task and a milestone that contradict each other can none of them reach a
-commit unnoticed. The hook script is tracked —
+`task check` and then `adr check` run before every commit, so that a
+task named by its directory, a task in the wrong tier, an id two
+directories claim, a task and a milestone that contradict each other,
+and a decision graph with a dangling reference or a cycle in it can none
+of them reach a commit unnoticed. The hook script is tracked —
 `.githooks/pre-commit` — and turning it on is once per clone, because
 `core.hooksPath` is git config rather than repository content:
 
@@ -48,7 +51,7 @@ bin/cairn task check --install-hook
 
 Worktrees sharing one `.git` are turned on together. What the hook
 enforces, and the one file exempt from it, is in
-[doc/task.md](doc/task.md).
+[doc/task.md](doc/task.md) and [doc/adr.md](doc/adr.md#the-hook).
 
 ## The tool hook
 
@@ -78,16 +81,17 @@ other before a tool call over one string.
 cairn roadmap  status | next | overview | friction
 cairn task     new | path | organize | check | place | accept
 cairn guard    bash
-cairn adr      for | graph | check | audit
+cairn adr      for | graph | rests-on | check | list | audit
 cairn arch     check
 cairn context  <path>
 ```
 
-`roadmap`, `guard bash`, and `task new`, `task path`, `task organize`,
-`task place`, `task check` and `task accept`, exist today. The rest is
-the planned tree and nothing else — no stub parsers, no placeholder
-modules — recorded here so that the tasks adding those commands do not
-each invent a shape.
+`roadmap`, `guard bash`, `task new`, `task path`, `task organize`,
+`task place`, `task check` and `task accept`, and `adr for`, `adr
+graph`, `adr rests-on`, `adr check` and `adr list`, exist today. The
+rest is the planned tree and nothing else — no stub parsers, no
+placeholder modules — recorded here so that the tasks adding those
+commands do not each invent a shape.
 
 The planned half stays here and reaches no further. `doc/toolbox.md`
 carries only what ships, so that a command without a row there can be
@@ -127,6 +131,7 @@ bin/
 │   ├── repository.py     REPOSITORY_ROOT, what git holds, and the writes
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
 │   ├── task/             the task group; see doc/task.md
+│   ├── adr/              the decision graph; see doc/adr.md
 │   └── guard/            the tool hook; see doc/guard.md
 ├── doc/                  one reference file per group
 └── tests/                unittest, no third-party test dependency
@@ -171,7 +176,8 @@ to stderr and exits 1, so every group reports a failure the same way.
 codes above them for answers of its own: `roadmap next` returns `2` when
 it has nothing to recommend, `task check` when it found a task named by
 its path, one sitting in the wrong tier, an id claimed twice or a task
-and a milestone that disagree, and `task accept` and `task place` when a
+and a milestone that disagree, `adr check` when the decision graph
+breaks one of its rules, and `task accept` and `task place` when a
 precondition refuses. All of them are answers rather than failures, which
 is why none is `1` — a script could not otherwise tell "not acceptable
 yet" from "git is missing".
@@ -205,6 +211,12 @@ does not.
 the four toolchain commands `CLAUDE.md` documents are asked of the real
 repository root, so a root that resolved anywhere would not pass
 unnoticed.
+
+`test_adr.py` runs `adr check` over this repository's own records, and
+asks every `binds` glob in the corpus whether it still matches a tracked
+file and overlaps the directory above it — a glob the matcher misses is
+a decision an agent never sees, which is the failure that group exists
+to prevent.
 
 Every backstop reads. None of them calls `task organize` or `task new` — a
 test that moved this repository's task directories, or created a task in

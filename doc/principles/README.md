@@ -41,9 +41,13 @@ else:                  re-derive and propose, with the reasoning
 These four records were written in the target format first, deliberately:
 the format is easier to judge against a real record than against a schema.
 What has since been added around them is the schema itself, the `area`
-vocabulary in [`doc/areas.yml`](../areas.yml), and the rules in
-[`doc/adr/00-RULES.md`](../adr/00-RULES.md). The query commands are `F066`.
+vocabulary in [`doc/areas.yml`](../areas.yml), the rules in
+[`doc/adr/00-RULES.md`](../adr/00-RULES.md), and the queries —
+`bin/cairn adr`, whose reference is
+[`bin/doc/adr.md`](../../bin/doc/adr.md).
 
 A principle names no task. `derives:` used to list what each one produced,
-which is a reverse edge; the tasks carry `derives_from:` instead, and the
-reverse is computed.
+which is a reverse edge; the tasks carry `derives_from:` instead, and
+`bin/cairn adr graph P001` computes the reverse, tasks included. This
+table is hand-kept — `adr list --table` renders the decisions, which is
+the index that grows.

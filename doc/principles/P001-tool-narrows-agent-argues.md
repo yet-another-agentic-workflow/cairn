@@ -31,6 +31,8 @@ alternatives:
     rejected_because: >-
       An agent does not grep for something whose existence it does not
       suspect. The failure is silent and looks like a confident answer.
+# Reverse edges are derived, never written:
+#   bin/cairn adr graph P001
 binds:
   - bin/**
   - doc/roadmap/skills/**

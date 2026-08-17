@@ -44,6 +44,8 @@ alternatives:
     rejected_because: >-
       Requires the shared vocabulary in r1. Worth revisiting only if that
       vocabulary ever gets written for another reason.
+# Reverse edges are derived, never written:
+#   bin/cairn adr graph P004
 binds:
   - doc/adr/**
   - doc/principles/**

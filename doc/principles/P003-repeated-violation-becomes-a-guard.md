@@ -27,6 +27,8 @@ alternatives:
   - name: Accept it and correct the agent when it happens
     rejected_because: >-
       It moves a mechanical check onto the maintainer, every time.
+# Reverse edges are derived, never written:
+#   bin/cairn adr graph P003
 binds:
   - .claude/**
   - .githooks/**
