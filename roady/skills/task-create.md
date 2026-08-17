@@ -87,7 +87,7 @@ exist), a knowledge dependency (this needs that decision), and a sequential
 one (this must land after that, or the migration breaks).
 
 A false dependency is expensive: it silently removes a task from
-`roadmap next` for as long as it stands.
+`bin/cairn roadmap next` for as long as it stands.
 
 ---
 

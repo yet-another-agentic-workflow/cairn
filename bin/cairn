@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""cairn: one entry point over the records this project keeps.
+
+A cairn is a stack of stones earlier travellers leave so later ones find
+the way. Every command sits under the noun that owns the data it reads.
+
+Groups:
+    roadmap     questions about the backlog in doc/roadmap/
+
+Usage:
+    bin/cairn --help
+    bin/cairn roadmap --help
+    bin/cairn roadmap next [--json]
+    bin/cairn roadmap status [--details] [--sort KEYS] [--quiet]
+    bin/cairn roadmap overview [--output FILE] [--quiet]
+    bin/cairn roadmap <command> --roadmap other/roadmap
+
+Exit codes:
+    0  the command succeeded
+    1  the records could not be read, or the output not written
+    2  ``roadmap next`` found no task it can recommend right now
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from cairn_lib.cli import main  # noqa: E402  (needs the path above)
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

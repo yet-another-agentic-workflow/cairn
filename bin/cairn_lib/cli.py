@@ -1,0 +1,43 @@
+"""Command line for cairn: one entry point over the project's records.
+
+Every command sits under the noun that owns the data it reads, so the top
+level knows a list of groups and nothing about any command. Adding a
+group is one module exposing ``add_group(groups)``; adding a command to
+a group is one ``add_parser`` call plus a handler inside that group.
+
+A group loads what it needs itself. The roadmap is not loaded here,
+because a group that has no roadmap to read must not pay for one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .errors import CairnError
+from .exits import EXIT_ERROR
+from .roadmap import cli as roadmap_cli
+
+GROUPS = (roadmap_cli,)
+
+
+def main(argv: list[str]) -> int:
+    """Run one command. Returns the process exit code."""
+    arguments = _parse_arguments(argv)
+    try:
+        return arguments.run(arguments)
+    except (CairnError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_ERROR
+
+
+def _parse_arguments(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="cairn",
+        description="Read the project's records: the roadmap, and the "
+                    "groups that follow it.",
+    )
+    groups = parser.add_subparsers(dest="group", required=True)
+    for module in GROUPS:
+        module.add_group(groups)
+    return parser.parse_args(argv)

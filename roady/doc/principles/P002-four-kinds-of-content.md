@@ -27,7 +27,7 @@ alternatives:
       the task ends up with the task's life.
 derives:
   - "F059 tiered task directory"
-  - "F060 cairn accept"
+  - "F060 cairn task accept"
   - "D012 re-file things-that-bit-us beside their subjects"
 binds:
   - doc/roadmap/**

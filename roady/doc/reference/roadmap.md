@@ -1,0 +1,318 @@
+# cairn roadmap
+
+Questions about the backlog in `doc/roadmap/`. The group derives its
+answers and never writes a roadmap file; `overview` writes only to
+`gen/`. Installation and the shape of the tool are in
+[`../README.md`](../README.md).
+
+| Command                  | Answers                                     |
+| ------------------------ | ------------------------------------------- |
+| `cairn roadmap next`     | "What should I work on next?"               |
+| `cairn roadmap status`   | "Where does every task stand?" (a line each)|
+| `cairn roadmap overview` | "What is on the board?" (`gen/tasks.csv`)   |
+
+```sh
+bin/cairn roadmap --help
+bin/cairn roadmap <command> --roadmap path/to/roadmap
+```
+
+Every command reads the roadmap through the same loader, so they agree on
+what a task is, which status it has, and which inconsistencies are worth
+reporting.
+
+## roadmap next
+
+```sh
+bin/cairn roadmap next
+bin/cairn roadmap next --json
+```
+
+Prints the highest ranked task that nothing is blocking, why it won, and
+which roadmap skill to run on it:
+
+```text
+Recommended next task:
+
+Task:
+B001-pull-cursor-past-an-unseen-record
+
+Title:
+Stop pull from advancing a cursor past an unseen record
+
+Status:
+ready
+
+Milestone:
+v1 (make it usable)
+
+Reason:
+Highest ranked ready task in milestone v1 (make it usable), with every
+dependency satisfied. [task 1 of 34 in the milestone list, ICE 560]
+
+Suggested action:
+task-execute
+
+Path:
+tasks/B001-pull-cursor-past-an-unseen-record
+```
+
+`--json` prints the same recommendation for a caller that has to parse
+it. `task` is `null` when nothing can be recommended:
+
+```json
+{
+  "task": "B001-pull-cursor-past-an-unseen-record",
+  "id": "B001",
+  "title": "Stop pull from advancing a cursor past an unseen record",
+  "status": "ready",
+  "milestone": "v1",
+  "epic": "E01",
+  "ICE": 560.0,
+  "path": "tasks/B001-pull-cursor-past-an-unseen-record",
+  "recommended_action": "task-execute",
+  "reason": "Highest ranked ready task in milestone v1 ...",
+  "skipped": [],
+  "warnings": []
+}
+```
+
+Exit codes: `0` the command succeeded, `1` the roadmap could not be read
+or the output not written, `2` `next` has nothing it can recommend right
+now.
+
+### How it ranks
+
+`00-meta.yml` is the source of truth throughout; a task's directory says
+nothing about its status, and a status outside the vocabulary in
+`schema.yml` is reported under `Warnings:`.
+
+Tasks in `done`, `cancelled` or `deprecated` are ignored. The rest are
+ordered by, strongest signal first:
+
+1. **Milestone order** — milestone lifecycle status first (`ready` before
+   `backlog`), then id, so `v2` precedes `v10`. Tasks with no milestone
+   rank after every planned task.
+2. **Task status** — `ready`, `review`, `in-progress`, `backlog`,
+   `blocked`.
+3. **Position in the milestone's `tasks:` list.**
+4. **`ICE`, then `impact`** — a task without a score never outranks one
+   that has it. Nothing is imputed for a missing field.
+5. **Task id**, so that the output is stable.
+
+Dependencies are a filter rather than a signal. A task is skipped while
+any `depends_on` target is not `done`, and each skipped task carries its
+reason:
+
+```text
+Skipped:
+
+F005-labels-under-body-and-inline-picker
+
+Reason:
+  depends on F003 (ready), which is not done
+  depends on T011 (ready), which is not done
+```
+
+Only direct dependencies are examined; a dependency that is itself
+waiting on something shows up when its own turn comes.
+
+The milestone signal is only as good as the `tasks:` list it reads.
+`v1` lists its tasks in the order they should be executed, so signal 3
+carries that sequence and `ICE` only breaks ties among tasks a milestone
+does not list. `v2`-`v5` are still in id order, which
+means alphabetical order until someone sequences them. Reordering a
+milestone's `tasks:` list is what makes the tools follow a deliberate
+sequence.
+
+### Suggested actions
+
+The action names the skill in `doc/roadmap/skills/` that moves the task
+on: `backlog` → `task-prepare`, `ready` and `in-progress` →
+`task-execute`, `blocked` → `task-update`. A task in `review` reports
+`human-review`: accepting a task is the maintainer's step and
+deliberately has no skill.
+
+## roadmap status
+
+```sh
+bin/cairn roadmap status [--details] [--sort KEYS] [--quiet]
+```
+
+Prints every task as one line — milestone id, task id, status, title —
+with nothing else on stdout, so each line of the output is a task:
+
+```text
+v1  D006  ready    Fix code comments that describe behaviour the code lacks
+v1  T002  backlog  Encapsulate the sync scheduler and give the flush preconditions
+v1  D001  done     Correct the Argon2id example in the encryption spec
+v2  B008  backlog  Sort note titles with accent folding
+```
+
+Filtering is `grep`; the command itself only decides what a line says
+(`--details`) and what order the lines come in (`--sort`).
+
+```sh
+cairn roadmap status | grep ' ready '          # everything ready
+cairn roadmap status | grep '^v1 '             # everything in v1
+cairn roadmap status | grep '^v1 .* ready '    # both at once
+cairn roadmap status | awk '{print $3}' | sort | uniq -c   # counts
+```
+
+A task the plan has not placed in a milestone shows `-` in the first
+column, so every line has the same four fields.
+
+By default tasks come in the order the plan works through them, on the
+same signals `next` ranks by: milestone order, then lifecycle status,
+then the milestone's own `tasks:` sequence, then task id. So the top of
+the list is what `next` is choosing between, and a milestone that
+ordered its `tasks:` deliberately is listed in that order. `--sort`
+below asks for another order. Warnings go to stderr; `--quiet`
+suppresses them.
+
+### roadmap status --details
+
+`--details` (`-d`) puts two more columns before the title: the
+components the task touches, and the tasks it depends on. The title
+stays last, so a line is still one task and `grep` still works.
+
+```text
+v1  B002  ready    frontend          U002        Flush pending snapshots
+v1  T005  ready    frontend          B004        Route label note writes
+v3  F016  backlog  frontend          B004,⚠U004  Preserve Keep timestamps
+v3  F015  backlog  backend,frontend  ⚠U004       Attachments as blobs
+```
+
+A task that names no component, or depends on nothing, shows `-` in that
+column, so every line has the same six fields.
+
+`⚠` on a dependency means the plan reaches it only *after* the task that
+needs it — work down this list and you arrive at the task with a
+prerequisite still open. The marker sits on the id rather than the line,
+so a task with several dependencies says which one is out of order.
+`F016` above is the shape to look for: `B004` is fine, `U004` is not.
+
+A dependency is marked when it is listed below the task that depends on
+it — including when it sits in a later milestone — and also when no task
+in the roadmap defines it, or when it ended in `cancelled` or
+`deprecated`, since no order of work can make those done. A dependency
+that is already `done` is never marked, wherever it is listed.
+
+The marker is one character wide as far as the padding is concerned; a
+terminal that renders `⚠` double-width shifts that line's title by one.
+
+```sh
+cairn roadmap status -d | grep '⚠'             # every ordering problem
+cairn roadmap status -d | grep ' backend '     # backend-only tasks
+```
+
+### roadmap status --sort
+
+`--sort` takes the sort keys, strongest first:
+
+```sh
+cairn roadmap status --sort milestone,status   # the default
+cairn roadmap status --sort ice                # most valuable first
+cairn roadmap status --sort epic,status        # by subject
+cairn roadmap status -d --sort dependencies    # what can run before what
+```
+
+| Key          | Orders by                                          |
+| ------------ | -------------------------------------------------- |
+| `milestone`  | milestone order; tasks with no milestone last       |
+| `status`     | lifecycle order, `review` first and `done` last     |
+| `position`   | the milestone's own `tasks:` sequence               |
+| `ice`        | ICE, highest first; an unscored task ranks last     |
+| `epic`       | epic id; a task with no epic last                   |
+| `components` | the components, as one string; a task naming none last |
+| `id`         | task id, so `v2` sorts before `v10`                 |
+
+Whatever is asked for, the order ends with `milestone`, `position` and
+`id`, so two tasks are never left in an arbitrary order and the listing
+is reproducible. That is also why the default, `milestone,status`, gives
+exactly the order this command has always printed.
+
+`dependencies` is the one key that is not a comparison. It rearranges
+the order the other keys produced so that no task is listed before one
+it depends on, and where the dependencies leave a choice the tasks keep
+the order they already had — with no other key, the milestone order and
+the milestone's own `tasks:` sequence. It is the answer to "in what
+order could this actually be worked?", and it reaches across milestones:
+a `v3` prerequisite of a `v1` task is listed before that task.
+
+A dependency naming no task constrains nothing, since there is nothing
+to place it against. A cycle cannot be ordered at all: the tasks inside
+it, and the ones waiting behind it, follow in the order the other keys
+gave, with a warning on stderr naming them. The listing is still
+complete, and `--quiet` suppresses the warning like any other.
+
+The `⚠` marker is unaffected by `--sort`. It always judges the plan
+order — where `milestone,status` puts a task — because a prerequisite
+planned too late is a fact about the roadmap, not about the view. So
+`grep '⚠'` answers the same under every sort, and under `--sort
+dependencies` the marks are what shows why the workable order had to
+depart from the plan.
+
+## roadmap overview
+
+```sh
+bin/cairn roadmap overview [--output FILE] [--quiet]
+```
+
+Writes every task — all of `00-meta.yml` plus the full
+`10-description.md` — to `gen/tasks.csv`, sorted by lifecycle status and
+then by ICE score. It excludes the execution files (prompt, plan, log,
+result), which are task memory rather than roadmap data.
+
+Columns are the fields `schema.yml` defines, in schema order, then any
+other field a task carries, then the derived `path` and `description`.
+Warnings go to stderr and the CSV is still written; `--quiet` suppresses
+them.
+
+This command was `bin/task-overview.py` until it moved under `roadmap`.
+`cairn roadmap task-overview` is kept as an alias for the old name.
+
+## Structure
+
+```text
+bin/cairn_lib/roadmap/
+├── model.py       Task, Milestone, Roadmap, status vocabulary
+├── loading.py     directory -> model, and the errors it raises
+├── ranking.py     the ranking and the dependency filter
+├── reporting.py   text and JSON rendering, for `next`
+├── ordering.py    sort keys and the plan order, for `status`
+├── listing.py     one line per task, for `status`
+├── overview.py    CSV rendering, for `overview`
+└── cli.py         add_group(), the handlers, and this group's exit code
+```
+
+Every handler starts by loading the roadmap through the same `_load`, so
+a command cannot invent its own idea of what a task is. The group loads
+for itself rather than being handed a `Roadmap` by the entry point,
+because a group that reads no roadmap must not pay for one.
+
+`Task` names the fields the commands reason about and keeps the whole
+`00-meta.yml` mapping in `task.meta` beside them. That is what lets the
+CSV carry a field nobody has taught the model about, while ranking still
+works against typed attributes.
+
+Consistency reporting lives in `loading.py`, so every command warns about
+the same things: a status outside the vocabulary, a directory that does
+not match its id, a duplicate id, and a missing `10-description.md`. No
+command refuses to run over an inconsistent roadmap — an answer plus a
+warning beats no answer.
+
+`RoadmapError` derives from `CairnError`, so the entry point reports it
+as `error: …` with exit code 1 without knowing this group exists.
+
+A further roadmap command is a new `add_parser` call in `cli.py` plus a
+handler; the loading and model layers already carry what they need.
+
+## Tests
+
+```sh
+python3 -m unittest discover -s bin/tests
+```
+
+The ranking tests build tasks in memory; the CLI and overview tests write
+a small roadmap to a temporary directory and drive `main()` against it,
+through the top-level parser, as `cairn roadmap <command>`.
