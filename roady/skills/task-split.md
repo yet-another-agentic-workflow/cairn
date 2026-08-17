@@ -68,8 +68,12 @@ Work out what genuinely has to land first, and record only that. Splitting
 is the moment false dependencies get introduced, because the parts feel
 sequential even when they are not.
 
-Add the new tasks to the milestone's `tasks:` list in the order they should
-run.
+Put each new task in its milestone and in the order it should run, which
+is one command per task:
+
+```sh
+bin/cairn task place <ID> --milestone v2 --after F026
+```
 
 ---
 

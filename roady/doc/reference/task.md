@@ -1,21 +1,23 @@
 # cairn task
 
-Where one task sits, and the three rules that put it there. `path` and
+Where one task sits, and the four rules that put it there. `path` and
 `check` only read — the roadmap, the files git tracks, and every branch
 and working tree; `new` writes two files, `organize` writes one `git mv`
-per task, and `accept` makes the whole `review → done` transition and
-folds it into the commit that did the work. Installation and the shape of
-the tool are in [`../README.md`](../README.md).
+per task, `place` writes the milestone and its order together, and
+`accept` makes the whole `review → done` transition and folds it into the
+commit that did the work. Installation and the shape of the tool are in
+[`../README.md`](../README.md).
 
 | Command                   | Answers                                     |
 | ------------------------- | ------------------------------------------- |
 | `cairn task new`          | "Which id is free, and write the task."     |
 | `cairn task path <ID>`    | "Where is that task's directory?"           |
 | `cairn task organize`     | "Put every task in the tier its status implies." |
+| `cairn task place <ID>`   | "Which milestone, and where in its order?"  |
 | `cairn task check`        | "Does anything break any of the rules?"     |
 | `cairn task accept <ID>`  | "This task is reviewed: finish it."         |
 
-## The three rules
+## The four rules
 
 > Reference a task by its id, never by its path.
 
@@ -23,6 +25,9 @@ the tool are in [`../README.md`](../README.md).
 > commit that changed the status.
 
 > An id is claimed once, across every branch and every working tree.
+
+> A task's milestone and its place in that milestone's order are one
+> decision, written together.
 
 A task moves between tiers twice in its life — into the working set when
 it is prepared, into the archive when it is accepted — and its id never
@@ -215,6 +220,107 @@ which is a task of its own.
 directories in this repository's git index, and a foreign roadmap is not
 in it.
 
+## task place
+
+```sh
+bin/cairn task place F014 --milestone v2 --after F026
+bin/cairn task place F014 --first          # reorder inside v2
+bin/cairn task place F014 --milestone none # out of the plan
+```
+
+A task's milestone is one line in its `00-meta.yml`; its position is one
+line in that milestone's `tasks:` list. Editing one by hand leaves the
+other behind, and the two files then disagree silently — a task naming
+`v2` that `v2` does not list is invisible to the milestone's sequence and
+present on the board.
+
+```text
+$ bin/cairn task place F014 --milestone v2 --after F026
+F014: v1 -> v2, after F026
+  doc/roadmap/milestones/v1-make-it-usable/meta.yml  F014 removed
+  doc/roadmap/milestones/v2-checklists/meta.yml      F014 after F026
+  doc/roadmap/tasks/<id>-<slug>/00-meta.yml          milestone: v2
+```
+
+One line per file, printed before the writing, as `accept` does: the
+block stands whether every write lands or not.
+
+### A milestone without a position is refused
+
+```text
+$ bin/cairn task place F014 --milestone v2 ; echo $?
+no position given; a milestone without a place in its order is half the
+decision, and the half that outranks every score
+  --after <ID>
+  --before <ID>
+  --first
+  --last
+2
+```
+
+The `tasks:` list exists because the order outranks `ICE` — it is where
+the plan overrides the score — so assigning a milestone without deciding
+the position skips the more important half, and it is the half most
+easily skipped because nothing prompts for it. A default of "append"
+would be that skip made invisible, and `--last` is one word away.
+
+`--milestone` is optional, and a position flag alone reorders the task
+inside the milestone it already names. Reordering is the same decision,
+and re-typing the milestone to make it invites a typo that moves a task
+silently. A task naming no milestone, with no `--milestone`, is refused.
+
+`--milestone none` takes the task out of the plan: the field is cleared
+and the id comes out of the list, and a position flag alongside it is
+refused because there is no order left to place it in. A milestone the
+roadmap does not have is refused, never created.
+
+### Every write is a line edit
+
+The same reason `set_status` has, twice over: `v0`'s `tasks:` list
+carries six section comments — *"# the daily toil, in the order it stops
+hurting"* — which are the record of why the order is what it is, and a
+PyYAML round trip would delete them without a word while reflowing every
+`>-` block scalar.
+
+```text
+--after F026    insert directly below the "  - F026" line
+--before F026   insert directly above the "  - F026" line
+--first         insert directly above the first entry
+--last          insert directly below the last entry
+```
+
+**Anchored on an entry, never on the `tasks:` key.** That is what keeps a
+section comment attached to the block it labels: a leading comment stays
+above what `--first` inserts, and `--after F026` lands above a comment
+that follows F026, which is the comment for the next section. Indentation
+is copied from the entry the insertion is anchored to. An empty list has
+no entry to anchor on, so every unanchored position means the same thing
+there, and an anchored one is refused.
+
+Removing an id deletes that one line and nothing around it. A comment
+left labelling a section that is now empty is the maintainer's to tidy; a
+tool that guessed which comments belong to which entry would be the YAML
+round trip by another route.
+
+### The order of the writes
+
+The list it leaves, the list it joins, then the field. Every refusal is
+answered and every new text composed before the first file is written, so
+an anchor the target list does not carry is a refusal rather than a
+half-finished move.
+
+The field goes last on purpose. After the first write alone the task
+still names the milestone that no longer lists it; after the second it
+names the old one while the new one lists it. **Both are findings the
+check below reports**, so a write that fails part-way leaves a tree the
+hook refuses rather than one that looks correct. Nothing rolls back, for
+`accept`'s reason: code running after something already went wrong is
+code nobody has run.
+
+`place` stages nothing, and it takes no `--roadmap`, for `organize`'s
+reason. It has no `--dry-run` either: `accept` has one because it amends
+a commit, while this edits two files a `git diff` shows.
+
 ## task check
 
 ```sh
@@ -223,13 +329,14 @@ no findings
 0
 ```
 
-Three kinds of finding, one line each on stdout and what to do about each
+Four kinds of finding, one line each on stdout and what to do about each
 on stderr:
 
 ```text
 frontend/lib/notes/presentation/note_editor/note_editor_screen.dart:552: F048 named by path
 doc/roadmap/tasks/<id>-<slug>: done, belongs in doc/roadmap/tasks/archive/
 F073: claimed as F073-alpha (agent-one, working tree) and F073-beta (refs/heads/two, branch)
+T006: names v1; v1 does not list it
 1 path reference. Name the task by its id; 'bin/cairn task path <ID>'
 resolves one. See doc/roadmap/00-RULES.md.
 1 task out of place. 'bin/cairn task organize' moves them, in the commit
@@ -237,6 +344,9 @@ that changed the status.
 1 duplicate id. An id is permanent identity: rename one directory, and
 'bin/cairn task new' allocates a free id against every branch. See
 doc/roadmap/00-RULES.md.
+1 milestone disagreement. The milestone and its order are one decision:
+'bin/cairn task place <ID> --milestone <v> --after <ID>' writes both, and
+'--milestone none' takes a task out of the plan.
 ```
 
 Exit codes: `0` nothing found, `2` findings, `1` the check could not run.
@@ -247,15 +357,18 @@ The second kind is what makes the hook block a commit mid-edit: a status
 flipped to `done` without the move is exactly the tree the tiers exist to
 prevent, and the message names the command that fixes it.
 
-### The duplicate finding leads with the id
+### Two findings lead with the id
 
-The other two lead with a path. This one cannot: there is no single path
-to name, and the rule this repository runs on is that a task is named by
-its id. It reports the same sweep `new` allocates against, less the
-remote-tracking refs — nobody here can rename a directory inside someone
-else's push, so reporting it would be a finding with no fix.
+The first two lead with a path; the last two cannot. A duplicate has no
+single path to name, and a disagreement is two files at once — so both
+lead with the id, which is the rule this repository runs on anyway.
 
-One line per id, and **one claimant per directory name**, not per source.
+The duplicate half reports the same sweep `new` allocates against, less
+the remote-tracking refs — nobody here can rename a directory inside
+someone else's push, so reporting it would be a finding with no fix.
+
+One line per duplicate id, and **one claimant per directory name**, not
+per source.
 A committed task is claimed by every working tree and every branch that
 carries it; here that is eight sources for one directory, and listing all
 of them buries the one name that is the odd one out. Of the sources
@@ -345,6 +458,15 @@ the same question `organize` answers by repairing it.
 The duplicate half reads every working tree and every local branch, which
 is the one question this repository's own checkout cannot answer. It adds
 about 25 ms to a check that already walks every tracked file.
+
+The milestone half reads the roadmap the tier half already loaded, and
+reports both directions: a task naming a milestone that does not list it,
+and a milestone listing a task that names another, or none, or no task at
+all. One defect can show as two lines — a task moved in its own file
+alone is missing from one list and still in another — and that is two
+files to repair. There is no exception for a terminal status: `milestone:
+v1` on a deprecated task claims a plan that does not contain it, and git
+history keeps the record of where it once sat.
 
 ## task accept
 
@@ -493,15 +615,18 @@ a clone where nobody ran the install line.
 
 ```text
 bin/cairn_lib/task/
-├── errors.py   TaskError, which the modules here raise
-├── ids.py      what an id is, sweep(), next_free(), conflicts()
-├── new.py      allocate(), render_meta(), render_description(), create()
-├── paths.py    task_directory(), path_references(), and the exemption
-├── tiers.py    tier_for_status(), tier_of(), misplaced(), organize()
-├── status.py   set_status(), and why it is a line edit
-├── accept.py   branch_state(), refusals(), plan(), perform()
-├── hook.py     install_hook(), and the git config it reads
-└── cli.py      add_group(), the handlers, and this group's exit codes
+├── errors.py    TaskError, which the modules here raise
+├── refusal.py   Refusal, which accept and place both answer with
+├── ids.py       what an id is, sweep(), next_free(), conflicts()
+├── new.py       allocate(), render_meta(), render_description(), create()
+├── paths.py     task_directory(), path_references(), and the exemption
+├── tiers.py     tier_for_status(), tier_of(), misplaced(), organize()
+├── fields.py    set_field(), set_status(), and why it is a line edit
+├── milestone_list.py  insert(), remove(), entries() over a tasks: block
+├── placement.py refusals(), plan(), perform(), disagreements()
+├── accept.py    branch_state(), refusals(), plan(), perform()
+├── hook.py      install_hook(), and the git config it reads
+└── cli.py       add_group(), the handlers, and this group's exit codes
 ```
 
 `path_references` is a pure function over a root, a list of files and
@@ -552,17 +677,30 @@ before the move — and `git mv` stages the rename of an index entry that
 still holds the old content, so the edit needs its own `git add`
 afterwards.
 
-`status.py` is separate because it is a different kind of thing: the
+`fields.py` is separate because it is a different kind of thing: the
 first function here that writes a roadmap file's *content*. `accept`
-writes a transition; `set_status` writes a field, as a line edit. A
-PyYAML round trip would reflow every `>-` block scalar, lose the field
-order the file was written in, and touch twenty lines to change one. It
-refuses rather than guessing when a file does not hold exactly one
-top-level `status:` line.
+writes a transition; `set_field` writes one top-level scalar, as a line
+edit. A PyYAML round trip would reflow every `>-` block scalar, lose the
+field order the file was written in, and touch twenty lines to change
+one. It refuses rather than guessing when a file does not hold exactly
+one top-level line for that key. `set_status` is the named wrapper
+`accept` calls; the module is called `fields.py` rather than `status.py`
+because a module named for one field that writes another is a name that
+lies.
 
-`TaskError` gets a module of its own rather than living in the module
-that raises it, as `RoadmapError` does: two modules raise this one, and
-neither is the other's owner.
+`placement.py` keeps `accept.py`'s split, with one difference that
+matters. `refusals` is a function of the loaded roadmap; `plan` reads the
+files and returns the text each one is to hold; `perform` writes what
+`plan` decided. Composing every text before writing any of them is what
+turns an anchor the list does not carry into a refusal rather than a
+half-finished move — `milestone_list.py` is `str -> str` and touches no
+disk, so it can fail before anything is written. `disagreements` is a
+function of the loaded roadmap, so the check is tested against fixtures
+rather than against this repository.
+
+`TaskError` and `Refusal` each get a module of their own rather than
+living in the module that raises one, as `RoadmapError` does: two
+modules use each of them, and neither is the other's owner.
 
 ## Tests
 
@@ -587,14 +725,18 @@ and a worktree deleted from disk without being pruned.
 
 `accept` is why no test drives the CLI on a path that writes: the
 command takes no `--roadmap`, on purpose, so a test that ran it would
-accept a real task. `new` inherits that, and it is why the CLI is
-exercised only on the paths that refuse or rehearse — an unknown type, a
-slug that is not one, and `--dry-run`, which is asserted to leave the
-working tree exactly as it found it. Every write is exercised through
-`create` and `perform` against temporary trees, including the amend a
-hook refuses — which is what proves the edit and the rename are left
-staged.
+accept a real task. `new` and `place` inherit that, and it is why the CLI
+is exercised only on the paths that refuse or rehearse — an unknown type,
+a slug that is not one, a milestone with no position, and `--dry-run`,
+which is asserted to leave the working tree exactly as it found it. Every
+write is exercised through `create`, `perform` and `place`'s `plan`
+against temporary trees, including the amend a hook refuses — which is
+what proves the edit and the rename are left staged.
 
-The three checks that do read this repository read only: no tracked file
-names a task by its path, no task sits outside its tier, and no id is
-claimed twice anywhere.
+`milestone_list.py` needs no tree at all: the anchor rules, the
+indentation it copies and the comments it must not move are asserted
+against literal YAML, as `path_references` and `refusals` already are.
+
+The four checks that do read this repository read only: no tracked file
+names a task by its path, no task sits outside its tier, no id is claimed
+twice anywhere, and no task and milestone contradict each other.

@@ -89,9 +89,16 @@ not an option, and neither is answering it to make the task look complete.
 Fill `10-description.md`'s five sections — Abstract, Context, Goal,
 Acceptance Criteria, Evidence — under the headings the command wrote.
 
-If a milestone is assigned, add the task to that milestone's `meta.yml` and
-pick its position in the `tasks:` order deliberately — that order outranks
-every score.
+Assigning a milestone is one command, because it is one decision in two
+files — and the position outranks every score, so it is not the half to
+leave to a default:
+
+```sh
+bin/cairn task place <ID> --milestone v2 --after F026
+```
+
+`--before <ID>`, `--first` and `--last` say it the other ways. A
+milestone with no position is refused.
 
 ---
 

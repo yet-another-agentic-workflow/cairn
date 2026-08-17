@@ -31,8 +31,9 @@ bin/cairn task new --type F --slug a-slug --title "A title" --dry-run
 ## The commit hook
 
 `task check` also runs before every commit, so that a task named by its
-directory, a task in the wrong tier and an id two directories claim can
-none of them reach a commit unnoticed. The hook script is tracked —
+directory, a task in the wrong tier, an id two directories claim and a
+task and a milestone that contradict each other can none of them reach a
+commit unnoticed. The hook script is tracked —
 `.githooks/pre-commit` — and turning it on is once per clone, because
 `core.hooksPath` is git config rather than repository content:
 
@@ -78,9 +79,10 @@ cairn context  <path>
 ```
 
 `roadmap`, `guard bash`, and `task new`, `task path`, `task organize`,
-`task check` and `task accept`, exist today. The rest is the planned tree
-and nothing else — no stub parsers, no placeholder modules — recorded
-here so that the tasks adding those commands do not each invent a shape.
+`task place`, `task check` and `task accept`, exist today. The rest is
+the planned tree and nothing else — no stub parsers, no placeholder
+modules — recorded here so that the tasks adding those commands do not
+each invent a shape.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where
@@ -158,10 +160,11 @@ to stderr and exits 1, so every group reports a failure the same way.
 `0` and `1` are in `exits.py` and belong to every group. A group may add
 codes above them for answers of its own: `roadmap next` returns `2` when
 it has nothing to recommend, `task check` when it found a task named by
-its path, one sitting in the wrong tier or an id claimed twice, and `task
-accept` when a precondition refuses. All three are answers rather than
-failures, which is why none of them is `1` — a script could not otherwise
-tell "not acceptable yet" from "git is missing".
+its path, one sitting in the wrong tier, an id claimed twice or a task
+and a milestone that disagree, and `task accept` and `task place` when a
+precondition refuses. All of them are answers rather than failures, which
+is why none is `1` — a script could not otherwise tell "not acceptable
+yet" from "git is missing".
 
 `guard bash` is the one command that returns `0` on every path,
 including its own failures. Its verdict is a payload the harness reads,
@@ -182,10 +185,11 @@ point at nothing and the suite would still be green.
 
 `test_task.py` carries the same kind of backstop for the commit hook: it
 runs the scan over this repository, asks the same repository whether
-every task sits in the tier its status implies, and sweeps every branch
-and working tree for an id claimed twice. The hook misses a commit made
-with `--no-verify` and every clone where it was never turned on; the
-suite does not.
+every task sits in the tier its status implies, sweeps every branch and
+working tree for an id claimed twice, and asks whether any task and
+milestone contradict each other. The hook misses a commit made with
+`--no-verify` and every clone where it was never turned on; the suite
+does not.
 
 `test_guard.py` carries one too, for the same reason and the other hook:
 the four toolchain commands `CLAUDE.md` documents are asked of the real

@@ -88,6 +88,18 @@ bin/cairn task organize <ID>     # the top level -> backlog/
 `ready → backlog` and `in-progress → backlog` both cross. The other
 updates here — a score, a milestone, a sharper description — do not.
 
+A milestone is two files, so it is one command rather than an edit:
+
+```sh
+bin/cairn task place <ID> --milestone v2 --after F026
+bin/cairn task place <ID> --first          # reorder where it already is
+bin/cairn task place <ID> --milestone none # out of the plan
+```
+
+Moving a task between milestones takes its id out of the old order in
+the same operation. A milestone with no position is refused: the order
+outranks every score, and it is the half that gets skipped.
+
 ---
 
 ## Failure handling
