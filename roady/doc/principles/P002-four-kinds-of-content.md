@@ -25,10 +25,6 @@ alternatives:
     rejected_because: >-
       It is what produced the problem. Knowledge with a longer life than
       the task ends up with the task's life.
-derives:
-  - "F059 tiered task directory"
-  - "F060 cairn task accept"
-  - "D012 re-file things-that-bit-us beside their subjects"
 binds:
   - doc/roadmap/**
 ---

@@ -43,7 +43,9 @@ after:
   result: 50-result.md exists
 never:
   - commit on the user's behalf, or push
-  - modify another task
+  - modify another task, unless this task's plan names the file and the
+    field it may add — a declarative field on a finished task is not a
+    rewrite of its history, and nothing else qualifies
   - edit a milestone's meta.yml   # that belongs to task-create / task-update
   - widen the scope the plan drew
 ```
@@ -128,8 +130,13 @@ architecture_doc:
 
 adr:
   what: "a decision whose reach outlives this task"
-  rule: "record it as a decision. Do not bury it in a task description
-         where nobody will find it."
+  rule: "record it in doc/adr/ — frontmatter on the schema, the argument
+         in prose. A decision left in a task description is invisible the
+         moment the task is archived, which is where drift starts."
+  read: "doc/adr/00-RULES.md before writing one, doc/adr/schema.yml for
+         the fields. It applies to a decision settled *with the user*
+         during execution, not to every judgement call the plan already
+         covers."
 
 40-log.md:
   what: "what happened during this execution"

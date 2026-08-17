@@ -22,10 +22,11 @@ settled yet.
 
 ## The record format
 
-The same frontmatter as an ADR, so one tool queries both and
-`derives_from:` spans them. `kind: principle` is what separates them, and
-the separate directory is what keeps the ADR index answering its own
-question — *what binds you right now* — rather than two.
+The same frontmatter as an ADR — [`doc/adr/schema.yml`](../adr/schema.yml)
+covers both — so one tool queries them together and `derives_from:` spans
+them. `kind: principle` is what separates them, and the separate directory
+is what keeps the ADR index answering its own question — *what binds you
+right now* — rather than two.
 
 `rationale` is a list of claims, each `logical`, `empirical` or
 `preference`. That classification is what tells an agent whether a record
@@ -37,7 +38,12 @@ else any empirical:    re-measure before proposing a change
 else:                  re-derive and propose, with the reasoning
 ```
 
-The full schema, the `area` vocabulary and the query commands arrive with
-task `F065`. These four records were written in the target format first,
-deliberately: the format is easier to judge against a real record than
-against a schema.
+These four records were written in the target format first, deliberately:
+the format is easier to judge against a real record than against a schema.
+What has since been added around them is the schema itself, the `area`
+vocabulary in [`doc/areas.yml`](../areas.yml), and the rules in
+[`doc/adr/00-RULES.md`](../adr/00-RULES.md). The query commands are `F066`.
+
+A principle names no task. `derives:` used to list what each one produced,
+which is a reverse edge; the tasks carry `derives_from:` instead, and the
+reverse is computed.

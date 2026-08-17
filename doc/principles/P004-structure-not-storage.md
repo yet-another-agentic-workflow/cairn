@@ -16,7 +16,7 @@ rationale:
   - id: r2
     kind: empirical
     claim: >-
-      At 32 decisions and 3.4 MB of tasks, retrieval takes milliseconds.
+      At 31 decisions and 3.4 MB of tasks, retrieval takes milliseconds.
       Nothing measured pointed at a storage limit; what was missing was
       typed edges, a binding to code, and the kind of claim each rests on.
   - id: r3
@@ -44,9 +44,6 @@ alternatives:
     rejected_because: >-
       Requires the shared vocabulary in r1. Worth revisiting only if that
       vocabulary ever gets written for another reason.
-derives:
-  - "F065 decision schema"
-  - "F068 slice registry"
 binds:
   - doc/adr/**
   - doc/principles/**
@@ -80,7 +77,7 @@ schema you will fight.
 ## The scale test
 
 Before adopting a store, state the number at which the current one fails
-and check it. Thirty-two decisions is not that number. Five hundred might
+and check it. Thirty-one decisions is not that number. Five hundred might
 be, and by then the data is already typed.
 
 ## What is reusable, and what is not

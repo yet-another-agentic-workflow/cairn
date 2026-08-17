@@ -31,12 +31,6 @@ alternatives:
     rejected_because: >-
       An agent does not grep for something whose existence it does not
       suspect. The failure is silent and looks like a confident answer.
-derives:
-  - "T021 cairn task path|check"
-  - "F066 cairn adr for|graph|check"
-  - "F069 cairn context"
-  - "F070 cairn arch check"
-  - "F061 id allocation across branches"
 binds:
   - bin/**
   - doc/roadmap/skills/**
@@ -47,7 +41,7 @@ binds:
 Split every task between what is deterministic and what is judgement, and
 give each half to the thing that is good at it.
 
-Filtering 32 decisions down to the five that bind a path is code: it is a
+Filtering 31 decisions down to the five that bind a path is code: it is a
 set operation over typed fields, it always returns the same answer, and it
 costs no tokens. Deciding whether a sixth decision contradicts those five
 is not code: it needs the meaning of the claims, and a solver would need a

@@ -27,9 +27,6 @@ alternatives:
   - name: Accept it and correct the agent when it happens
     rejected_because: >-
       It moves a mechanical check onto the maintainer, every time.
-derives:
-  - "T021 the path-reference guard"
-  - "F064 fvm guard hook"
 binds:
   - .claude/**
   - .githooks/**
