@@ -1,8 +1,8 @@
 """Is each registry still true, and is each trap still findable?
 
-Eight groups of rule over sixteen slices, deterministic and in
-milliseconds, so that a registry which has stopped describing the code
-cannot reach a commit unnoticed:
+Ten groups of rule over sixteen slices, deterministic and in under a
+second, so that a registry which has stopped describing the code cannot
+reach a commit unnoticed:
 
 ```text
 file       a meta.yml that will not read, a directory that is not a
@@ -17,6 +17,9 @@ ports      a via or an import naming nothing, or naming something the
            target slice does not own
 children   a child depending on a slice its parent may not
 docs       a doc path that is not tracked
+imports    an import crossing a boundary the registry does not permit
+unused     an approved_exceptions entry no import matches, and a via or
+           an edge no import goes through
 traps      a trap: block that will not read, has no heading to name it,
            binds nothing tracked, or sits where nothing looks for it
 ```
@@ -33,24 +36,30 @@ calling it unknown. What stays in code is the part a schema cannot
 express: what containment means, which claim wins when two match, and
 the joins against what git tracks.
 
-**Nothing here reads an import.** Comparing the rule against the imports
-that actually exist is `F070`; this checks the registry against itself
-and against the paths that are there.
+**The two directions are not the same failure.** An import the registry
+does not permit is drift and fails the commit. A port the code no longer
+goes through is over-permission — a smell, worth printing and not worth
+refusing a commit for — so it carries a severity and the exit code is
+computed from the errors alone. The one exception is an
+`approved_exceptions` entry no import matches: the record names
+something that is not there, which is the same failure `ports` already
+reports about a `via`, and deleting it is a pure win.
 
 A finding is an answer, not a failure. Nothing here writes.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from typing import Iterator, Sequence
+from pathlib import PurePosixPath
+from typing import Iterator, Mapping, Sequence
 
 from ..adr.globs import matches
+from . import imports, ports
 from .model import (
     Architecture,
     ApprovedException,
+    Crossing,
     Dependency,
     Registry,
     Slice,
@@ -58,18 +67,15 @@ from .model import (
     TrapFormat,
 )
 
-# What a fully qualified class is declared as, in either language. A port
-# written as a class rather than a path is resolved against the files its
-# target slice owns, and this is how the declaration is recognised when
-# the file is not named after it — `RegistrationPolicy` lives in
-# `RegistrationProperties.kt`, and Kotlin allows that.
-_DECLARATION = ("class", "object", "interface", "enum class",
-                "annotation class", "typealias", "fun", "val", "const val")
+# What a finding costs. An error is drift and refuses the commit; a
+# notice is a smell, printed at the commit that caused it and refusing
+# nothing.
+ERROR = "error"
+NOTICE = "notice"
 
-# A port naming a path always carries a separator; one naming a class
-# never does. That is the whole test, and it is why a `via` cannot be a
-# bare file name.
-_PATH_MARKER = "/"
+# What a slice does about an import the rule refuses, said once and
+# printed on every violation.
+_FIX = "a may_depend_on via with a why, or an exception argued for"
 
 
 @dataclass(frozen=True)
@@ -79,9 +85,38 @@ class Finding:
     path: str
     rule: str
     message: str
+    severity: str = ERROR
 
     def __str__(self) -> str:
-        return f"{self.path}: {self.message}"
+        if self.severity == ERROR:
+            return f"{self.path}: {self.message}"
+        return f"{self.path}: {self.severity}: {self.message}"
+
+
+def errors(findings: Sequence[Finding]) -> tuple[Finding, ...]:
+    """The findings that refuse a commit, out of everything reported."""
+    return tuple(finding for finding in findings
+                 if finding.severity == ERROR)
+
+
+@dataclass(frozen=True)
+class _Reach:
+    """One slice's ports, joined against the imports it writes.
+
+    The join both new rule groups read: ``forbidden`` is what no port
+    covers, ``used`` is what some import went through, and
+    ``resolvable`` is the ports worth asking the question about at all.
+    """
+
+    entry: Slice
+    forbidden: tuple[Crossing, ...] = ()
+    used: frozenset = frozenset()
+    resolvable: tuple[ports.Port, ...] = ()
+
+    def declared(self, target: str) -> tuple[ports.Port, ...]:
+        """The ports of one edge that name something that exists."""
+        return tuple(port for port in self.resolvable
+                     if port.target == target)
 
 
 def check(architecture: Architecture,
@@ -111,8 +146,115 @@ def check(architecture: Architecture,
         findings.extend(_doc_rules(entry, known))
     findings.extend(_duplicate_rules(architecture))
     findings.extend(_coverage_rules(architecture, known))
+    reach = _reach(architecture, known)
+    findings.extend(_import_rules(architecture, reach))
+    findings.extend(_unused_rules(architecture, reach))
     findings.extend(_trap_rules(architecture, known))
     return tuple(findings)
+
+
+def _reach(architecture: Architecture,
+           tracked: frozenset[str]) -> Mapping[tuple[str, str], _Reach]:
+    """Every slice's declared ports, joined against the imports it writes.
+
+    One join, two rules: the crossings no port covers are the `imports`
+    findings, and the ports no crossing went through are the `unused`
+    ones. Doing it once is also what keeps ``arch usage`` and this
+    command from disagreeing about the same repository.
+    """
+    written: dict[tuple[str, str], list[Crossing]] = {}
+    for crossing in imports.crossings(architecture, tracked):
+        key = (crossing.registry, crossing.source)
+        written.setdefault(key, []).append(crossing)
+    return {entry.key: _slice_reach(architecture, entry,
+                                    written.get(entry.key, ()), tracked)
+            for entry in architecture.slices}
+
+
+def _slice_reach(architecture: Architecture, entry: Slice,
+                 crossings: Sequence[Crossing],
+                 tracked: frozenset[str]) -> _Reach:
+    surface = ports.surface(architecture, entry, tracked)
+    forbidden: list[Crossing] = []
+    used: set[ports.Port] = set()
+    for crossing in crossings:
+        covering = surface.covering(crossing)
+        if not covering:
+            forbidden.append(crossing)
+            continue
+        used.update(covering)
+    return _Reach(entry=entry, forbidden=tuple(forbidden),
+                  used=frozenset(used), resolvable=surface.resolvable)
+
+
+def _import_rules(architecture: Architecture,
+                  reach: Mapping[tuple[str, str], _Reach]
+                  ) -> Iterator[Finding]:
+    """An import crossing a boundary the registry does not permit.
+
+    The finding sits on the line that writes it rather than on the
+    `meta.yml` it disagrees with, because the import is the half that
+    moved and the file is where the fix is made.
+    """
+    for entry in architecture.slices:
+        for crossing in reach[entry.key].forbidden:
+            yield Finding(crossing.location, "imports",
+                          _forbidden(entry, crossing))
+
+
+def _forbidden(entry: Slice, crossing: Crossing) -> str:
+    """What is wrong, told apart by whether the edge exists at all."""
+    if crossing.target not in entry.depends_on:
+        return (f"imports {crossing.imported}, and '{crossing.source}' → "
+                f"'{crossing.target}' is an edge the registry does not "
+                f"declare; {_FIX}")
+    return (f"imports {crossing.imported}, which no via of may_depend_on "
+            f"'{crossing.target}' covers; {_FIX}")
+
+
+def _unused_rules(architecture: Architecture,
+                  reach: Mapping[tuple[str, str], _Reach]
+                  ) -> Iterator[Finding]:
+    """A rule the code no longer uses, in its two weights.
+
+    A port naming nothing is skipped here: `ports` already reports it,
+    and one broken line is not two findings. A `via` counts as gone
+    through at one matching import — the port is a surface, and a slice
+    reaching part of it has not drifted.
+    """
+    for entry in architecture.slices:
+        yield from _unused_edges(entry, reach[entry.key])
+        yield from _unused_exceptions(entry, reach[entry.key])
+
+
+def _unused_edges(entry: Slice, reach: _Reach) -> Iterator[Finding]:
+    for dependency in entry.may_depend_on:
+        declared = reach.declared(dependency.slice_id)
+        if not declared:
+            continue
+        unused = [port for port in declared if port not in reach.used]
+        if len(unused) == len(declared):
+            yield Finding(entry.path, "unused",
+                          f"may_depend_on {dependency.slice_id}: no "
+                          f"import goes through any of its via",
+                          NOTICE)
+            continue
+        for port in unused:
+            yield Finding(entry.path, "unused",
+                          f"may_depend_on {dependency.slice_id}: via "
+                          f"'{port.written}' is used by no import",
+                          NOTICE)
+
+
+def _unused_exceptions(entry: Slice, reach: _Reach) -> Iterator[Finding]:
+    for exception in entry.approved_exceptions:
+        port = ports.Port(None, exception.imported)
+        if port not in reach.resolvable or port in reach.used:
+            continue
+        yield Finding(entry.path, "unused",
+                      f"approved_exceptions: import "
+                      f"'{exception.imported}' matches no import this "
+                      f"slice writes; delete it")
 
 
 def _duplicate_rules(architecture: Architecture) -> Iterator[Finding]:
@@ -332,7 +474,7 @@ def _port(architecture: Architecture, entry: Slice, target: Slice | None,
     edge names one. An exception names no slice, so its import is only
     asked to exist.
     """
-    found = _resolve(architecture, target, port, tracked)
+    found = ports.resolve(architecture.root, target, port, tracked)
     if not found:
         yield Finding(entry.path, "ports",
                       f"{label}: '{port}' names nothing that exists")
@@ -344,48 +486,6 @@ def _port(architecture: Architecture, entry: Slice, target: Slice | None,
         yield Finding(entry.path, "ports",
                       f"{label}: '{port}' names {outside[0]}, which "
                       f"'{target.id}' does not own")
-
-
-def _resolve(architecture: Architecture, target: Slice | None, port: str,
-             tracked: frozenset[str]) -> list[str]:
-    """The tracked paths a port names, as a path glob or as a class."""
-    if _PATH_MARKER in port:
-        return sorted(path for path in tracked if matches(port, path))
-    return _class_files(architecture, target, port, tracked)
-
-
-def _class_files(architecture: Architecture, target: Slice | None,
-                 port: str, tracked: frozenset[str]) -> list[str]:
-    """The file declaring a fully qualified class, if one does.
-
-    The package is a path fragment, so the candidates are the files under
-    it; the class is either the file's own name or a declaration inside
-    one of them, because Kotlin lets a file hold more than one class.
-    """
-    package, _, name = port.rpartition(".")
-    if not package or not name:
-        return []
-    fragment = f"/{package.replace('.', '/')}/"
-    candidates = [path for path in sorted(tracked)
-                  if fragment in f"/{path}"
-                  and (target is None or target.claims(path))]
-    named = [path for path in candidates
-             if PurePosixPath(path).stem == name]
-    if named:
-        return named
-    return [path for path in candidates
-            if _declares(architecture.root / path, name)]
-
-
-def _declares(path: Path, name: str) -> bool:
-    """Does this file declare something called ``name``?"""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return False
-    pattern = "|".join(_DECLARATION)
-    return re.search(rf"\b(?:{pattern})\s+{re.escape(name)}\b",
-                     text) is not None
 
 
 def _child_rules(architecture: Architecture,

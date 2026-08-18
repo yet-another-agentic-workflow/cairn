@@ -104,8 +104,10 @@ That is why `context frontend/lib` answers with every slice of the
 client rather than with nothing.
 
 `may reach` is the registry's rule and **not a check of the imports that
-exist**. Comparing the two is `F070`. Nothing here has read a single
-import statement.
+exist**. Nothing here has read a single import statement:
+[`arch check`](arch.md#arch-check) is what compares the two, and
+[`arch usage`](arch.md#arch-usage) what says how heavily each port is
+gone through.
 
 ### How a record is matched
 
@@ -190,7 +192,8 @@ loads take about half a second, which is cheaper than being wrong about
 what a cache holds.
 
 **It reads no imports.** `may reach` is what the registry permits, not
-what the code does. That comparison is `F070`.
+what the code does. `bin/cairn arch check` is that comparison, and
+`bin/cairn arch usage` the count behind it.
 
 **It does not rank.** Every match is printed, in the order its record
 was written. What matters most is the reader's judgement, and a tool

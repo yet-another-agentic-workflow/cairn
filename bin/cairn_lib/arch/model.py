@@ -102,6 +102,35 @@ class Slice:
 
 
 @dataclass(frozen=True)
+class Crossing:
+    """One import that leaves the slice the file belongs to.
+
+    ``written`` is the import statement's own text — a relative path on
+    the client, a fully qualified class on the server — and ``imported``
+    is the tracked file it resolves to. Both are carried because a
+    finding has to name what somebody wrote, while a rule matches what
+    it meant.
+
+    An import inside one slice is not a crossing and is not recorded:
+    `may_depend_on` says nothing about it, and the scan would otherwise
+    carry six hundred rows nothing asks a question of.
+    """
+
+    path: str
+    line: int
+    registry: str
+    source: str
+    target: str
+    written: str
+    imported: str
+
+    @property
+    def location(self) -> str:
+        """The file and the line it is written on, for a finding."""
+        return f"{self.path}:{self.line}"
+
+
+@dataclass(frozen=True)
 class Registry:
     """One component's registry: where it is, and what it has to cover.
 

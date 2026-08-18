@@ -28,7 +28,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cairn_lib.adr.globs import matches  # noqa: E402
-from cairn_lib.arch import checking  # noqa: E402
+from cairn_lib.arch import checking, imports, ports  # noqa: E402
 from cairn_lib.arch.cli import EXIT_FINDINGS  # noqa: E402
 from cairn_lib.arch.errors import ArchError  # noqa: E402
 from cairn_lib.arch.loading import (  # noqa: E402
@@ -66,6 +66,10 @@ TRACKED = ("src/notes/note.dart", "src/notes/data/notes_table.dart",
            "src/notes/editor/editor.dart")
 
 DROP = object()
+
+# What `notes` writes when it reaches `sync`. The fixture registry is
+# Dart, so an import is a path relative to the file that writes it.
+CROSSES = "import '../sync/domain/record_kind.dart';\n"
 
 # A trap, and the ways of getting one wrong. Each is written into a page
 # that carries a title of its own, so the fenced block starts on line 5.
@@ -252,9 +256,10 @@ class RegistryTestCase(unittest.TestCase):
         architecture = self.architecture(files, tracked=tracked, **kwargs)
         return checking.check(architecture, tracked)
 
-    def check_slice(self, tracked=TRACKED, **overrides):
+    def check_slice(self, tracked=TRACKED, sources=None, **overrides):
         """The two-slice registry with one field of `notes` changed."""
-        return self.check(both_slices(**overrides), tracked)
+        return self.check(both_slices(**overrides), tracked,
+                          sources=sources)
 
 
 class LoadingTest(RegistryTestCase):
@@ -498,6 +503,7 @@ class CheckPortRulesTest(RegistryTestCase):
 
     def test_a_via_the_target_owns_is_no_finding(self):
         findings = self.check_slice(
+            sources={"src/notes/note.dart": CROSSES},
             may_depend_on=[depends("sync", "src/sync/domain/**")])
 
         self.assertEqual(messages(findings), [])
@@ -510,8 +516,9 @@ class CheckPortRulesTest(RegistryTestCase):
                  SYNC, owns=["src/com/a/**"],
                  doc=["doc/slices/sync/sync.md"])},
             tracked=("src/com/a/RecordKind.kt", "doc/slices/notes/notes.md",
-                     "doc/slices/sync/sync.md", "src/notes/note.dart",
-                     "test/notes/note_test.dart"))
+                     "doc/slices/sync/sync.md", "src/notes/note.kt",
+                     "test/notes/note_test.dart"),
+            sources={"src/notes/note.kt": "import com.a.RecordKind\n"})
 
         self.assertEqual(messages(findings), [])
 
@@ -527,10 +534,11 @@ class CheckPortRulesTest(RegistryTestCase):
                  doc=["doc/slices/sync/sync.md"])},
             tracked=("src/com/a/SyncService.kt",
                      "doc/slices/notes/notes.md",
-                     "doc/slices/sync/sync.md", "src/notes/note.dart",
+                     "doc/slices/sync/sync.md", "src/notes/note.kt",
                      "test/notes/note_test.dart"),
             sources={"src/com/a/SyncService.kt":
-                     "class SyncClosed : RuntimeException()\n"})
+                     "class SyncClosed : RuntimeException()\n",
+                     "src/notes/note.kt": "import com.a.SyncClosed\n"})
 
         self.assertEqual(messages(findings), [])
 
@@ -563,23 +571,296 @@ class CheckPortRulesTest(RegistryTestCase):
                       messages(findings)[0])
 
     def test_an_exception_from_a_path_it_owns_is_no_finding(self):
-        findings = self.check_slice(approved_exceptions=[
-            exception("src/sync/sync.dart",
-                      **{"from": "src/notes/note.dart"})])
+        findings = self.check_slice(
+            sources={"src/notes/note.dart": "import '../sync/sync.dart';\n"},
+            approved_exceptions=[
+                exception("src/sync/sync.dart",
+                          **{"from": "src/notes/note.dart"})])
 
         self.assertEqual(messages(findings), [])
 
 
+class CheckImportRulesTest(RegistryTestCase):
+    """An import, read against the rule the registry writes down."""
+
+    def imports(self, statement: str = CROSSES, **overrides):
+        return self.check_slice(
+            sources={"src/notes/note.dart": statement}, **overrides)
+
+    def test_an_import_the_edge_permits_is_no_finding(self):
+        findings = self.imports(
+            may_depend_on=[depends("sync", "src/sync/domain/**")])
+
+        self.assertEqual(messages(findings), [])
+
+    def test_an_import_across_a_boundary_with_no_edge(self):
+        findings = self.imports()
+
+        self.assertEqual(rules(findings), ["imports"])
+        self.assertIn("is an edge the registry does not declare",
+                      messages(findings)[0])
+
+    def test_a_violation_names_the_file_and_the_line(self):
+        findings = self.imports(f"// a note\n\n{CROSSES}")
+
+        self.assertEqual(findings[0].path, "src/notes/note.dart:3")
+
+    def test_an_import_past_the_via_the_edge_names(self):
+        findings = self.imports(
+            may_depend_on=[depends("sync", "src/sync/sync.dart")])
+
+        self.assertIn("which no via of may_depend_on 'sync' covers",
+                      messages(findings)[0])
+
+    def test_a_violation_refuses_a_commit(self):
+        findings = self.imports()
+
+        self.assertEqual(checking.errors(findings), findings)
+
+    def test_an_import_an_exception_covers(self):
+        findings = self.imports(approved_exceptions=[exception(
+            "src/sync/domain/record_kind.dart",
+            **{"from": "src/notes/note.dart"})])
+
+        self.assertEqual(messages(findings), [])
+
+    def test_an_exception_from_another_file_does_not_cover_it(self):
+        """`from` narrows an exception to the file that writes it."""
+        findings = self.imports(approved_exceptions=[exception(
+            "src/sync/domain/record_kind.dart",
+            **{"from": "src/notes/data/notes_table.dart"})])
+
+        self.assertIn("imports", rules(findings))
+
+    def test_an_import_inside_the_slice_is_not_a_crossing(self):
+        findings = self.imports("import 'data/notes_table.dart';\n")
+
+        self.assertEqual(messages(findings), [])
+
+    def test_the_sdk_and_a_dependency_are_not_crossings(self):
+        findings = self.imports("import 'dart:async';\n"
+                                "import 'package:flutter/material.dart';\n")
+
+        self.assertEqual(messages(findings), [])
+
+    def test_an_import_that_does_not_start_a_line_is_not_read(self):
+        """The anchor is the whole defence against a fully qualified
+        name in a comment becoming an edge nobody wrote."""
+        findings = self.imports(f"// {CROSSES}  {CROSSES}")
+
+        self.assertEqual(messages(findings), [])
+
+
+class CheckUnusedRulesTest(RegistryTestCase):
+    """A rule the code no longer uses, in its two weights."""
+
+    def unused(self, statement: str = CROSSES, **overrides):
+        return self.check_slice(
+            sources={"src/notes/note.dart": statement}, **overrides)
+
+    def two_ports(self, statement: str = CROSSES):
+        """One via the code goes through, one it does not."""
+        return self.unused(statement, may_depend_on=[
+            depends("sync", "src/sync/domain/**", "src/sync/sync.dart")])
+
+    def test_a_via_no_import_goes_through(self):
+        findings = self.two_ports()
+
+        self.assertEqual(rules(findings), ["unused"])
+        self.assertIn("via 'src/sync/sync.dart' is used by no import",
+                      messages(findings)[0])
+
+    def test_over_permission_leaves_the_exit_code_alone(self):
+        findings = self.two_ports()
+
+        self.assertEqual(checking.errors(findings), ())
+
+    def test_an_edge_no_import_goes_through_is_one_finding(self):
+        """The two rules nest: every via unused is the edge unused."""
+        findings = self.two_ports("import 'data/notes_table.dart';\n")
+
+        self.assertEqual(rules(findings), ["unused"])
+        self.assertIn("no import goes through any of its via",
+                      messages(findings)[0])
+
+    def test_one_matching_import_is_use(self):
+        """A port is a surface; a slice reaching part of it has not
+        drifted."""
+        findings = self.unused(
+            may_depend_on=[depends("sync", "src/sync/**")])
+
+        self.assertEqual(messages(findings), [])
+
+    def test_a_via_that_names_nothing_is_not_reported_twice(self):
+        """`ports` already has it, and one broken line is not two
+        findings."""
+        findings = self.unused(may_depend_on=[
+            depends("sync", "src/sync/domain/**", "src/sync/gone/**")])
+
+        self.assertEqual(rules(findings), ["ports"])
+
+    def test_an_exception_no_import_matches(self):
+        findings = self.unused(
+            may_depend_on=[depends("sync", "src/sync/domain/**")],
+            approved_exceptions=[exception("src/sync/sync.dart")])
+
+        self.assertEqual(rules(findings), ["unused"])
+        self.assertIn("matches no import this slice writes",
+                      messages(findings)[0])
+
+    def test_a_record_naming_what_is_not_there_refuses_a_commit(self):
+        findings = self.unused(
+            may_depend_on=[depends("sync", "src/sync/domain/**")],
+            approved_exceptions=[exception("src/sync/sync.dart")])
+
+        self.assertEqual(checking.errors(findings), findings)
+
+    def test_an_exception_an_import_matches_is_no_finding(self):
+        findings = self.unused(
+            "import '../sync/sync.dart';\n",
+            approved_exceptions=[exception("src/sync/sync.dart")])
+
+        self.assertEqual(messages(findings), [])
+
+
+class SeverityTest(unittest.TestCase):
+    """What the exit code is computed from, and what a line looks like."""
+
+    def test_a_finding_is_an_error_unless_it_says_otherwise(self):
+        self.assertEqual(checking.Finding("a", "r", "m").severity,
+                         checking.ERROR)
+
+    def test_an_error_prints_as_it_always_has(self):
+        """The hook and every existing fixture read this line."""
+        self.assertEqual(str(checking.Finding("a", "r", "m")), "a: m")
+
+    def test_a_notice_says_so_in_the_line(self):
+        self.assertEqual(
+            str(checking.Finding("a", "r", "m", checking.NOTICE)),
+            "a: notice: m")
+
+    def test_only_errors_refuse_a_commit(self):
+        notice = checking.Finding("a", "unused", "m", checking.NOTICE)
+        error = checking.Finding("b", "imports", "m")
+
+        self.assertEqual(checking.errors((notice, error)), (error,))
+
+
+# One Dart package, so that `package:` resolution has a pubspec to
+# derive its prefix from. The registry above it uses `src`, which is not
+# a package root, which is why this one is separate.
+PACKAGE_REGISTRIES = {
+    "component": {
+        "directory": f"{REGISTRY}/",
+        "source_roots": ["pkg/lib"],
+    },
+}
+
+PACKAGE_TRACKED = ("pkg/lib/notes/note.dart", "pkg/lib/sync/sync.dart",
+                   "doc/slices/notes/notes.md", "doc/slices/sync/sync.md")
+
+# One Kotlin package, for the import form that names a package rather
+# than a class.
+KOTLIN_TRACKED = ("src/com/a/RecordKind.kt", "src/notes/note.kt",
+                  "doc/slices/notes/notes.md", "doc/slices/sync/sync.md")
+
+
+class CrossingTest(RegistryTestCase):
+    """The scan itself: what counts as an import, and what it names."""
+
+    def crossings(self, sources, tracked=TRACKED, files=None, **kwargs):
+        architecture = self.architecture(files or both_slices(),
+                                         sources=sources, tracked=tracked,
+                                         **kwargs)
+        return imports.crossings(architecture, tracked)
+
+    def test_a_relative_import_resolves_against_its_own_directory(self):
+        found = self.crossings({
+            "src/notes/data/notes_table.dart":
+                "import '../../sync/domain/record_kind.dart';\n"})
+
+        self.assertEqual([(one.source, one.target, one.imported)
+                          for one in found],
+                         [("notes", "sync",
+                           "src/sync/domain/record_kind.dart")])
+
+    def test_a_crossing_carries_what_was_written_and_where(self):
+        found = self.crossings({"src/notes/note.dart": f"\n{CROSSES}"})
+
+        self.assertEqual(found[0].written,
+                         "../sync/domain/record_kind.dart")
+        self.assertEqual(found[0].location, "src/notes/note.dart:2")
+
+    def test_a_test_file_is_not_read(self):
+        """`may_depend_on` governs the source roots; the schema says
+        why."""
+        found = self.crossings({"test/notes/note_test.dart": CROSSES})
+
+        self.assertEqual(found, ())
+
+    def test_a_package_import_resolves_through_the_pubspec_beside_lib(self):
+        """The prefix is derived: a source root called `lib` with a
+        pubspec beside it is a package, and the pubspec names it."""
+        found = self.crossings(
+            {"pkg/pubspec.yaml": "name: fixture\n",
+             "pkg/lib/notes/note.dart":
+                 "import 'package:fixture/sync/sync.dart';\n"},
+            tracked=PACKAGE_TRACKED, files=self.package_registry(),
+            registries=PACKAGE_REGISTRIES)
+
+        self.assertEqual([one.imported for one in found],
+                         ["pkg/lib/sync/sync.dart"])
+
+    def test_a_lib_root_with_no_pubspec_is_not_guessed_at(self):
+        found = self.crossings(
+            {"pkg/lib/notes/note.dart":
+                 "import 'package:fixture/sync/sync.dart';\n"},
+            tracked=PACKAGE_TRACKED, files=self.package_registry(),
+            registries=PACKAGE_REGISTRIES)
+
+        self.assertEqual(found, ())
+
+    def test_a_kotlin_import_names_the_file_declaring_the_class(self):
+        found = self.crossings({"src/notes/note.kt":
+                                "import com.a.RecordKind\n"},
+                               tracked=KOTLIN_TRACKED,
+                               files=self.kotlin_registry())
+
+        self.assertEqual([one.imported for one in found],
+                         ["src/com/a/RecordKind.kt"])
+
+    def test_a_kotlin_wildcard_import_names_the_package(self):
+        """Legal Kotlin this repository writes none of; reading it is
+        what keeps it from being a silent miss."""
+        found = self.crossings({"src/notes/note.kt": "import com.a.*\n"},
+                               tracked=KOTLIN_TRACKED,
+                               files=self.kotlin_registry())
+
+        self.assertEqual([one.imported for one in found],
+                         ["src/com/a/RecordKind.kt"])
+
+    def package_registry(self) -> dict[str, str]:
+        return {f"{REGISTRY}/notes/meta.yml": meta(
+                    NOTES, owns=["pkg/lib/notes/**"]),
+                f"{REGISTRY}/sync/meta.yml": meta(
+                    SYNC, owns=["pkg/lib/sync/**"])}
+
+    def kotlin_registry(self) -> dict[str, str]:
+        return {f"{REGISTRY}/notes/meta.yml": meta(NOTES),
+                f"{REGISTRY}/sync/meta.yml": meta(
+                    SYNC, owns=["src/com/a/**"])}
+
+
 class CheckChildRulesTest(RegistryTestCase):
 
-    def child(self, **overrides):
+    def child(self, sources=None, **overrides):
         return self.check({
             f"{REGISTRY}/notes/meta.yml": meta(NOTES),
             f"{REGISTRY}/sync/meta.yml": meta(SYNC),
             f"{REGISTRY}/notes/editor/meta.yml": meta(
                 NOTES, id="editor", owns=["src/notes/editor/**"],
                 doc=["doc/slices/notes/editor/editor.md"], **overrides),
-        })
+        }, sources=sources)
 
     def test_a_child_reaching_what_its_parent_may_not(self):
         findings = self.child(
@@ -591,6 +872,8 @@ class CheckChildRulesTest(RegistryTestCase):
 
     def test_a_child_may_depend_on_the_parent_it_sits_inside(self):
         findings = self.child(
+            sources={"src/notes/editor/editor.dart":
+                     "import '../note.dart';\n"},
             may_depend_on=[depends("notes", "src/notes/note.dart")])
 
         self.assertEqual(messages(findings), [])
@@ -750,6 +1033,19 @@ class CommandTest(unittest.TestCase):
     def test_a_finding_is_an_answer_not_a_failure(self):
         self.assertEqual(EXIT_FINDINGS, 2)
 
+    def test_usage_over_this_repository_counts_every_port(self):
+        code, output = self.run_command("arch", "usage")
+
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("nothing unused", output)
+
+    def test_usage_json_carries_the_same_answer(self):
+        _, output = self.run_command("arch", "usage", "--json")
+        totals = json.loads(output)["totals"]
+
+        self.assertEqual(totals["unused"], 0)
+        self.assertGreater(totals["imports"], 100)
+
 
 class BackstopTest(unittest.TestCase):
     """The hook misses --no-verify and every clone without it.
@@ -810,6 +1106,33 @@ class BackstopTest(unittest.TestCase):
                     any(path.startswith(f"{root}/")
                         for path in self.tracked),
                     f"{root} holds nothing this repository tracks")
+
+    def test_the_import_scan_reads_what_this_repository_writes(self):
+        """A scan that found nothing would make both new rule groups
+        vacuous, and every check over them silent."""
+        found = imports.crossings(self.architecture, self.tracked)
+
+        self.assertGreater(len(found), 100)
+        self.assertEqual({one.registry for one in found},
+                         {"frontend", "backend"})
+
+    def test_no_declared_port_is_over_permission(self):
+        """A notice leaves the exit code alone, so nothing else here
+        would fail if one appeared."""
+        findings = checking.check(self.architecture, self.tracked)
+
+        self.assertEqual([str(one) for one in findings
+                          if one.severity == checking.NOTICE], [])
+
+    def test_every_declared_port_names_something_that_exists(self):
+        """What the unused rules skip, so that skipping it is not how a
+        broken port goes unnoticed: `ports` is what reports these."""
+        for entry in self.architecture.slices:
+            surface = ports.surface(self.architecture, entry,
+                                    frozenset(self.tracked))
+            with self.subTest(slice=entry.path):
+                self.assertEqual(len(surface.resolvable),
+                                 len(surface.named))
 
     def test_the_exception_count_is_the_number_that_only_shrinks(self):
         """Two, both on the client, both reaching into a data/ layer.
