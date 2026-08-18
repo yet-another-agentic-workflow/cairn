@@ -17,6 +17,7 @@ import json
 import shutil
 import sys
 import tempfile
+import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -44,9 +45,13 @@ from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from cairn_lib.provider import TaskLink  # noqa: E402
 from cairn_lib.repository import tracked_files  # noqa: E402
 
-# This repository, found the way a command finds it. The backstops
-# below read its real records, so they need the real answer.
-HERE = for_directory(Path(__file__))
+# The fixture project this suite is run against: a corpus, a
+# vocabulary, two records and a principle, small enough to read in one
+# sitting. cairn ships without a project of its own, and a suite that
+# read whichever repository it happened to sit in would assert about
+# somebody else's records.
+PROJECT = Path(__file__).resolve().parent / "project"
+HERE = for_directory(PROJECT)
 
 SCHEMA = HERE.adr_schema
 AREAS = HERE.areas
@@ -810,22 +815,28 @@ class ListingTest(CorpusTestCase):
 class CommandTest(unittest.TestCase):
     """The commands, driven through the top-level parser.
 
-    They read this repository, which is the corpus they are about; no
-    command takes a directory, for the same reason ``task check`` takes
-    no ``--roadmap``.
+    They read the fixture project, which is the corpus they are about.
+    No command takes a corpus directory — cairn reads the records of
+    the repository it is *run in* — so the way to point one at the
+    fixture is to run it there.
     """
 
     def run_command(self, *argv) -> tuple[int, str]:
         out, err = StringIO(), StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = main(list(argv))
+        here = os.getcwd()
+        os.chdir(PROJECT)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
         return code, out.getvalue()
 
     def test_for_names_the_records_binding_a_directory(self):
-        code, output = self.run_command("adr", "for", "frontend/lib")
+        code, output = self.run_command("adr", "for", "lib/notes")
 
         self.assertEqual(code, EXIT_OK)
-        self.assertIn("ADR-0022", output)
+        self.assertIn("ADR-0001", output)
 
     def test_for_says_so_where_no_record_binds(self):
         code, output = self.run_command("adr", "for",
@@ -835,22 +846,22 @@ class CommandTest(unittest.TestCase):
         self.assertIn("no record binds", output)
 
     def test_for_answers_one_section_per_path(self):
-        _, output = self.run_command("adr", "for", "doc/security.md",
+        _, output = self.run_command("adr", "for", "doc/areas.yml",
                                      "nowhere/at/all.txt")
 
-        self.assertIn("doc/security.md", output)
+        self.assertIn("doc/areas.yml", output)
         self.assertIn("no record binds", output)
 
     def test_for_json_parses_and_names_the_globs_that_matched(self):
-        _, output = self.run_command("adr", "for", "frontend/lib",
+        _, output = self.run_command("adr", "for", "lib/notes",
                                      "--json")
         payload = json.loads(output)
 
-        self.assertEqual(payload["paths"][0]["path"], "frontend/lib")
+        self.assertEqual(payload["paths"][0]["path"], "lib/notes")
         self.assertTrue(payload["paths"][0]["records"][0]["matched"])
 
     def test_graph_prints_both_directions_of_an_edge(self):
-        code, output = self.run_command("adr", "graph", "ADR-0012")
+        code, output = self.run_command("adr", "graph", "ADR-0001")
 
         self.assertEqual(code, EXIT_OK)
         self.assertIn("refined by", output)
@@ -865,8 +876,13 @@ class CommandTest(unittest.TestCase):
         failure. ``bin/tests/test_provider.py`` drives the answer.
         """
         out, err = StringIO(), StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = main(["adr", "graph", "P001"])
+        here = os.getcwd()
+        os.chdir(PROJECT)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(["adr", "graph", "P001"])
+        finally:
+            os.chdir(here)
 
         self.assertEqual(code, EXIT_OK)
         self.assertIn("derives_from", out.getvalue())
@@ -875,7 +891,7 @@ class CommandTest(unittest.TestCase):
         self.assertIn("roady", err.getvalue())
 
     def test_graph_json_keys_the_reverse_edges_by_their_own_names(self):
-        _, output = self.run_command("adr", "graph", "ADR-0012",
+        _, output = self.run_command("adr", "graph", "ADR-0002",
                                      "--json")
         payload = json.loads(output)
 
@@ -908,7 +924,7 @@ class CommandTest(unittest.TestCase):
     def test_list_prints_one_line_per_record(self):
         _, output = self.run_command("adr", "list")
 
-        self.assertEqual(len(output.strip().splitlines()), 35)
+        self.assertEqual(len(output.strip().splitlines()), 3)
 
     def test_list_table_prints_the_index_header(self):
         _, output = self.run_command("adr", "list", "--table")
@@ -928,13 +944,20 @@ class CommandTest(unittest.TestCase):
             self.run_command("adr", "list", "--table", "--json")
 
 
-class BackstopTest(unittest.TestCase):
-    """The hook misses --no-verify and every clone without it.
+class TheFixtureProjectTest(unittest.TestCase):
+    """The rules run over a whole corpus rather than over one record.
 
-    These run the real check over this repository, and they read.
+    Every test above builds the record it is about. These read the
+    fixture project entire, which is the only thing here that can fail
+    the way a real corpus fails: a glob that matches nothing, an edge to
+    a record nobody wrote, a record whose file name and id disagree.
+
+    A project's own corpus is guarded by its own pre-commit hook running
+    ``cairn adr check``. That is where "the hook misses --no-verify"
+    belongs, and it is not this repository.
     """
 
-    def test_this_repository_s_records_are_well_formed(self):
+    def test_the_fixture_project_s_records_are_well_formed(self):
         corpus = load_corpus(HERE)
         tracked = tuple(path.as_posix()
                         for path in tracked_files(HERE.root))

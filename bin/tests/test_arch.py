@@ -15,6 +15,7 @@ on. Every backstop reads.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -44,9 +45,13 @@ from cairn_lib.configuration import (  # noqa: E402
 from cairn_lib.exits import EXIT_OK  # noqa: E402
 from cairn_lib.repository import tracked_files  # noqa: E402
 
-# This repository, found the way a command finds it. The backstops
-# below read its real registries, so they need the real answer.
-HERE = for_directory(Path(__file__))
+# The fixture project this suite is run against: two slices, one edge
+# through a declared port, one trap, and the files for them to be about.
+# cairn ships without a project of its own, and a suite that read
+# whichever repository it happened to sit in would assert about somebody
+# else's registries.
+PROJECT = Path(__file__).resolve().parent / "project"
+HERE = for_directory(PROJECT)
 
 SCHEMA = HERE.slices
 TRAP_SCHEMA = HERE.traps
@@ -1024,11 +1029,16 @@ class CommandTest(unittest.TestCase):
 
     def run_command(self, *argv) -> tuple[int, str]:
         out, err = StringIO(), StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = main(list(argv))
+        here = os.getcwd()
+        os.chdir(PROJECT)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
         return code, out.getvalue()
 
-    def test_check_over_this_repository_finds_nothing(self):
+    def test_check_over_the_fixture_project_finds_nothing(self):
         code, output = self.run_command("arch", "check")
 
         self.assertEqual(code, EXIT_OK)
@@ -1053,13 +1063,20 @@ class CommandTest(unittest.TestCase):
         totals = json.loads(output)["totals"]
 
         self.assertEqual(totals["unused"], 0)
-        self.assertGreater(totals["imports"], 100)
+        self.assertGreater(totals["imports"], 0)
 
 
-class BackstopTest(unittest.TestCase):
-    """The hook misses --no-verify and every clone without it.
+class TheFixtureProjectTest(unittest.TestCase):
+    """The rules run over a whole registry rather than over one slice.
 
-    These run the real check over this repository, and they read.
+    Every test above builds the registry it is about. These read the
+    fixture project entire, which is the only thing here that can fail
+    the way a real registry fails: a root that is not there, a port
+    naming nothing, an import crossing a boundary no via covers.
+
+    A project's own registries are guarded by its own pre-commit hook
+    running ``cairn arch check``. That is where "the hook misses
+    --no-verify" belongs, and it is not this repository.
     """
 
     def setUp(self):
@@ -1083,7 +1100,7 @@ class BackstopTest(unittest.TestCase):
                         f"{root} holds nothing this repository tracks")
 
     def test_every_slice_carries_both_halves(self):
-        self.assertEqual(len(self.architecture.slices), 16)
+        self.assertEqual(len(self.architecture.slices), 2)
         for entry in self.architecture.slices:
             with self.subTest(slice=entry.path):
                 page = f"{entry.directory}/{entry.id}.md"
@@ -1120,9 +1137,8 @@ class BackstopTest(unittest.TestCase):
         vacuous, and every check over them silent."""
         found = imports.crossings(self.architecture, self.tracked)
 
-        self.assertGreater(len(found), 100)
-        self.assertEqual({one.registry for one in found},
-                         {"frontend", "backend"})
+        self.assertGreater(len(found), 0)
+        self.assertEqual({one.registry for one in found}, {"app"})
 
     def test_no_declared_port_is_over_permission(self):
         """A notice leaves the exit code alone, so nothing else here
@@ -1152,7 +1168,7 @@ class BackstopTest(unittest.TestCase):
                       for entry in self.architecture.slices
                       for one in entry.approved_exceptions]
 
-        self.assertEqual(len(exceptions), 2, exceptions)
+        self.assertEqual(len(exceptions), 1, exceptions)
 
 
 if __name__ == "__main__":

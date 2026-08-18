@@ -52,10 +52,10 @@ TOOL = "bin/roady"
 REFERENCE_PAGES = ("bin/doc/roadmap.md",
                    "bin/doc/task.md")
 
-# ``bin/cairn <group> <command>``, both bare words, on one line. The scan
+# ``bin/roady <group> <command>``, both bare words, on one line. The scan
 # stops at the first flag, pipe or placeholder, so
-# ``bin/cairn roadmap status -d | grep '⚠'`` yields ("roadmap", "status")
-# and ``bin/cairn task --help`` yields nothing.
+# ``bin/roady roadmap status -d | grep '⚠'`` yields ("roadmap", "status")
+# and ``bin/roady task --help`` yields nothing.
 INVOCATION = re.compile(
     rf"{re.escape(TOOL)}[ \t]+([a-z][\w-]*)[ \t]+([a-z][\w-]*)")
 

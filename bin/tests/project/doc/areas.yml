@@ -1,0 +1,23 @@
+version: "1.0"
+
+description: >
+  The `area` vocabulary of the fixture project. Two values, because the
+  suite needs one that is the product's and one that is the way it is
+  made — the smallest vocabulary that can be filtered on.
+
+areas:
+
+  system:
+    definition: >
+      What the fixture project does: notes, and where it keeps them.
+    projection: system
+
+  process:
+    definition: >
+      How the fixture project is worked.
+    projection: process
+
+rules:
+
+  one_area_per_record: >
+    A record carries exactly one area.

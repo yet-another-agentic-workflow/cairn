@@ -1,0 +1,14 @@
+# The fixture store roady's own suite is run against.
+#
+# It is a store in every sense the tool cares about: a schema, an epic,
+# a milestone, and one task in each tier. Small enough to read in one
+# sitting and complete enough that a command run here answers the way
+# it answers anywhere.
+
+store: doc/roadmap
+
+identity:
+  name:  roady
+  email: roady@localhost
+
+overview:

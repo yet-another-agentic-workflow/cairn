@@ -1,0 +1,8 @@
+id: v1
+title: "First"
+status: in-progress
+goal: "A note that can be found again"
+tasks:
+  - F003
+  - F001
+  - F002

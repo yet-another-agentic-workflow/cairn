@@ -1,0 +1,15 @@
+id: F001
+title: "Give a note a title"
+status: ready
+epic: E01
+milestone: v1
+abstract: "the fixture's F001"
+components:
+  - notes
+depends_on: []
+derives_from:
+  - P001
+impact: 5
+confidence: 5
+ease: 5
+ICE: 125

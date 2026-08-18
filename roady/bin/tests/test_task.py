@@ -135,9 +135,12 @@ from roady_lib.task.tiers import (  # noqa: E402
 )
 from roady_lib.task.cli import tasks_prefix  # noqa: E402
 
-# This repository, found the way a command finds it. The backstops
-# below read its real roadmap, so they need the real answer.
-HERE = for_directory(Path(__file__))
+# The fixture store this suite is run against: a schema, an epic, a
+# milestone and one task in each tier. roady ships without a store of
+# its own, and a suite that read whichever store it happened to sit
+# beside would assert about somebody else's board.
+PROJECT = Path(__file__).resolve().parent / "project"
+HERE = for_directory(PROJECT)
 TASKS_PREFIX = tasks_prefix(HERE)
 
 NAMED_BY_PATH = f"as {TASKS_PREFIX}/F048-editor-control-chrome/ says"
@@ -190,11 +193,34 @@ ON_A_BRANCH = BranchState(
 
 
 def run_command(*argv) -> tuple[int, str, str]:
-    """Drive the real entry point; keep the two streams apart."""
+    """Drive the real entry point in the fixture store; keep the two
+    streams apart.
+
+    The writing commands take no ``--roadmap``: they write the store of
+    the repository they are run in, which is what running them there is
+    for.
+    """
     output, errors = io.StringIO(), io.StringIO()
-    with redirect_stdout(output), redirect_stderr(errors):
-        code = main(list(argv))
+    here = os.getcwd()
+    os.chdir(PROJECT)
+    try:
+        with redirect_stdout(output), redirect_stderr(errors):
+            code = main(list(argv))
+    finally:
+        os.chdir(here)
     return code, output.getvalue(), errors.getvalue()
+
+
+def _git_root() -> Path:
+    """The working tree this checkout is, whatever it is called.
+
+    The hook is one per repository and roady is a directory inside
+    one, so the hook it is asked about is the repository's, not the
+    tool's.
+    """
+    found = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                           capture_output=True, text=True, check=True)
+    return Path(found.stdout.strip())
 
 
 def task_meta(task_id: str, status: str = "ready",
@@ -666,7 +692,7 @@ class CheckCommandTest(unittest.TestCase):
         self.assertEqual((), found, f"{len(found)} disagreement(s)")
 
     def test_the_pre_commit_hook_is_there_and_can_be_run(self):
-        hook = HERE.root / PRE_COMMIT_HOOK
+        hook = _git_root() / PRE_COMMIT_HOOK
 
         self.assertTrue(hook.is_file(), f"no hook at {PRE_COMMIT_HOOK}")
         self.assertTrue(os.access(hook, os.X_OK),
@@ -2289,11 +2315,13 @@ class ReportPlacementTest(unittest.TestCase):
 
 
 class PlaceCommandTest(unittest.TestCase):
-    """The CLI, on the paths that refuse: this roadmap is the real one.
+    """The CLI, on the paths that refuse.
 
-    ``place`` takes no ``--roadmap``, for ``accept``'s reason, so a
-    test that drove it to a write would place a real task. The writes
-    are exercised against temporary roadmaps above.
+    ``place`` takes no ``--roadmap``, for ``accept``'s reason, so it
+    writes the store of the repository it is run in — the fixture. Only
+    the refusals are driven here; the writes are exercised against
+    temporary stores above, and every refusal is asserted to have
+    written nothing.
     """
 
     def milestone_files(self) -> dict:
@@ -2306,8 +2334,8 @@ class PlaceCommandTest(unittest.TestCase):
     def test_a_milestone_without_a_position_names_the_four_flags(self):
         before = self.milestone_files()
 
-        code, output, errors = run_command("task", "place", "F014",
-                                           "--milestone", "v2")
+        code, output, errors = run_command("task", "place", "F001",
+                                           "--milestone", "v1")
 
         self.assertEqual(EXIT_REFUSED, code)
         self.assertEqual("", output)

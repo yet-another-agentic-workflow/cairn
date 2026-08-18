@@ -1,0 +1,14 @@
+id: store
+title: Where notes are kept
+owns:
+  - lib/store/**
+  - test/store/**
+may_depend_on: []
+approved_exceptions:
+  - import: lib/notes/note.dart
+    from: lib/store/note_store.dart
+    why: >-
+      The store names the type it stores. It would end by moving Note
+      out of the notes slice, which is a change nobody needs yet.
+doc:
+  - doc/slices/store/store.md

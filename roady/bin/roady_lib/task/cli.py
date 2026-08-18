@@ -606,7 +606,7 @@ def _say_what_to_do_instead(references: int, misplacements: int,
     if disagreeing:
         plural = "" if disagreeing == 1 else "s"
         print(f"{disagreeing} milestone disagreement{plural}. The "
-              f"milestone and its order are one decision: 'bin/cairn "
+              f"milestone and its order are one decision: 'bin/roady "
               f"task place <ID> --milestone <v> --after <ID>' writes "
               f"both, and '--milestone none' takes a task out of the "
               f"plan.", file=sys.stderr)

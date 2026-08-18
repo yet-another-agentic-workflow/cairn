@@ -373,17 +373,24 @@ class CommandTest(unittest.TestCase):
 
 
 class ThisRepositoryTest(unittest.TestCase):
-    """The backstop the fixtures cannot give: the real root.
+    """The backstop the fixtures cannot give: a real root.
 
     Every test above passes ``/repo``, so the root the command resolves
-    could point anywhere and the suite would stay green.
+    could point anywhere and the suite would stay green. What the guard
+    is about — a toolchain pinned to a directory — belongs to the
+    project being worked on, not to cairn, so the root here is the one
+    discovery finds and the assertion is that it found one.
     """
 
-    def test_the_repository_this_tool_runs_in_holds_frontend(self):
-        from cairn_lib.configuration import discover_root
+    def test_the_root_is_the_repository_this_tool_is_run_in(self):
+        from cairn_lib.configuration import (CONFIGURATION_DIRECTORY,
+                                             CONFIGURATION_FILE,
+                                             discover_root)
 
-        self.assertTrue(
-            (discover_root(Path(__file__)) / "frontend").is_dir())
+        root = discover_root(Path(__file__))
+
+        self.assertTrue((root / CONFIGURATION_DIRECTORY /
+                         CONFIGURATION_FILE).is_file())
 
     def test_the_documented_commands_are_the_ones_that_pass(self):
         from cairn_lib.configuration import discover_root

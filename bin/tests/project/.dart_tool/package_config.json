@@ -1,0 +1,16 @@
+{
+  "configVersion": 2,
+  "packages": [
+    {
+      "name": "fixture",
+      "rootUri": "../",
+      "packageUri": "lib/",
+      "languageVersion": "3.0"
+    }
+  ],
+  "generator": "pub",
+  "generatorVersion": "3.8.0",
+  "flutterRoot": "file://~/fvm/versions/3.32.0",
+  "flutterVersion": "3.32.0",
+  "pubCache": "file://~/.pub-cache"
+}

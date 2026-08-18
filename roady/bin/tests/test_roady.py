@@ -20,8 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from roady_lib.cli import main  # noqa: E402
 from roady_lib.configuration import for_directory  # noqa: E402
 
-# This repository, found the way a command finds it.
-HERE = for_directory(Path(__file__))
+# The fixture store this suite is run against. roady ships without a
+# store of its own: the one it keeps its work in is another repository.
+PROJECT = Path(__file__).resolve().parent / "project"
+HERE = for_directory(PROJECT)
 STORE = HERE.store
 
 
@@ -87,12 +89,12 @@ class ConfiguredStoreTest(unittest.TestCase):
     """The one failure the rest of the suite cannot see.
 
     Every other test passes ``--roadmap`` or builds its own
-    configuration, so the store this repository declares could point at
+    configuration, so the store the fixture declares could point at
     nothing and the suite would stay green while the bare command
     broke.
     """
 
-    def test_the_configured_store_is_the_one_in_this_repository(self):
+    def test_the_configured_store_is_the_one_the_fixture_holds(self):
         self.assertTrue((STORE / "schema.yml").is_file(),
                         f"no schema.yml under {STORE}")
 

@@ -1,0 +1,13 @@
+id: F003
+title: "Write a note"
+status: done
+epic: E01
+milestone: v1
+abstract: "the fixture's F003"
+components:
+  - notes
+depends_on: []
+impact: 5
+confidence: 5
+ease: 5
+ICE: 125

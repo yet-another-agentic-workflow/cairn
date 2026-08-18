@@ -1,0 +1,14 @@
+id: notes
+title: Notes, and what a note is
+owns:
+  - lib/notes/**
+  - test/notes/**
+may_depend_on:
+  - slice: store
+    via:
+      - lib/store/note_store.dart
+    why: >-
+      A note is written whole, and the store is what writes it.
+approved_exceptions: []
+doc:
+  - doc/slices/notes/notes.md

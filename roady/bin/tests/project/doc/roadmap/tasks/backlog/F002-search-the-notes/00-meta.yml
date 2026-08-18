@@ -1,0 +1,13 @@
+id: F002
+title: "Search the notes"
+status: backlog
+epic: E01
+milestone: v1
+abstract: "the fixture's F002"
+components:
+  - notes
+depends_on: []
+impact: 5
+confidence: 5
+ease: 5
+ICE: 125

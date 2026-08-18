@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -23,9 +24,10 @@ from roady_lib.roadmap.deriving import deriving_tasks  # noqa: E402
 from roady_lib.roadmap.loading import load_roadmap  # noqa: E402
 from roady_lib.roadmap.model import Roadmap, Task  # noqa: E402
 
-# This repository, found the way a command finds it. The backstop below
-# reads its real store, so it needs the real answer.
-HERE = for_directory(Path(__file__))
+# The fixture store this suite is run against; its F001 carries
+# ``derives_from: [P001]``, which is the edge this command is about.
+PROJECT = Path(__file__).resolve().parent / "project"
+HERE = for_directory(PROJECT)
 
 
 class DerivingTasksTest(unittest.TestCase):
@@ -70,7 +72,7 @@ class DerivingTasksTest(unittest.TestCase):
         """Without this the reverse edge has no reader on either side."""
         roadmap = load_roadmap(HERE.store)
 
-        self.assertIn("P001", roadmap.task("F066").derives_from)
+        self.assertIn("P001", roadmap.task("F001").derives_from)
 
 
 class TheCommandTest(unittest.TestCase):
@@ -78,8 +80,13 @@ class TheCommandTest(unittest.TestCase):
 
     def answer(self, record_id: str, *flags: str) -> str:
         output = io.StringIO()
-        with redirect_stdout(output):
-            main(["task", "deriving", record_id, *flags])
+        here = os.getcwd()
+        os.chdir(PROJECT)
+        try:
+            with redirect_stdout(output):
+                main(["task", "deriving", record_id, *flags])
+        finally:
+            os.chdir(here)
         return output.getvalue()
 
     def test_the_json_names_every_task_and_what_it_is(self):
@@ -95,7 +102,7 @@ class TheCommandTest(unittest.TestCase):
         self.assertEqual([], found["tasks"])
 
     def test_the_block_names_the_id_the_status_and_the_title(self):
-        self.assertIn("F066  done  ", self.answer("P001"))
+        self.assertIn("F001  ready  ", self.answer("P001"))
 
 
 if __name__ == "__main__":

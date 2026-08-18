@@ -1,0 +1,4 @@
+name: fixture
+description: The project cairn's own suite is run against.
+environment:
+  sdk: ">=3.0.0 <4.0.0"

@@ -1,0 +1,19 @@
+# The fixture project cairn's own suite is run against.
+#
+# It is a repository in every sense the tool cares about: a corpus, a
+# vocabulary, two registries, a trap, and files for them to be about.
+# It is small enough to read in one sitting and complete enough that a
+# command run here answers the way it answers anywhere.
+
+records:
+  adr:        doc/adr
+  areas:      doc/areas.yml
+  principles: doc/principles
+
+architecture:
+  slices: doc/architecture/slices/schema.yml
+  traps:  doc/architecture/traps/schema.yml
+
+roadmap:
+  provider: roady
+  store:    doc/roadmap

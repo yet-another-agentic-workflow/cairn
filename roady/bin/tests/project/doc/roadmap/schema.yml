@@ -1,0 +1,614 @@
+version: "2.0"
+
+description: >
+  Canonical schema for the AI-native roadmap system.
+  The source of truth is the repository itself.
+  Generated artifacts (CSV, JSON, HTML, dashboards, etc.)
+  are considered read-only views and go into the gen folder.
+
+###############################################################################
+# Repository Layout
+###############################################################################
+
+repository:
+
+  roadmap:
+
+    files:
+      - ROADMAP.md
+      - schema.yml
+      - instructions.md
+      - task-meta.schema.json
+
+    directories:
+
+      epics:
+
+        required_files:
+          - meta.yml
+
+      milestones:
+
+        milestone_directory:
+
+          filename_pattern: "<id>-<slug>"
+
+          required_files:
+            - meta.yml
+
+      tasks:
+
+        tiers:
+
+          description: >
+            Which of the three tiers a task sits in is derived from its
+            status: `cairn task organize` moves the directory, and
+            `cairn task check` reports the two disagreeing. A tier is
+            not a status — four statuses share the working set. The
+            tiers and the reasoning are in 00-RULES.md.
+
+          working_set: "tasks/<id>-<slug>/"
+          backlog: "tasks/backlog/<id>-<slug>/"
+          archive: "tasks/archive/<id>-<slug>/"
+
+        task_directory:
+
+          filename_pattern: "<id>-<slug>"
+
+          required_files:
+
+            - 00-meta.yml
+            - 10-description.md
+
+          optional_files:
+
+            - 30-plan.md
+            - 40-log.md
+            - 50-result.md
+
+###############################################################################
+# Status
+###############################################################################
+
+status:
+
+  description: >
+    A status lives in the item's metadata file and nowhere else.
+    A milestone sits directly in its directory; a task sits in the tier
+    its status implies, and `cairn task organize` puts it there in the
+    commit that changed the status.
+    Use the tools to see the board by status: `cairn roadmap status`.
+
+  allowed:
+
+    - review
+    - in-progress
+    - ready
+    - blocked
+    - backlog
+    - deprecated
+    - cancelled
+    - done
+
+  lifecycle_order:
+
+    - review
+    - in-progress
+    - ready
+    - blocked
+    - backlog
+    - deprecated
+    - cancelled
+    - done
+
+###############################################################################
+# ID Schema
+###############################################################################
+
+ids:
+
+  feature:
+    prefix: F
+    description: New feature
+
+  todo:
+    prefix: T
+    description: Existing TODO or FIXME
+
+  bug:
+    prefix: B
+    description: Bug or defect
+
+  documentation:
+    prefix: D
+    description: Documentation work
+
+  unclear:
+    prefix: U
+    description: Investigation or unresolved work
+
+  legacy:
+
+    field: legacy_id
+
+    description: >
+      Legacy identifier from previous roadmap or inventory.
+      Preserved only for traceability.
+
+###############################################################################
+# Epic Schema
+###############################################################################
+
+epic:
+
+  required_files:
+
+    meta.yml:
+
+      required_fields:
+
+        id:
+          type: string
+          description: >
+            Permanent identity, `E` plus a number. Never changes.
+
+        title:
+          type: string
+          description: >
+            The subject this epic groups, named so a task can be placed
+            by reading it alone.
+
+        status:
+          type: status
+          description: >
+            Where the epic stands. An epic is done when nothing is left
+            to do in its subject, not when its current tasks are done.
+
+        description:
+          type: string
+          description: >
+            A short (2-4 lines) description of what the epic is about.
+
+        components:
+          type: list<string>
+          description: >
+            The union of the components its tasks touch: backend,
+            frontend, or meta, or multiple.
+
+      optional_fields:
+
+        owner:
+          type: string
+          description: >
+            Who answers questions about this subject. Absent means the
+            repository owner.
+
+        tags:
+          type: list<string>
+          description: >
+            Free-form labels for grouping across epics. No tool reads
+            them; they exist for search.
+
+###############################################################################
+# Milestone Schema
+###############################################################################
+
+milestone:
+
+  required_files:
+
+    meta.yml:
+
+      required_fields:
+
+        id:
+          type: string
+          description: >
+            Permanent identity, `v` plus a number. Its numeric order is
+            the release order, and the strongest ranking signal there is.
+
+        title:
+          type: string
+          description: >
+            What this release is for, in a few words.
+
+        status:
+          type: status
+          description: >
+            Where the release stands. A milestone is done when every
+            task it lists is done.
+
+      optional_fields:
+
+        goal:
+          type: string
+          description: >
+            The one sentence a task is measured against when deciding
+            whether it belongs in this release.
+
+        target_date:
+          type: date|null
+          description: >
+            Intended completion date. Null means the release is ordered
+            but not dated, which is the normal state here.
+
+        epics:
+          type: list<string>
+          description: >
+            Epics this release draws work from. Descriptive, not a
+            constraint on which tasks may be listed.
+
+        tasks:
+          type: list<string>
+          description: >
+            The tasks in this release, in the order they should run.
+            That order outranks ICE: it is where the plan overrides the
+            score.
+
+###############################################################################
+# Task Schema
+###############################################################################
+
+task:
+
+  required_files:
+
+    00-meta.yml:
+
+      required_fields:
+
+        id:
+          type: task_id
+          description: >
+            Permanent identity: a type prefix from the ID schema plus a
+            number. Never changes, and names the task directory.
+
+        title:
+          type: string
+          description: >
+            What the task does, in the imperative, specific enough to be
+            recognised on the board without opening it.
+
+        status:
+          type: status
+          description: >
+            Where the task stands in the lifecycle. This field is the
+            only record of it; the tier the directory sits in is derived
+            from this field and is never a source for it.
+
+        epic:
+          type: string
+          description: >
+            The epic this task belongs to. Grouping by subject, which is
+            independent of which release it lands in.
+
+        milestone:
+          type: string|null
+          description: >
+            The release this task is planned for, or null when it has
+            not been placed. Milestone order outranks every other
+            ranking signal.
+
+        abstract:
+          type: string
+          description: >
+            The problem in one line — what is wrong or missing, not how
+            it is fixed. It is read on the board, so it must stand alone.
+
+        components:
+          type: list<string>
+          description: >
+            Which sides of the wire the work touches: backend, frontend,
+            or both.
+
+        depends_on:
+          type: list<task_id>
+          description: >
+            Tasks that must be finished first. Not a ranking signal but
+            a filter: a task with an unfinished dependency is skipped,
+            however high it scores.
+
+        impact:
+          type: integer
+          description: >
+            1-10. How much the project gains from this being done well,
+            judged against its milestone's goal rather than against the
+            whole roadmap.
+
+        confidence:
+          type: integer
+          description: >
+            1-10. How sure we are that doing this task actually delivers
+            the impact above. It captures doubt about the value or the
+            approach — never about effort, which is `ease`, and never
+            about whether the problem is real, which is
+            `evidence_confidence`. A task can be certainly worth doing
+            (high impact) and still land uncertainly (low confidence);
+            that pairing is the point of having both.
+
+        ease:
+          type: integer
+          description: >
+            1-10. How little work it is. 10 is a one-line change, 1 is
+            days of work across both components.
+
+        ICE:
+          type: integer
+          description: >
+            impact × confidence × ease, so 1-1000. Recompute it whenever
+            a factor changes. Ranking uses it only as a tie-breaker,
+            after milestone order, status, and the milestone's own task
+            order.
+
+        evidence_confidence:
+          type: integer
+          description: >
+            1-10. How sure we are that the problem described is real and
+            correctly characterised — the confidence of the Evidence
+            section, not of the fix. A finding can be certain (10) while
+            the value of acting on it is not, so this is independent of
+            `confidence`. For the tasks carried over from the original
+            architecture and drift review, this is that review's
+            per-finding confidence, preserved unchanged.
+
+        consistency:
+          type: integer
+          description: >
+            1-10 for the state of the area this task touches, where 1
+            means it has likely drifted from the documented architecture
+            and 10 means it is highly consistent with it. A property of
+            the subject area, not of the task or its quality — which is
+            why the bugs mined out of the drift review score low and the
+            new features score high.
+
+      optional_fields:
+
+        derives_from:
+          type: list<record_id>
+          description: >
+            The principles or decisions this task follows from, by record
+            id — `P001`, `ADR-0018`. It is the forward direction of an
+            edge that used to be written on the principle as `derives:`;
+            a record never names the tasks it produced, because the
+            reverse is computed from these. The record schema is
+            `doc/adr/schema.yml`.
+
+        legacy_id:
+          type: string
+          description: >
+            Identifier from the CSV roadmap this task was migrated from.
+            Traceability only; never changes and is never assigned to a
+            task created here.
+
+        tags:
+          type: list<string>
+          description: >
+            Free-form labels for grouping across epics. No tool reads
+            them; they exist for search.
+
+        created:
+          type: datetime
+          description: >
+            When the task was created.
+
+        updated:
+          type: datetime
+          description: >
+            When the task definition last changed. Status changes during
+            execution do not count; `40-log.md` records those.
+
+        owner:
+          type: string
+          description: >
+            Who is responsible for the task. Absent means unassigned.
+
+        ai_confidence:
+          type: integer
+          description: >
+            1-5. The authoring agent's confidence that this task, as
+            written, is understood and aligned well enough that
+            executing it will be accepted at review without its Goal or
+            Acceptance Criteria changing. It scores the task definition,
+            not the difficulty, the value, or the implementation.
+            Set by an agent, never edited by a human, and never an input
+            to `ICE` or to ranking — it is a preparation-quality signal,
+            which is why it uses a different scale from the ICE fields.
+            Its absence is meaningful: a task without it predates the
+            field and has never been examined for this. The levels and
+            the rules for setting it are in `instructions.md`.
+
+        ai_confidence_reason:
+          type: string
+          description: >
+            One line naming what is missing and what would raise the
+            score. Required whenever `ai_confidence` is below 5, because
+            a self-reported number nobody can audit is worth nothing.
+
+    10-description.md: markdown
+
+    30-plan.md: markdown
+
+    40-log.md: markdown
+
+    50-result.md: markdown
+
+###############################################################################
+# Required Files per Status
+###############################################################################
+
+status_requirements:
+
+  review:
+
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+      - 30-plan.md
+      - 40-log.md
+      - 50-result.md
+
+  in-progress:
+
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+      - 30-plan.md
+      - 40-log.md
+
+  ready:
+
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+      - 30-plan.md
+
+  blocked:
+
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+      - 30-plan.md
+
+  backlog:
+
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+
+  deprecated:
+    final: true
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+
+  cancelled:
+    final: true
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+
+  done:
+    final: true
+    required:
+
+      - 00-meta.yml
+      - 10-description.md
+      - 50-result.md
+
+###############################################################################
+# File Semantics
+###############################################################################
+
+files:
+
+  00-meta.yml:
+    purpose: >
+      Structured machine-readable metadata.
+      Source of truth for all structured information.
+
+  10-description.md:
+    purpose: >
+      Human-readable problem description.
+      Describes why the work exists.
+      Contains acceptance criteria and evidence.
+    required_sections:
+      - Abstract
+      - Context
+      - Goal
+      - Acceptance Criteria
+      - Evidence
+
+  30-plan.md:
+    purpose: >
+      Everything the executing agent acts on. Produced before
+      implementation; may evolve during it.
+    recommended_sections:
+      - Analysis
+      - Implementation Strategy
+      - Files to Modify
+      - Task Checklist
+      - Boundaries
+      - Definition of done
+      - Risks
+
+  40-log.md:
+    purpose: >
+      What happened during this execution, for whoever picks the area up
+      next. Dead ends, corrections, changed plans, blockers — not
+      narration. Facts about the system go to its documentation;
+      decisions that outlive the task become ADRs.
+    constraints:
+      append_only: true
+
+  50-result.md:
+    purpose: >
+      The final state of the work, for the reviewer. Updated in place
+      when review sends the task back; never an amendment history.
+    recommended_sections:
+      - Commit
+      - Summary
+      - Changes
+      - Tests
+      - Documentation
+      - Follow-up
+      - Friction
+
+###############################################################################
+# Validation Rules
+###############################################################################
+
+validation:
+
+  source_of_truth:
+
+    status: 00-meta.yml
+
+  consistency:
+
+    - Task directory MUST match task id.
+    - Task directory MUST contain slug.
+    - Task status MUST be one of the allowed statuses.
+    - Task directory MUST sit in the tier its status implies.
+    - Task id MUST be unique.
+    - Epic id MUST be unique.
+    - Milestone id MUST be unique.
+    - All depends_on references MUST exist.
+    - All referenced epics MUST exist.
+    - All referenced milestones MUST exist.
+    - All referenced tasks MUST exist.
+    - ICE MUST equal impact × confidence × ease.
+    - impact, confidence, ease, evidence_confidence and consistency
+      MUST be between 1 and 10.
+    - ai_confidence, when present, MUST be between 1 and 5.
+    - ai_confidence_reason MUST be present when ai_confidence is
+      below 5.
+
+  immutability:
+
+    - id MUST NEVER change.
+    - legacy_id MUST NEVER change.
+    - task directory slug SHOULD remain stable after creation.
+
+###############################################################################
+# Generated Artifacts
+###############################################################################
+
+generated:
+
+  description: >
+
+    Generated artifacts are derived from the repository and are not
+    part of the canonical data model.
+
+  examples:
+
+    - roadmap.csv
+    - roadmap.json
+    - milestone-summary.md

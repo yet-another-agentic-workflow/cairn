@@ -1,0 +1,13 @@
+id: F001
+title: "Give a note a title"
+status: backlog
+epic: E01
+milestone: v1
+abstract: "A note is content and nothing else"
+components:
+  - notes
+depends_on: []
+impact: 5
+confidence: 5
+ease: 5
+ICE: 125

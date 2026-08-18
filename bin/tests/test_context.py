@@ -15,6 +15,7 @@ repository, which is the corpus it is about, the same way ``adr`` and
 from __future__ import annotations
 
 import json
+import os
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -39,6 +40,20 @@ from cairn_lib.exits import EXIT_OK  # noqa: E402
 from cairn_lib.provider import Touch  # noqa: E402
 
 ROOT = Path(".")
+
+# The fixture project the command tests are run in; the model tests
+# above build their own and need no repository at all.
+PROJECT = Path(__file__).resolve().parent / "project"
+
+# Where roady is, so that the tasks section is a real call rather than
+# the degrade path (which `test_provider.py` drives). It ships beside
+# cairn, which is one directory in an installation and two in this
+# checkout; a copy on the path wins over both.
+_HERE = Path(__file__).resolve()
+ROADY = next(
+    (str(candidate.parent) for candidate in
+     (_HERE.parents[1] / "roady", _HERE.parents[2] / "roady/bin/roady")
+     if candidate.is_file()), None)
 
 FRONTEND = Registry(name="frontend", directory="frontend/doc/slices",
                     source_roots=("frontend/lib",),
@@ -316,62 +331,75 @@ class ThePayloadTest(unittest.TestCase):
 class CommandTest(unittest.TestCase):
     """The command, driven through the top-level parser.
 
-    It reads this repository, which is the one it is about; it takes no
-    directory, for the same reason ``adr for`` takes no corpus.
+    It reads the fixture project, which is the one it is about. It takes
+    no directory — cairn reads the records of the repository it is *run
+    in* — so the way to point it at the fixture is to run it there, and
+    that also exercises the seam: the tasks section is a real ``roady``
+    call against the fixture's own store.
     """
+
+    def setUp(self):
+        if ROADY is None:
+            return
+        path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{ROADY}{os.pathsep}{path}"
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
 
     def run_command(self, *argv) -> tuple[int, str]:
         out, err = StringIO(), StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            code = main(list(argv))
+        here = os.getcwd()
+        os.chdir(PROJECT)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
         return code, out.getvalue()
 
-    def test_a_path_in_this_repository_finds_its_slice_and_its_records(self):
-        code, output = self.run_command(
-            "context", "frontend/lib/notes/presentation/notes_list.dart")
+    def test_a_path_in_the_project_finds_its_slice_and_its_records(self):
+        code, output = self.run_command("context", "lib/notes/note.dart")
 
         self.assertEqual(code, EXIT_OK)
-        self.assertIn("frontend/notes", output)
-        self.assertIn("ADR-", output)
-        self.assertIn("frontend/doc/slices/notes/notes.md", output)
+        self.assertIn("app/notes", output)
+        self.assertIn("ADR-0001", output)
+        self.assertIn("doc/slices/notes/notes.md", output)
 
     def test_several_paths_at_once_answer_one_section_each(self):
         code, output = self.run_command(
-            "context", "frontend/lib", "doc/security.md",
-            "nowhere/at/all.txt")
+            "context", "lib", "doc/areas.yml", "nowhere/at/all.txt")
 
         self.assertEqual(code, EXIT_OK)
-        for query in ("frontend/lib", "doc/security.md",
-                      "nowhere/at/all.txt"):
+        for query in ("lib", "doc/areas.yml", "nowhere/at/all.txt"):
             with self.subTest(query=query):
                 self.assertIn(f"\n{query}\n", f"\n{output}")
 
     def test_the_json_carries_what_the_block_shows(self):
-        _, block_output = self.run_command(
-            "context", "frontend/lib/notes")
-        _, json_output = self.run_command(
-            "context", "frontend/lib/notes", "--json")
+        _, block_output = self.run_command("context", "lib/notes")
+        _, json_output = self.run_command("context", "lib/notes",
+                                          "--json")
         found = json.loads(json_output)["paths"][0]
 
-        self.assertEqual(found["path"], "frontend/lib/notes")
+        self.assertEqual(found["path"], "lib/notes")
         self.assertEqual(found["slices"][0]["id"], "notes")
-        self.assertIn("frontend/notes", block_output)
+        self.assertIn("app/notes", block_output)
         for entry in found["records"]:
             with self.subTest(record=entry["id"]):
                 self.assertIn(entry["id"], block_output)
 
-    def test_the_backend_registry_answers_too(self):
-        _, output = self.run_command(
-            "context",
-            "backend/src/main/kotlin/com/keepclone/backend/sync")
+    def test_the_trap_and_the_task_are_in_the_answer_too(self):
+        """The two sections nothing else in this suite can reach: a
+        trap read out of a page, and a task read by another process."""
+        _, output = self.run_command("context", "lib/notes/note.dart")
 
-        self.assertIn("backend/sync", output)
+        self.assertIn("A note is replaced, never merged", output)
+        if ROADY is None:
+            self.skipTest("roady is not beside cairn")
+        self.assertIn("F001", output)
 
     def test_a_path_no_slice_owns_is_reported_as_such(self):
-        _, output = self.run_command("context",
-                                     "frontend/lib/nowhere/thing.dart")
+        _, output = self.run_command("context", "lib/nowhere/thing.dart")
 
-        self.assertIn("no slice of the frontend registry owns this path",
+        self.assertIn("no slice of the app registry owns this path",
                       output)
 
 
