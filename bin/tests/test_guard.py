@@ -379,13 +379,16 @@ class ThisRepositoryTest(unittest.TestCase):
     could point anywhere and the suite would stay green.
     """
 
-    def test_the_repository_this_tool_ships_in_holds_frontend(self):
-        from cairn_lib.repository import REPOSITORY_ROOT
+    def test_the_repository_this_tool_runs_in_holds_frontend(self):
+        from cairn_lib.configuration import discover_root
 
-        self.assertTrue((REPOSITORY_ROOT / "frontend").is_dir())
+        self.assertTrue(
+            (discover_root(Path(__file__)) / "frontend").is_dir())
 
     def test_the_documented_commands_are_the_ones_that_pass(self):
-        root = str(Path(__file__).resolve().parents[2])
+        from cairn_lib.configuration import discover_root
+
+        root = str(discover_root(Path(__file__)))
         for command in ("cd frontend && fvm dart format .",
                         "cd frontend && fvm flutter analyze",
                         "cd frontend && fvm flutter test",

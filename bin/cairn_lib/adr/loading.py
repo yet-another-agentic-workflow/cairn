@@ -25,7 +25,7 @@ except ImportError as error:  # pragma: no cover - environment problem
         "  pip install pyyaml        (or: apt install python3-yaml)"
     ) from error
 
-from ..repository import REPOSITORY_ROOT
+from ..configuration import Configuration
 from .errors import AdrError
 from .model import (
     Alternative,
@@ -37,9 +37,9 @@ from .model import (
     Vocabulary,
 )
 
-# The record schema, and the area vocabulary both directories share.
-# Repo-relative, because the schema is what says where the records are
-# and something has to say where the schema is.
+# What the two documents are called in a message. The configuration
+# says where they are; a finding still has to name which one it is
+# about, and "the schema" is not a file a reader can open.
 SCHEMA_FILE = Path("doc") / "adr" / "schema.yml"
 AREAS_FILE = Path("doc") / "areas.yml"
 
@@ -54,24 +54,25 @@ PRINCIPLE_FILES = "P[0-9][0-9][0-9]-*.md"
 FRONTMATTER_FENCE = "---"
 
 
-def load_corpus(root: Path = REPOSITORY_ROOT) -> Corpus:
-    """Read every decision and principle below ``root``.
+def load_corpus(configuration: Configuration) -> Corpus:
+    """Read every decision and principle the configuration points at.
 
     Args:
-        root: the repository root, the one ``doc/adr/`` hangs off.
+        configuration: where the corpus, the schema and the areas are.
 
     Returns:
         A :class:`Corpus` keyed by record id, decisions first, each
         directory in file-name order.
 
     Raises:
-        AdrError: the schema is missing or does not declare where the
-            records are, or one of the two directories is not there.
+        AdrError: the schema or the area file is missing, or one of the
+            two record directories is not there.
     """
-    schema = read_yaml_mapping(root / SCHEMA_FILE)
-    vocabulary = _vocabulary(schema,
-                             read_yaml_mapping(root / AREAS_FILE))
-    directories = _record_directories(root, schema)
+    root = configuration.root
+    schema = read_yaml_mapping(configuration.adr_schema)
+    vocabulary = _vocabulary(configuration, schema,
+                             read_yaml_mapping(configuration.areas))
+    directories = _record_directories(configuration)
 
     records: dict[str, Record] = {}
     unreadable: list[Unreadable] = []
@@ -82,11 +83,11 @@ def load_corpus(root: Path = REPOSITORY_ROOT) -> Corpus:
                   unreadable=tuple(unreadable))
 
 
-def load_vocabulary(root: Path = REPOSITORY_ROOT) -> Vocabulary:
+def load_vocabulary(configuration: Configuration) -> Vocabulary:
     """Read what the schema and the area file declare.
 
     Args:
-        root: the repository root.
+        configuration: where those two documents are.
 
     Returns:
         The field names, the enums, the claim shape, the edge kinds and
@@ -97,11 +98,13 @@ def load_vocabulary(root: Path = REPOSITORY_ROOT) -> Vocabulary:
         AdrError: either file is missing, unparsable, or does not hold
             the mapping it is read for.
     """
-    return _vocabulary(read_yaml_mapping(root / SCHEMA_FILE),
-                       read_yaml_mapping(root / AREAS_FILE))
+    return _vocabulary(configuration,
+                       read_yaml_mapping(configuration.adr_schema),
+                       read_yaml_mapping(configuration.areas))
 
 
-def _vocabulary(schema: dict, areas: dict) -> Vocabulary:
+def _vocabulary(configuration: Configuration, schema: dict,
+                areas: dict) -> Vocabulary:
     """The two documents as one vocabulary, read as data throughout."""
     record = _mapping(schema, SCHEMA_FILE, "record")
     required = _mapping(record, SCHEMA_FILE, "required_fields")
@@ -114,7 +117,7 @@ def _vocabulary(schema: dict, areas: dict) -> Vocabulary:
     return Vocabulary(
         required_fields=tuple(required),
         optional_fields=tuple(optional),
-        directories=_declared_directories(schema),
+        directories=_record_locations(configuration),
         kind_fields={name: _text(_body(body).get("applies_to"))
                      for name, body in by_kind.items()},
         required_kind_fields=tuple(
@@ -184,39 +187,43 @@ def split_frontmatter(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _record_directories(root: Path,
-                        schema: dict) -> dict[str, tuple[Path, str]]:
+def _record_directories(
+        configuration: Configuration) -> dict[str, tuple[Path, str]]:
     """Where each kind of record lives, and what its files are called.
 
-    The directories come from ``schema.yml``, which is where the layout
-    is declared; only the file-name globs are this module's.
+    The directories come from the configuration, which is where a
+    project says what it keeps and where; only the file-name globs are
+    this module's.
     """
-    declared = _declared_directories(schema)
     found = {}
     for kind, pattern in (("decision", DECISION_FILES),
                           ("principle", PRINCIPLE_FILES)):
-        directory = root / declared[kind]
+        directory = _record_directory(configuration, kind)
         if not directory.is_dir():
             raise AdrError(
-                f"{SCHEMA_FILE} declares {kind} records in "
-                f"{declared[kind]}, which is not a directory"
+                f"the configuration puts {kind} records in "
+                f"{configuration.relative(directory)}, which is not a "
+                f"directory"
             )
         found[kind] = (directory, pattern)
     return found
 
 
-# Which section of ``repository:`` declares each kind's directory.
-_DIRECTORY_SECTIONS = {"decision": "decisions",
-                       "principle": "principles"}
+def _record_directory(configuration: Configuration, kind: str) -> Path:
+    """The directory one kind of record sits in."""
+    return (configuration.adr if kind == "decision"
+            else configuration.principles)
 
 
-def _declared_directories(schema: dict) -> dict[str, str]:
-    """Where the schema says each kind of record lives, without a
-    trailing slash, so that a record's own path compares against it."""
-    repository = _mapping(schema, SCHEMA_FILE, "repository")
-    return {kind: _text(_mapping(repository, SCHEMA_FILE, section)
-                        .get("directory")).rstrip("/")
-            for kind, section in _DIRECTORY_SECTIONS.items()}
+def _record_locations(configuration: Configuration) -> dict[str, str]:
+    """Where each kind lives, as a record's own path spells it.
+
+    Repo-relative and without a trailing slash, so that ``check`` can
+    compare a record's directory against it.
+    """
+    return {kind: configuration.relative(
+                _record_directory(configuration, kind))
+            for kind in ("decision", "principle")}
 
 
 def _read_into(records: dict[str, Record],

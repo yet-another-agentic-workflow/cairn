@@ -1,8 +1,7 @@
-"""Where this repository is, and what it holds.
+"""What the worked repository holds, asked of git.
 
-Two groups need the same answer to "where is the root?" — the roadmap
-group, which hangs ``doc/roadmap/`` off it, and the task group, which
-reports findings relative to it. One expression, one place.
+Where that repository *is* is ``configuration.py``'s question; this
+module takes the answer as an argument and asks git the rest.
 
 ``tracked_files`` is the honest answer to "what does the repository
 hold": git already knows, and its answer excludes what is generated.
@@ -31,9 +30,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import CairnError
-
-# This module sits in cairn_lib -> bin -> the repository root.
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 # How many characters of a hash a person reads in a line of output.
 ABBREVIATED_HASH = 7
@@ -93,12 +89,11 @@ class Checkout:
     worktree: Path | None
 
 
-def tracked_files(root: Path = REPOSITORY_ROOT) -> tuple[Path, ...]:
+def tracked_files(root: Path) -> tuple[Path, ...]:
     """Every file git tracks in ``root``, relative to it.
 
     Args:
-        root: a git working tree; the repository this tool ships in by
-            default.
+        root: a git working tree; the repository being worked on.
 
     Returns:
         The tracked paths, in git's order, relative to ``root``.

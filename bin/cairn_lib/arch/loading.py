@@ -29,7 +29,7 @@ except ImportError as error:  # pragma: no cover - environment problem
         "  pip install pyyaml        (or: apt install python3-yaml)"
     ) from error
 
-from ..repository import REPOSITORY_ROOT
+from ..configuration import Configuration
 from .errors import ArchError
 from .model import (
     Architecture,
@@ -43,9 +43,9 @@ from .model import (
 )
 from .traps import TRAP_KEY, load_traps
 
-# The schema both registries are read against. Repo-relative, because it
-# is what says where the registries are and something has to say where
-# the schema is.
+# What the two schemas are called in a message. The configuration says
+# where they are; a finding still has to name which of them it is
+# about, and "the schema" is not a file a reader can open.
 SCHEMA_FILE = Path("doc") / "architecture" / "slices" / "schema.yml"
 
 # The other format this group reads: where a trap may live, and what its
@@ -66,12 +66,13 @@ _SOURCE_ROOTS = "source_roots"
 _TEST_ROOTS = "test_roots"
 
 
-def load_architecture(root: Path = REPOSITORY_ROOT,
+def load_architecture(configuration: Configuration,
                       tracked: Sequence[str] = ()) -> Architecture:
     """Read every registry the schema declares, their slices and the traps.
 
     Args:
-        root: the repository root, the one both schemas hang off.
+        configuration: where both schemas are, and which repository the
+            registries they declare are read from.
         tracked: every path git tracks, repo-relative. Without it the
             traps come back empty, the same way the rules in ``check``
             that join against the file system say nothing without it.
@@ -85,10 +86,11 @@ def load_architecture(root: Path = REPOSITORY_ROOT,
         ArchError: either schema is missing, will not parse, declares no
             registries, or names a directory that is not there.
     """
-    schema = read_yaml_mapping(root / SCHEMA_FILE)
+    root = configuration.root
+    schema = read_yaml_mapping(configuration.slices)
     vocabulary = _vocabulary(schema)
     registries = _registries(root, schema)
-    trap_format = _trap_format(read_yaml_mapping(root / TRAP_SCHEMA_FILE))
+    trap_format = _trap_format(read_yaml_mapping(configuration.traps))
 
     slices: list[Slice] = []
     unreadable: list[Unreadable] = []
@@ -125,30 +127,30 @@ def read_yaml_mapping(path: Path) -> dict:
     return content
 
 
-def load_vocabulary(root: Path = REPOSITORY_ROOT) -> Vocabulary:
+def load_vocabulary(configuration: Configuration) -> Vocabulary:
     """What the schema declares a slice may carry.
 
     Args:
-        root: the repository root.
+        configuration: where the slice schema is.
 
     Raises:
         ArchError: the schema is missing, unparsable, or declares no
             slice.
     """
-    return _vocabulary(read_yaml_mapping(root / SCHEMA_FILE))
+    return _vocabulary(read_yaml_mapping(configuration.slices))
 
 
-def load_trap_format(root: Path = REPOSITORY_ROOT) -> TrapFormat:
+def load_trap_format(configuration: Configuration) -> TrapFormat:
     """Where a trap may live, and what its block carries.
 
     Args:
-        root: the repository root.
+        configuration: where the trap schema is.
 
     Raises:
         ArchError: the trap schema is missing, unparsable, or declares
             neither the block's fields nor where they are scanned for.
     """
-    return _trap_format(read_yaml_mapping(root / TRAP_SCHEMA_FILE))
+    return _trap_format(read_yaml_mapping(configuration.traps))
 
 
 def _trap_format(schema: dict) -> TrapFormat:

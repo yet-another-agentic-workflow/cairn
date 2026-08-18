@@ -40,16 +40,21 @@ from cairn_lib.adr.listing import index_table, record_lines  # noqa: E402
 from cairn_lib.adr.loading import load_corpus  # noqa: E402
 from cairn_lib.adr.model import Reference  # noqa: E402
 from cairn_lib.cli import main  # noqa: E402
-from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
-from cairn_lib.repository import REPOSITORY_ROOT, tracked_files  # noqa: E402
-from cairn_lib.roadmap.loading import (  # noqa: E402
-    DEFAULT_ROADMAP_ROOT,
-    load_roadmap,
+from cairn_lib.configuration import (  # noqa: E402
+    Configuration,
+    for_directory,
 )
+from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
+from cairn_lib.repository import tracked_files  # noqa: E402
+from cairn_lib.roadmap.loading import load_roadmap  # noqa: E402
 from cairn_lib.roadmap.model import Roadmap, Task  # noqa: E402
 
-SCHEMA = REPOSITORY_ROOT / "doc" / "adr" / "schema.yml"
-AREAS = REPOSITORY_ROOT / "doc" / "areas.yml"
+# This repository, found the way a command finds it. The backstops
+# below read its real records, so they need the real answer.
+HERE = for_directory(Path(__file__))
+
+SCHEMA = HERE.adr_schema
+AREAS = HERE.areas
 
 DECISIONS = "doc/adr"
 PRINCIPLES = "doc/principles"
@@ -127,7 +132,7 @@ class CorpusTestCase(unittest.TestCase):
     def corpus(self, files: dict[str, str]):
         root = write_corpus(files)
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
-        return load_corpus(root)
+        return load_corpus(Configuration.defaults(root))
 
     def check(self, files: dict[str, str], tracked=TRACKED):
         return checking.check(self.corpus(files), tracked)
@@ -703,7 +708,7 @@ class DerivingTasksTest(unittest.TestCase):
 
     def test_the_roadmap_loader_reads_the_field(self):
         """Without this the reverse edge has no reader on either side."""
-        roadmap = load_roadmap(DEFAULT_ROADMAP_ROOT)
+        roadmap = load_roadmap(HERE.roadmap_store)
 
         self.assertIn("P001", roadmap.task("F066").derives_from)
 
@@ -967,9 +972,9 @@ class BackstopTest(unittest.TestCase):
     """
 
     def test_this_repository_s_records_are_well_formed(self):
-        corpus = load_corpus(REPOSITORY_ROOT)
+        corpus = load_corpus(HERE)
         tracked = tuple(path.as_posix()
-                        for path in tracked_files(REPOSITORY_ROOT))
+                        for path in tracked_files(HERE.root))
 
         findings = checking.check(corpus, tracked)
 
@@ -981,7 +986,7 @@ class BackstopTest(unittest.TestCase):
     def test_every_glob_overlaps_the_directory_above_what_it_binds(self):
         """A glob ``overlaps`` misses is a decision an agent never
         sees, which is the failure this group exists to prevent."""
-        for record in load_corpus(REPOSITORY_ROOT).ordered:
+        for record in load_corpus(HERE).ordered:
             for glob in record.binds:
                 above = PurePosixPath(glob).parent.as_posix()
                 with self.subTest(glob=glob):
@@ -989,8 +994,8 @@ class BackstopTest(unittest.TestCase):
 
     def test_every_glob_overlaps_a_file_it_matches(self):
         tracked = tuple(path.as_posix()
-                        for path in tracked_files(REPOSITORY_ROOT))
-        globs = {glob for record in load_corpus(REPOSITORY_ROOT).ordered
+                        for path in tracked_files(HERE.root))
+        globs = {glob for record in load_corpus(HERE).ordered
                  for glob in record.binds}
 
         self.assertGreater(len(globs), 1)
@@ -1003,7 +1008,7 @@ class BackstopTest(unittest.TestCase):
                     glob, PurePosixPath(found[0]).parent.as_posix()))
 
     def test_every_record_says_its_reverse_edges_are_derived(self):
-        for record in load_corpus(REPOSITORY_ROOT).ordered:
+        for record in load_corpus(HERE).ordered:
             with self.subTest(record=record.id):
                 self.assertIn(f"bin/cairn adr graph {record.id}",
                               record.frontmatter_text)

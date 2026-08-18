@@ -31,8 +31,8 @@ from ..adr.model import Corpus
 from ..arch.loading import load_architecture
 from ..arch.model import Architecture
 from ..exits import EXIT_ERROR, EXIT_OK
-from ..repository import REPOSITORY_ROOT, tracked_files
-from ..roadmap.loading import DEFAULT_ROADMAP_ROOT, load_roadmap
+from ..repository import tracked_files
+from ..roadmap.loading import load_roadmap
 from ..roadmap.touching import mentions
 from .answer import answer
 from .rendering import lines, payload
@@ -70,11 +70,12 @@ def add_group(groups) -> None:
 
 
 def _run_context(arguments) -> int:
+    configuration = arguments.configuration
     tracked = tuple(path.as_posix()
-                    for path in tracked_files(REPOSITORY_ROOT))
-    corpus = load_corpus(REPOSITORY_ROOT)
-    architecture = load_architecture(REPOSITORY_ROOT, tracked)
-    scanned = mentions(load_roadmap(DEFAULT_ROADMAP_ROOT))
+                    for path in tracked_files(configuration.root))
+    corpus = load_corpus(configuration)
+    architecture = load_architecture(configuration, tracked)
+    scanned = mentions(load_roadmap(configuration.roadmap_store))
     answers = [answer(query, corpus, architecture, scanned)
                for query in arguments.path]
     if arguments.json:

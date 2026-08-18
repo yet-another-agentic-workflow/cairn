@@ -176,9 +176,12 @@ hook:
               "command": "\"$CLAUDE_PROJECT_DIR/bin/cairn\" guard bash"}]}]}}
 ```
 
-`$CLAUDE_PROJECT_DIR` is the session's own worktree, and
-`repository.py`'s `REPOSITORY_ROOT` resolves from `__file__`, so each
-worktree guards itself with its own checkout and `frontend/`.
+`$CLAUDE_PROJECT_DIR` is the session's own worktree, and the guard
+finds the root by walking up from the working directory, so each
+worktree guards itself with its own checkout and `frontend/`. Outside a
+repository cairn can read there is nothing to compare against, and the
+guard stays silent rather than refusing — silence is every failure mode
+it has.
 
 Claude Code asks the maintainer to approve a project hook before it runs
 it, per worktree, and a session that started before the file existed does

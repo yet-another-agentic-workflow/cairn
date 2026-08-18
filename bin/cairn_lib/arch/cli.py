@@ -30,7 +30,7 @@ import json
 import sys
 
 from ..exits import EXIT_ERROR, EXIT_OK
-from ..repository import REPOSITORY_ROOT, tracked_files
+from ..repository import tracked_files
 from . import checking, imports, ports
 from .errors import ArchError
 from .loading import load_architecture
@@ -67,15 +67,16 @@ def add_group(groups) -> None:
     _add_usage_command(commands)
 
 
-def _load() -> tuple[tuple[str, ...], Architecture]:
+def _load(arguments) -> tuple[tuple[str, ...], Architecture]:
     """What both commands start from: the tracked paths and the model."""
+    configuration = arguments.configuration
     tracked = tuple(path.as_posix()
-                    for path in tracked_files(REPOSITORY_ROOT))
-    return tracked, load_architecture(REPOSITORY_ROOT, tracked)
+                    for path in tracked_files(configuration.root))
+    return tracked, load_architecture(configuration, tracked)
 
 
 def _run_check(arguments) -> int:
-    tracked, architecture = _load()
+    tracked, architecture = _load(arguments)
     findings = checking.check(architecture, tracked)
     if arguments.json:
         print(json.dumps({"findings": [{"path": finding.path,
@@ -113,7 +114,7 @@ def _print_findings(findings: tuple[checking.Finding, ...]) -> None:
 
 
 def _run_usage(arguments) -> int:
-    tracked, architecture = _load()
+    tracked, architecture = _load(arguments)
     document = _usage(architecture, frozenset(tracked))
     if arguments.json:
         print(json.dumps(document, indent=2))

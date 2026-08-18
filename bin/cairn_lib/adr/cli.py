@@ -26,8 +26,8 @@ import sys
 import textwrap
 
 from ..exits import EXIT_ERROR, EXIT_OK
-from ..repository import REPOSITORY_ROOT, tracked_files
-from ..roadmap.loading import DEFAULT_ROADMAP_ROOT, load_roadmap
+from ..repository import tracked_files
+from ..roadmap.loading import load_roadmap
 from . import checking
 from .claims import RestsOn, rests_on
 from .errors import AdrError
@@ -71,13 +71,13 @@ def add_group(groups) -> None:
     _add_list_command(commands)
 
 
-def _load() -> Corpus:
+def _load(arguments) -> Corpus:
     """Every command works on one loaded corpus; read it the same way."""
-    return load_corpus(REPOSITORY_ROOT)
+    return load_corpus(arguments.configuration)
 
 
 def _run_for(arguments) -> int:
-    corpus = _load()
+    corpus = _load(arguments)
     answers = [(query, corpus.binding(query))
                for query in arguments.path]
     if arguments.json:
@@ -119,9 +119,10 @@ def _for_payload(query: str, found) -> dict:
 
 
 def _run_graph(arguments) -> int:
-    corpus = _load()
+    corpus = _load(arguments)
     record = _record(corpus, arguments.id)
-    tasks = deriving_tasks(load_roadmap(DEFAULT_ROADMAP_ROOT), record.id)
+    roadmap = load_roadmap(arguments.configuration.roadmap_store)
+    tasks = deriving_tasks(roadmap, record.id)
     graph = graph_of(corpus, record, tasks)
     if arguments.json:
         print(json.dumps(_graph_payload(graph), indent=2))
@@ -182,7 +183,7 @@ def _link_payload(link: Link) -> dict:
 
 
 def _run_rests_on(arguments) -> int:
-    corpus = _load()
+    corpus = _load(arguments)
     answer = rests_on(corpus, arguments.reference)
     if arguments.json:
         print(json.dumps(_claim_payload(answer), indent=2))
@@ -230,9 +231,9 @@ def _claim_payload(answer: RestsOn) -> dict:
 
 
 def _run_check(arguments) -> int:
-    corpus = _load()
-    tracked = tuple(path.as_posix()
-                    for path in tracked_files(REPOSITORY_ROOT))
+    corpus = _load(arguments)
+    tracked = tuple(path.as_posix() for path in
+                    tracked_files(arguments.configuration.root))
     findings = checking.check(corpus, tracked)
     if arguments.json:
         print(json.dumps({"findings": [{"path": finding.path,
@@ -268,7 +269,7 @@ def _print_findings(findings: tuple[checking.Finding, ...]) -> None:
 
 
 def _run_list(arguments) -> int:
-    corpus = _load()
+    corpus = _load(arguments)
     if arguments.json:
         print(json.dumps({"records": [_record_payload(record, full=True)
                                       for record in corpus.ordered]},

@@ -37,9 +37,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cairn_lib.cli import build_parser  # noqa: E402
+from cairn_lib.configuration import for_directory  # noqa: E402
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
-TOOLBOX = REPOSITORY_ROOT / "doc" / "toolbox.md"
+# This repository, found the way a command finds it.
+HERE = for_directory(Path(__file__))
+TOOLBOX = HERE.root / "doc" / "toolbox.md"
 
 REFERENCE_PAGES = ("bin/doc/roadmap.md",
                    "bin/doc/task.md",

@@ -6,10 +6,17 @@ group is one module exposing ``add_group(groups)``; adding a command to
 a group is one ``add_parser`` call plus a handler inside that group.
 
 A group loads what it needs itself. The roadmap is not loaded here,
-because a group that has no roadmap to read must not pay for one.
+because a group that has no roadmap to read must not pay for one. What
+*is* answered here once is where the worked repository is and what it
+keeps where: discovery walks up from the working directory, and the
+resulting configuration is handed to the command as an argument rather
+than left in a module variable.
 
 Not every group reads a record. ``guard`` answers the harness rather
-than a person, and its only input is the payload on its stdin.
+than a person, and its only input is the payload on its stdin. It says
+so with ``reads_records=False`` and finds the root itself, because a
+guard that failed on a missing configuration would refuse nothing and
+say so loudly in front of every call.
 ``context`` owns no data at all: it asks the other groups' loaders one
 question each and joins the answers, which is why it is the one group
 that is a bare verb rather than a noun.
@@ -19,9 +26,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from .adr import cli as adr_cli
 from .arch import cli as arch_cli
+from .configuration import for_directory
 from .context import cli as context_cli
 from .errors import CairnError
 from .exits import EXIT_ERROR
@@ -37,6 +46,8 @@ def main(argv: list[str]) -> int:
     """Run one command. Returns the process exit code."""
     arguments = _parse_arguments(argv)
     try:
+        if getattr(arguments, "reads_records", True):
+            arguments.configuration = for_directory(Path.cwd())
         return arguments.run(arguments)
     except (CairnError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)

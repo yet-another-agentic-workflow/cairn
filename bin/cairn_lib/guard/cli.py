@@ -24,9 +24,10 @@ Three consequences shape it:
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
+from ..configuration import discover_root
 from ..exits import EXIT_OK
-from ..repository import REPOSITORY_ROOT
 from .command import FRONTEND, Violation, inspect
 from .payload import deny, read_request
 
@@ -70,7 +71,7 @@ def _run_bash(arguments) -> int:
         if request is None:
             return EXIT_OK
         violation = inspect(request.command, request.cwd,
-                            REPOSITORY_ROOT)
+                            discover_root(Path.cwd()))
         if violation is not None:
             print(deny(reason_for(violation)))
     except Exception:  # noqa: BLE001  (see the docstring)
@@ -100,4 +101,4 @@ def _add_bash_command(commands) -> None:
                     "frontend/, or flutter or dart without fvm; prints "
                     "nothing otherwise.",
     )
-    parser.set_defaults(run=_run_bash)
+    parser.set_defaults(run=_run_bash, reads_records=False)

@@ -38,6 +38,49 @@ Those six are the reference. The overview above them is
 answers which question" for every command this repository is run with —
 the toolchains and the by-hand checks as much as this tool.
 
+## The configuration
+
+cairn reads the records of the repository it is **run in**, not of the
+one it is installed in. It finds that repository the way git finds
+`.git`: by walking up from the working directory for `.cairn/cairn.yml`.
+Run outside one, it says what it looked for and stops.
+
+That file says where each corpus starts. Every key may be left out, and
+what is written below is what an absent key means:
+
+```yaml
+records:
+  adr:        doc/adr        # the decisions, and their schema
+  areas:      doc/areas.yml  # the vocabulary both kinds share
+  principles: doc/principles
+
+architecture:
+  slices: doc/architecture/slices/schema.yml
+  traps:  doc/architecture/traps/schema.yml
+
+roadmap:
+  provider: roady
+  store:    doc/roadmap
+
+output:
+  overview:                  # left out: <store>/gen/tasks.csv
+```
+
+A path is relative to the repository root unless it is absolute, and `~`
+expands. A key the tool does not know is refused by name rather than
+ignored, because a silently dropped key makes a misconfiguration look
+like a default.
+
+The file says where a corpus *starts*, never what it holds. The slice
+registries name their own directories inside the architecture schema and
+the record file names are globs in `adr/loading.py`; neither is a key
+here.
+
+`roadmap.provider` names the tool that holds the work records. It is an
+integration point rather than a plugin: `roady` is the only value this
+version accepts, and there is no dispatch table behind it. What the key
+buys today is that the seam is named where a reader will look for it.
+
 ## The commit hook
 
 `task check`, then `adr check`, then `arch check` run before every
@@ -137,9 +180,10 @@ bin/
 ├── cairn                 entry point: sys.path, then cairn_lib.cli.main
 ├── cairn_lib/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
+│   ├── configuration.py  which repository, and where its records are
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   ├── repository.py     REPOSITORY_ROOT, what git holds, and the writes
+│   ├── repository.py     what git holds, and the writes
 │   ├── roadmap/          the roadmap group; see doc/roadmap.md
 │   ├── task/             the task group; see doc/task.md
 │   ├── adr/              the decision graph; see doc/adr.md
@@ -150,12 +194,11 @@ bin/
 └── tests/                unittest, no third-party test dependency
 ```
 
-`repository.py` belongs to no group: the roadmap hangs off the repository
-root and the task group reports findings relative to it, so the root is
-one expression in one place. Every git call this tool makes goes through
-it — reading what is tracked, what every branch and working tree holds,
-which branch is checked out where, what the branch carries and what is
-uncommitted, and writing a rename, a staged file and an amend. It never
+`repository.py` belongs to no group: every git call this tool makes goes
+through it — reading what is tracked, what every branch and working tree
+holds, which branch is checked out where, what the branch carries and
+what is uncommitted, and writing a rename, a staged file and an amend.
+It never
 reads an exit code as an answer; `task/hook.py` is the one place that
 needs one, and says so.
 

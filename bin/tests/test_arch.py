@@ -37,11 +37,19 @@ from cairn_lib.arch.loading import (  # noqa: E402
     load_architecture,
 )
 from cairn_lib.cli import main  # noqa: E402
+from cairn_lib.configuration import (  # noqa: E402
+    Configuration,
+    for_directory,
+)
 from cairn_lib.exits import EXIT_OK  # noqa: E402
-from cairn_lib.repository import REPOSITORY_ROOT, tracked_files  # noqa: E402
+from cairn_lib.repository import tracked_files  # noqa: E402
 
-SCHEMA = REPOSITORY_ROOT / SCHEMA_FILE
-TRAP_SCHEMA = REPOSITORY_ROOT / TRAP_SCHEMA_FILE
+# This repository, found the way a command finds it. The backstops
+# below read its real registries, so they need the real answer.
+HERE = for_directory(Path(__file__))
+
+SCHEMA = HERE.slices
+TRAP_SCHEMA = HERE.traps
 
 REGISTRY = "doc/slices"
 
@@ -250,7 +258,8 @@ class RegistryTestCase(unittest.TestCase):
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        return load_architecture(root, tracked)
+        return load_architecture(Configuration.defaults(root),
+                                 tracked)
 
     def check(self, files: dict[str, str], tracked=TRACKED, **kwargs):
         architecture = self.architecture(files, tracked=tracked, **kwargs)
@@ -1055,9 +1064,8 @@ class BackstopTest(unittest.TestCase):
 
     def setUp(self):
         self.tracked = tuple(path.as_posix()
-                             for path in tracked_files(REPOSITORY_ROOT))
-        self.architecture = load_architecture(REPOSITORY_ROOT,
-                                              self.tracked)
+                             for path in tracked_files(HERE.root))
+        self.architecture = load_architecture(HERE, self.tracked)
 
     def test_both_registries_describe_what_is_there(self):
         findings = checking.check(self.architecture, self.tracked)

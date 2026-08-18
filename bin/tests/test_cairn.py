@@ -2,8 +2,8 @@
 
 What a group answers is covered beside that group. What is covered here
 is the tree the groups hang in: that ``--help`` names them, that asking
-for no group fails cleanly, and that the roadmap the tool defaults to is
-the one in this repository.
+for no group fails cleanly, and that the roadmap this repository's
+configuration names is the one it holds.
 """
 
 from __future__ import annotations
@@ -17,7 +17,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cairn_lib.cli import main  # noqa: E402
-from cairn_lib.roadmap.loading import DEFAULT_ROADMAP_ROOT  # noqa: E402
+from cairn_lib.configuration import for_directory  # noqa: E402
+
+# This repository, found the way a command finds it.
+HERE = for_directory(Path(__file__))
+STORE = HERE.roadmap_store
 
 
 def help_for(*argv) -> str:
@@ -55,19 +59,21 @@ class NoGroupTest(unittest.TestCase):
         self.assertNotIn("Traceback", errors.getvalue())
 
 
-class DefaultRoadmapTest(unittest.TestCase):
+class ConfiguredRoadmapTest(unittest.TestCase):
     """The one failure the rest of the suite cannot see.
 
-    Every other test passes ``--roadmap``, so the default could point at
-    nothing and the suite would stay green while the bare command broke.
+    Every other test passes ``--roadmap`` or builds its own
+    configuration, so the store this repository declares could point at
+    nothing and the suite would stay green while the bare command
+    broke.
     """
 
-    def test_the_default_roadmap_is_the_one_in_this_repository(self):
-        self.assertTrue((DEFAULT_ROADMAP_ROOT / "schema.yml").is_file(),
-                        f"no schema.yml under {DEFAULT_ROADMAP_ROOT}")
+    def test_the_configured_roadmap_is_the_one_in_this_repository(self):
+        self.assertTrue((STORE / "schema.yml").is_file(),
+                        f"no schema.yml under {STORE}")
 
-    def test_the_default_roadmap_holds_the_task_directory(self):
-        self.assertTrue((DEFAULT_ROADMAP_ROOT / "tasks").is_dir())
+    def test_the_configured_roadmap_holds_the_task_directory(self):
+        self.assertTrue((STORE / "tasks").is_dir())
 
 
 if __name__ == "__main__":
