@@ -30,7 +30,7 @@ must_not: [modify source code, implement the task, decide architecture alone]
 * `doc/toolbox.md` — which command answers which question, for anything
   this skill does not name
 
-`bin/cairn task path <ID>` finds the directory. A task waiting to be
+`bin/roady task path <ID>` finds the directory. A task waiting to be
 prepared sits in `backlog/`; do not assume a tier, and never write the
 path into a file.
 
@@ -103,11 +103,11 @@ Then set `status: ready` in `00-meta.yml` and move the task into the
 working set:
 
 ```sh
-bin/cairn task organize <ID>     # backlog/ -> the top level
+bin/roady task organize <ID>     # backlog/ -> the top level
 ```
 
 Both belong in one commit: a tree whose status and location disagree is
-what `bin/cairn task check` refuses, and the pre-commit hook runs it.
+what `bin/roady task check` refuses, and the pre-commit hook runs it.
 
 If preparation is incomplete, leave the status alone — and with it the
 tier — and say what is missing. A task moved to `ready` with an open

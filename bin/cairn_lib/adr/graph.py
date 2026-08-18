@@ -8,7 +8,9 @@ would make one of them wrong the first time somebody edited only one.
 ``derives_from`` has a second forward end that is not a record at all.
 A principle names no task; the task carries ``derives_from: [P00N]`` in
 its ``00-meta.yml``, so "what came out of this principle" is a question
-about the roadmap and is answered here from the same direction.
+about the work records — which cairn does not hold. The answer arrives
+from ``provider.deriving`` and is carried through as it came; this
+module only puts it beside the edges it did compute.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from ..roadmap.model import Roadmap, Task, natural_key
+from ..provider import TaskLink
 from .model import Corpus, Record
 
 
@@ -43,15 +45,6 @@ class Link:
 
 
 @dataclass(frozen=True)
-class TaskLink:
-    """One roadmap task whose ``derives_from`` names this record."""
-
-    id: str
-    title: str
-    status: str
-
-
-@dataclass(frozen=True)
 class Graph:
     """Everything one record is joined to, both ways.
 
@@ -74,9 +67,9 @@ def graph_of(corpus: Corpus, record: Record,
         corpus: the loaded records; the reverse edges are a scan over
             all of them.
         record: the record to describe.
-        tasks: the roadmap tasks deriving from it, from
-            :func:`deriving_tasks`. Empty for a caller that did not load
-            the roadmap, which is every command except ``graph``.
+        tasks: the tasks deriving from it, as ``provider.deriving``
+            answered. Empty for a caller that did not ask, which is
+            every command except ``graph``.
 
     Returns:
         A :class:`Graph` whose two mappings carry every edge kind the
@@ -86,34 +79,6 @@ def graph_of(corpus: Corpus, record: Record,
                  forward=_forward(corpus, record),
                  reverse=_reverse(corpus, record),
                  tasks=tasks)
-
-
-def deriving_tasks(roadmap: Roadmap, record_id: str) -> tuple[TaskLink,
-                                                              ...]:
-    """The tasks whose ``derives_from`` names this record.
-
-    Args:
-        roadmap: a loaded roadmap. Loading one costs every task's
-            metadata, which is why only ``graph`` asks for it.
-        record_id: the record to look for, in any case.
-
-    Returns:
-        One link per task, ordered by id, duplicates included — a task
-        claiming an id twice is a roadmap finding rather than something
-        to hide here.
-    """
-    wanted = record_id.strip().upper()
-    found = [task for task in _every_task(roadmap)
-             if wanted in {name.strip().upper()
-                           for name in task.derives_from}]
-    ordered = sorted(found, key=lambda task: natural_key(task.id))
-    return tuple(TaskLink(id=task.id, title=task.title,
-                          status=task.status) for task in ordered)
-
-
-def _every_task(roadmap: Roadmap) -> tuple[Task, ...]:
-    """Every task on the board, the ones with a taken id included."""
-    return (*roadmap.tasks.values(), *roadmap.duplicates)
 
 
 def _forward(corpus: Corpus,

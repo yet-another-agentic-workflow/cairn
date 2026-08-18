@@ -23,6 +23,11 @@ The file says where a corpus *starts*, never what it contains. The
 slice registries name their own directories inside the architecture
 schema and the record file names are globs in ``adr/loading.py``;
 neither becomes a key here.
+
+``roadmap`` names the tool that holds the work records and the store to
+ask it about. cairn does not read that store — it runs the provider,
+passing the store — so the key is what makes a project's declaration
+the one its questions are answered from.
 """
 
 from __future__ import annotations
@@ -54,8 +59,7 @@ ROADY = "roady"
 
 # Every key, and what it means when the file leaves it out. A path is
 # relative to the repository root unless it is absolute, and ``~``
-# expands. ``output.overview`` has no entry because its default is
-# derived from the roadmap store rather than fixed.
+# expands.
 DEFAULTS = {
     "records": {
         "adr": "doc/adr",
@@ -70,14 +74,7 @@ DEFAULTS = {
         "provider": ROADY,
         "store": "doc/roadmap",
     },
-    "output": {
-        "overview": None,
-    },
 }
-
-# Where the overview lands when the file does not say: beside the
-# roadmap it describes, which is where it has always been written.
-OVERVIEW_UNDER_STORE = Path("gen") / "tasks.csv"
 
 # The schema of the corpus, read from the corpus directory. Not a key
 # of its own: one directory is what a project points at, and the file
@@ -107,7 +104,6 @@ class Configuration:
     traps: Path
     roadmap_provider: str
     roadmap_store: Path
-    overview: Path
 
     @property
     def adr_schema(self) -> Path:
@@ -155,10 +151,6 @@ class Configuration:
                 f"roadmap.provider is '{provider}'; this cairn knows "
                 f"only '{ROADY}'"
             )
-        store = resolved("roadmap", "store")
-        declared = _value(document, "output", "overview")
-        overview = (store / OVERVIEW_UNDER_STORE if declared is None
-                    else _resolve(root, declared, "output.overview"))
         return cls(
             root=root,
             adr=resolved("records", "adr"),
@@ -167,8 +159,7 @@ class Configuration:
             slices=resolved("architecture", "slices"),
             traps=resolved("architecture", "traps"),
             roadmap_provider=provider,
-            roadmap_store=store,
-            overview=overview,
+            roadmap_store=resolved("roadmap", "store"),
         )
 
 

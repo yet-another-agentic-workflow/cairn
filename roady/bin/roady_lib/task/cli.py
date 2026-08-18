@@ -1,0 +1,796 @@
+"""The ``task`` group: where one task sits, and the rules that say so.
+
+``new`` allocates the next free id against every branch and every
+working tree, and writes the two files a task starts as. ``path``
+answers "where is F048?", so that no file has to write the answer down.
+``organize`` puts a task in the tier its status implies. ``place`` puts
+one in a milestone and in that milestone's order, which are two files
+and one decision. ``check`` is the guard over four rules — a task named
+by its path, a task whose location and status disagree, an id two
+directories claim, and a task and a milestone that contradict each other
+— and the pre-commit hook runs it. ``accept`` makes the one transition
+that touches several: a reviewed task set done, archived, and amended
+onto the commit that did the work.
+
+No command here takes ``--roadmap``. ``check`` enforces this
+repository's own convention, and the prefix another roadmap would vary
+is the thing being enforced; ``new``, ``organize``, ``place`` and
+``accept`` write this repository's tree and read its refs, which a
+foreign roadmap is not part of. ``path``, which only reads, is the
+exception.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import date
+from pathlib import Path, PurePosixPath
+from typing import Sequence
+
+from ..configuration import Configuration
+from ..errors import RoadyError
+from ..exits import EXIT_OK
+from ..repository import ABBREVIATED_HASH, tracked_files
+from ..roadmap.deriving import deriving_tasks
+from ..roadmap.loading import load_roadmap
+from ..roadmap.model import Roadmap, Task
+from ..roadmap.schema import id_prefixes, load_schema
+from ..roadmap.touching import mentions, touching
+from . import accept, placement
+from .accept import (
+    CLOSES_FOOTER,
+    MAIN_BRANCH,
+    Acceptance,
+    branch_state,
+    next_commands,
+)
+from .errors import TaskError
+from .hook import install_hook
+from .ids import (
+    BRANCH,
+    KIND_NAMES,
+    REMOTE,
+    WORKING_TREE,
+    Claim,
+    Conflict,
+    conflicts,
+    is_slug,
+    sweep,
+)
+from .milestone_list import AFTER, BEFORE, FIRST, LAST, Position
+from .new import Allocation, allocate, create
+from .paths import (
+    Reference,
+    path_references,
+    task_directory,
+)
+from .placement import UNPLACED, Disagreement, Placement, disagreements
+from .refusal import Refusal
+from .tiers import Misplacement, misplaced, organize
+
+# Findings are an answer, not a failure: 1 stays "could not do the work".
+EXIT_FINDINGS = 2
+
+# A refusal is the same kind of answer — "not acceptable yet" — and a
+# script has to be able to tell it from "git is missing".
+EXIT_REFUSED = EXIT_FINDINGS
+
+# What the task directory is called inside the roadmap store.
+TASKS_DIRECTORY = "tasks"
+# What is true after a failed amend, and the one command that finishes
+# it. Printed because the state is otherwise invisible: the edit and the
+# rename are staged, and nothing says so.
+UNFINISHED_AMEND = (
+    "the status edit and the move are staged; the amend did not run.\n"
+    "Finish it with: git commit --amend --no-edit"
+)
+
+# Where the fields a new task arrives empty are explained. Printed, not
+# linked from a comment: filling them in is the next step, and the skill
+# is the only place that says what each one means.
+CREATE_SKILL = "doc/roadmap/skills/task-create.md"
+
+__all__ = [
+    "EXIT_FINDINGS",
+    "EXIT_REFUSED",
+    "TASKS_DIRECTORY",
+    "TaskError",
+    "add_group",
+    "report_allocation",
+    "report_findings",
+    "report_placement",
+    "report_refusals",
+    "report_result",
+    "report_transition",
+]
+
+
+def add_group(groups) -> None:
+    """Register this group and its commands on the top-level parser."""
+    parser = groups.add_parser(
+        "task",
+        help="where one task sits, and the rules that put it there",
+        description="Create a task with a free id, resolve a task id to "
+                    "its directory, keep every task in the tier its "
+                    "status implies, place one in a milestone and in "
+                    "its order, report where any of those rules is "
+                    "broken, and accept a reviewed task.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    _add_new_command(commands)
+    _add_path_command(commands)
+    _add_touching_command(commands)
+    _add_deriving_command(commands)
+    _add_organize_command(commands)
+    _add_place_command(commands)
+    _add_check_command(commands)
+    _add_accept_command(commands)
+
+
+def tasks_prefix(configuration: Configuration) -> str:
+    """The task directory as a scanned file would have to spell it."""
+    store = configuration.store
+    return configuration.relative(store / TASKS_DIRECTORY)
+
+
+def _run_new(arguments) -> int:
+    configuration = arguments.configuration
+    store = configuration.store
+    slug = _validated_slug(arguments.slug)
+    schema = load_schema(store)
+    prefix = _validated_type(arguments.type, schema)
+    swept = sweep(configuration.root, tasks_prefix(configuration))
+    today = date.today().isoformat()
+    allocation = allocate(swept, schema, prefix, slug, arguments.title,
+                          today)
+    if not arguments.dry_run:
+        create(store, allocation, configuration.root)
+    report_allocation(configuration, allocation, arguments.dry_run)
+    return EXIT_OK
+
+
+def _validated_type(text: str, schema: dict) -> str:
+    """The kind letter, checked against the kinds the schema declares."""
+    declared = id_prefixes(schema)
+    prefix = text.strip().upper()
+    if prefix not in declared:
+        raise TaskError(
+            f"'{text}' is not a task type; schema.yml declares "
+            f"{', '.join(declared)}"
+        )
+    return prefix
+
+
+def _validated_slug(text: str) -> str:
+    """The rest of the directory name, checked before anything is read."""
+    if not is_slug(text):
+        raise TaskError(
+            f"'{text}' is not a slug; lower case words and digits "
+            f"joined by single hyphens, as in allocate-ids"
+        )
+    return text
+
+
+def _run_path(arguments) -> int:
+    configuration = arguments.configuration
+    print(task_directory(arguments.id, _roadmap_root(arguments),
+                         configuration.root))
+    return EXIT_OK
+
+
+def _roadmap_root(arguments) -> Path:
+    """The store this invocation reads: ``--roadmap``, or the configured
+    one. The flag is what cairn passes, so that the store a project
+    declares is the store its questions are answered from."""
+    if arguments.roadmap is None:
+        return arguments.configuration.store
+    return arguments.roadmap.resolve()
+
+
+def _run_touching(arguments) -> int:
+    """Which unfinished tasks are already in each of these paths.
+
+    Every queried path in one answer, because the store is read once
+    however many are asked about. This is the question cairn's
+    ``context`` asks, and the reason it is a command: the two tools
+    ship separately, and the answer is a statement about tasks.
+    """
+    roadmap = load_roadmap(_roadmap_root(arguments))
+    scanned = mentions(roadmap)
+    found = [(query, touching(scanned, query))
+             for query in arguments.path]
+    if arguments.json:
+        print(json.dumps({"paths": [_touching_payload(query, touched)
+                                    for query, touched in found]},
+                         indent=2))
+    else:
+        for line in _touching_lines(found):
+            print(line)
+    return EXIT_OK
+
+
+def _touching_payload(query: str, touched) -> dict:
+    return {
+        "path": query,
+        "tasks": [{"id": touch.task.id, "status": touch.task.status,
+                   "title": touch.task.title, "path": touch.task.path,
+                   "matched": list(touch.matched)}
+                  for touch in touched],
+    }
+
+
+def _touching_lines(found) -> list[str]:
+    lines: list[str] = []
+    for query, touched in found:
+        if lines:
+            lines.append("")
+        lines.append(query)
+        if not touched:
+            lines.append("  no task names this path")
+            continue
+        lines.extend(f"  {touch.task.id}  {touch.task.status}  "
+                     f"{touch.task.title}" for touch in touched)
+    return lines
+
+
+def _run_deriving(arguments) -> int:
+    """Which tasks name this record in ``derives_from``.
+
+    The reverse of an edge only ever written forward. cairn's ``adr
+    graph`` prints it beside the edges it computes itself.
+    """
+    roadmap = load_roadmap(_roadmap_root(arguments))
+    found = deriving_tasks(roadmap, arguments.id)
+    if arguments.json:
+        print(json.dumps({"tasks": [{"id": link.id,
+                                     "status": link.status,
+                                     "title": link.title}
+                                    for link in found]}, indent=2))
+    else:
+        for link in found:
+            print(f"{link.id}  {link.status}  {link.title}")
+    return EXIT_OK
+
+
+def _run_organize(arguments) -> int:
+    configuration = arguments.configuration
+    roadmap = load_roadmap(configuration.store)
+    moved = organize(roadmap, arguments.id)
+    if not moved:
+        print("nothing to move")
+        return EXIT_OK
+    for finding in moved:
+        print(f"{_named(configuration, finding.source)} -> "
+              f"{_named(configuration, finding.destination)}")
+    return EXIT_OK
+
+
+def _run_check(arguments) -> int:
+    configuration = arguments.configuration
+    root = configuration.root
+    if arguments.install_hook:
+        print(install_hook(root))
+        return EXIT_OK
+    prefix = tasks_prefix(configuration)
+    references = path_references(root, tracked_files(root), prefix)
+    roadmap = load_roadmap(configuration.store)
+    swept = sweep(root, prefix)
+    duplicates = conflicts(swept.claims)
+    return report_findings(configuration, references,
+                           misplaced(roadmap), duplicates,
+                           disagreements(roadmap))
+
+
+def _run_accept(arguments) -> int:
+    configuration = arguments.configuration
+    roadmap = load_roadmap(configuration.store)
+    task = _task(roadmap, arguments.id)
+    state = branch_state(configuration.root)
+    refused = accept.refusals(task, state)
+    if refused:
+        return report_refusals(refused)
+    acceptance = accept.plan(task, state)
+    report_transition(configuration, acceptance, arguments.dry_run)
+    amended = None if arguments.dry_run else _amend(roadmap, acceptance)
+    report_result(acceptance, amended)
+    return EXIT_OK
+
+
+def _amend(roadmap, acceptance: Acceptance) -> str:
+    """Make the transition, and say what is left staged when it fails."""
+    try:
+        return accept.perform(roadmap, acceptance)
+    except RoadyError:
+        print(UNFINISHED_AMEND, file=sys.stderr)
+        raise
+
+
+def _run_place(arguments) -> int:
+    configuration = arguments.configuration
+    roadmap = load_roadmap(configuration.store)
+    task = _task(roadmap, arguments.id)
+    position = _position(arguments)
+    refused = placement.refusals(roadmap, task, arguments.milestone,
+                                 position)
+    if refused:
+        return report_refusals(refused)
+    placed = placement.plan(roadmap, task, arguments.milestone, position)
+    report_placement(configuration, placed)
+    placement.perform(placed)
+    return EXIT_OK
+
+
+def _task(roadmap: Roadmap, task_id: str) -> Task:
+    """The task that id names, or the error saying it names none.
+
+    The two commands that act on one task ask the same question, and a
+    second spelling of the answer is a second thing to keep true.
+    """
+    task = roadmap.task(task_id)
+    if task is None:
+        raise TaskError(f"no task with id '{task_id}' in the roadmap")
+    return task
+
+
+def _position(arguments) -> Position | None:
+    """The position the four flags asked for, or None for no flag.
+
+    Each anchor is upper-cased rather than resolved through the
+    roadmap: what has to carry the id is the milestone's list, and a
+    list may name an id no task has — which is a finding of its own,
+    not a reason to refuse the fix.
+    """
+    if arguments.after:
+        return Position(AFTER, arguments.after.strip().upper())
+    if arguments.before:
+        return Position(BEFORE, arguments.before.strip().upper())
+    if arguments.first:
+        return Position(FIRST)
+    if arguments.last:
+        return Position(LAST)
+    return None
+
+
+def report_transition(configuration: Configuration,
+                      acceptance: Acceptance, dry_run: bool) -> None:
+    """Print what accepting this task does, before it is done.
+
+    Printed first so that it stands whether the write succeeds or not,
+    and identical either way but for the verb — a dry run has to be
+    readable as the thing it is a rehearsal of.
+
+    Args:
+        configuration: where the roadmap is, so both paths print from
+            the repository root.
+        acceptance: the transition.
+        dry_run: True when nothing will be written.
+    """
+    plural = "" if acceptance.commit_count == 1 else "s"
+    verb = "would amend" if dry_run else "amending"
+    print(f"{acceptance.task_id}: {acceptance.previous_status} -> "
+          f"{acceptance.status}")
+    print(f"  {acceptance.commit_count} commit{plural} ahead of "
+          f"{MAIN_BRANCH}; {verb} the tip {acceptance.tip.short} "
+          f"\"{acceptance.tip.subject}\"")
+    print(f"  {_named(configuration, acceptance.source)} -> "
+          f"{_named(configuration, acceptance.destination)}")
+    _warn_when_no_commit_closes_it(acceptance)
+
+
+def report_result(acceptance: Acceptance, amended: str | None) -> None:
+    """Print what was written, and what the maintainer does next.
+
+    Args:
+        acceptance: the transition.
+        amended: the hash of the amended commit, or None after a dry
+            run, which has no commit to name.
+    """
+    if amended is not None:
+        print(f"amended {amended[:ABBREVIATED_HASH]}")
+    commands = next_commands(acceptance)
+    print(f"next: {commands[0]}")
+    for command in commands[1:]:
+        print(f"      {command}")
+
+
+def report_placement(configuration: Configuration,
+                     placed: Placement) -> None:
+    """Print where the task ends up, and which file says so.
+
+    Printed before the writing, as ``accept`` does: the block stands
+    whether every write lands or not, and a partial write is a finding
+    ``check`` reports rather than a state this has to describe.
+
+    Args:
+        configuration: the repository the written files print relative
+            to.
+        placed: what :func:`placement.plan` decided.
+    """
+    print(_transition(placed))
+    named = [configuration.relative(write.path)
+             for write in placed.writes]
+    width = max(len(name) for name in named)
+    for name, write in zip(named, placed.writes):
+        print(f"  {name.ljust(width)}  {write.summary}")
+    for note in placed.notes:
+        print(f"  {note}")
+
+
+def _transition(placed: Placement) -> str:
+    """The task, where it was, where it goes, and where in the order."""
+    previous = placed.previous_milestone or UNPLACED
+    milestone = placed.milestone or UNPLACED
+    where = ("" if placed.position is None
+             else f", {placed.position.description}")
+    if previous == milestone:
+        return f"{placed.task_id}: {milestone}{where}"
+    return f"{placed.task_id}: {previous} -> {milestone}{where}"
+
+
+def report_refusals(refused: Sequence[Refusal]) -> int:
+    """Print why the task cannot be accepted, and return what that means.
+
+    Everything goes to stderr and stdout stays empty: this command's
+    stdout is the record of a transition, and a refusal is not one.
+
+    Args:
+        refused: every reason that applies, in the order they were
+            checked.
+
+    Returns:
+        ``EXIT_REFUSED``.
+    """
+    for refusal in refused:
+        print(refusal.reason, file=sys.stderr)
+        for detail in refusal.details:
+            print(f"  {detail}", file=sys.stderr)
+    return EXIT_REFUSED
+
+
+def _warn_when_no_commit_closes_it(acceptance: Acceptance) -> None:
+    """The footer is a cross-check, so a missing one warns and proceeds.
+
+    A branch with no commit naming the task is usually the wrong branch,
+    which is worth saying — and never worth refusing over, because a
+    check that blocks is a source.
+    """
+    if acceptance.closed_by_a_commit:
+        return
+    print(f"no commit ahead of {MAIN_BRANCH} carries "
+          f"'{CLOSES_FOOTER} {acceptance.task_id}'.\n"
+          f"The footer is a cross-check; check you are on the right "
+          f"branch.", file=sys.stderr)
+
+
+def report_allocation(configuration: Configuration,
+                      allocation: Allocation, dry_run: bool) -> None:
+    """Print the id, what it was chosen against, and the two files.
+
+    The sources are counted out loud because the number is how a reader
+    tells a full sweep from one that saw a single checkout — which is
+    the failure this command exists to prevent, and the one it could
+    silently repeat.
+
+    Args:
+        configuration: where the roadmap is, so the new files print
+            from the repository root.
+        allocation: what was decided, and what the sweep read.
+        dry_run: True when nothing was written.
+    """
+    swept = allocation.sweep
+    refs = swept.counted(BRANCH, REMOTE)
+    trees = swept.counted(WORKING_TREE)
+    print(f"{allocation.task_id}: next free {allocation.prefix}; "
+          f"{_counted(refs, 'branch', 'branches')} and "
+          f"{_counted(trees, 'working tree', 'working trees')} claim "
+          f"{_counted(len(swept.claimed_ids), 'id', 'ids')}")
+    _report_new_files(configuration, allocation, dry_run)
+    if dry_run:
+        print("next: drop --dry-run to create it")
+    else:
+        print(f"next: fill them; {CREATE_SKILL} says what each means")
+
+
+def _report_new_files(configuration: Configuration,
+                      allocation: Allocation, dry_run: bool) -> None:
+    """The two files, and what each one leaves to be filled in."""
+    verb = "would create " if dry_run else ""
+    named = [f"{verb}{_named(configuration, file.path)}"
+             for file in allocation.files]
+    width = max(len(name) for name in named)
+    for name, file in zip(named, allocation.files):
+        print(f"  {name.ljust(width)}  {file.summary}")
+
+
+def _counted(count: int, singular: str, plural: str) -> str:
+    """A count and its noun, so that "1 branches" never reaches a user."""
+    return f"{count} {singular if count == 1 else plural}"
+
+
+def report_findings(configuration: Configuration,
+                    references: Sequence[Reference],
+                    misplacements: Sequence[Misplacement] = (),
+                    conflicts: Sequence[Conflict] = (),
+                    disagreeing: Sequence[Disagreement] = ()) -> int:
+    """Print what the guard found, and return what that means.
+
+    Args:
+        configuration: where the roadmap is, so that both kinds of
+            finding print a path from the repository root.
+        references: tasks named by their path, in file order.
+        misplacements: tasks whose location and status disagree, by id.
+        conflicts: ids claimed by more than one directory, by id. This
+            one leads with the id rather than a path, because there is
+            no single path to name — and because the rule this
+            repository runs on is that a task is named by its id.
+        disagreeing: tasks and milestones that contradict each other,
+            by id. It leads with the id for the same reason: the two
+            files are the finding, so neither one of them is it.
+
+    Returns:
+        ``EXIT_OK`` when there is nothing to report, otherwise
+        ``EXIT_FINDINGS`` — a finding is an answer, not a failure.
+    """
+    if not any((references, misplacements, conflicts, disagreeing)):
+        print("no findings")
+        return EXIT_OK
+    for reference in references:
+        print(f"{reference.file}:{reference.line}: "
+              f"{reference.task_id} named by path")
+    for finding in misplacements:
+        print(f"{_named(configuration, finding.source)}: "
+              f"{finding.status}, belongs in "
+              f"{_tier_named(configuration, finding.destination)}")
+    for conflict in conflicts:
+        print(f"{conflict.task_id}: claimed as "
+              f"{_claimants(conflict)}")
+    for finding in disagreeing:
+        print(f"{finding.task_id}: {finding.reason}")
+    _say_what_to_do_instead(len(references), len(misplacements),
+                            len(conflicts), len(disagreeing))
+    return EXIT_FINDINGS
+
+
+def _claimants(conflict: Conflict) -> str:
+    """Every directory claiming one id, and where each of them is."""
+    return " and ".join(_claimant(claim) for claim in conflict.claims)
+
+
+def _claimant(claim: Claim) -> str:
+    """One directory, and the source holding it.
+
+    The kind is spelled out because a worktree's directory name and a
+    branch name are routinely the same word here.
+    """
+    return f"{claim.name} ({claim.source}, {KIND_NAMES[claim.kind]})"
+
+
+def _named(configuration: Configuration, path: str) -> str:
+    """A roadmap-relative path as the repository names it."""
+    return configuration.relative(configuration.store / path)
+
+
+def _tier_named(configuration: Configuration, destination: str) -> str:
+    """The tier directory a destination sits in, with a trailing slash."""
+    tier = PurePosixPath(destination).parent.as_posix()
+    return f"{_named(configuration, tier)}/"
+
+
+def _say_what_to_do_instead(references: int, misplacements: int,
+                            conflicts: int = 0,
+                            disagreeing: int = 0) -> None:
+    """Findings are the answer, so stdout stays one finding per line.
+
+    Flushed first because the two streams are block-buffered when they
+    are redirected into one file, and advice above the findings it is
+    about reads as a different message.
+    """
+    sys.stdout.flush()
+    if references:
+        plural = "" if references == 1 else "s"
+        print(f"{references} path reference{plural}. Name the task by "
+              f"its id; 'bin/roady task path <ID>' resolves one. "
+              f"See doc/roadmap/00-RULES.md.", file=sys.stderr)
+    if misplacements:
+        plural = "" if misplacements == 1 else "s"
+        print(f"{misplacements} task{plural} out of place. "
+              f"'bin/roady task organize' moves them, in the commit "
+              f"that changed the status.", file=sys.stderr)
+    if conflicts:
+        plural = "" if conflicts == 1 else "s"
+        print(f"{conflicts} duplicate id{plural}. An id is permanent "
+              f"identity: rename one directory, and 'bin/roady task "
+              f"new' allocates a free id against every branch. "
+              f"See doc/roadmap/00-RULES.md.", file=sys.stderr)
+    if disagreeing:
+        plural = "" if disagreeing == 1 else "s"
+        print(f"{disagreeing} milestone disagreement{plural}. The "
+              f"milestone and its order are one decision: 'bin/cairn "
+              f"task place <ID> --milestone <v> --after <ID>' writes "
+              f"both, and '--milestone none' takes a task out of the "
+              f"plan.", file=sys.stderr)
+
+
+def _add_new_command(commands) -> None:
+    parser = commands.add_parser(
+        "new",
+        help="create a task, with the next id free everywhere",
+        description="Allocate the next free id of a type against every "
+                    "branch and every working tree — not against this "
+                    "checkout — and write the two files a task starts "
+                    "as. Every field needing judgement is left empty.",
+    )
+    parser.add_argument(
+        "--type", required=True,
+        help="the kind of task, as schema.yml declares it: F feature, "
+             "T todo, B bug, D documentation, U unclear",
+    )
+    parser.add_argument(
+        "--slug", required=True,
+        help="the rest of the directory name: lower case words and "
+             "digits joined by single hyphens",
+    )
+    parser.add_argument(
+        "--title", required=True,
+        help="what the task does, in the imperative",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="print the id and the files it would create, and write "
+             "nothing",
+    )
+    parser.set_defaults(run=_run_new)
+
+
+def _add_path_command(commands) -> None:
+    parser = commands.add_parser(
+        "path", help="print a task's directory, given its id",
+    )
+    parser.add_argument(
+        "id", help="the task id, in any case: F048 and f048 both work",
+    )
+    _add_roadmap_option(parser)
+    parser.set_defaults(run=_run_path)
+
+
+def _add_roadmap_option(parser) -> None:
+    """The three read-only commands work on a named store; say it once.
+
+    The writing commands take none, on purpose: they write this
+    repository's own store, and a flag pointing them at another one
+    would make a rule enforced here enforceable elsewhere by accident.
+    """
+    parser.add_argument(
+        "--roadmap", type=Path, default=None,
+        help="roadmap root directory (default: the store the "
+             "configuration names, doc/roadmap/ unless it says "
+             "otherwise)",
+    )
+
+
+def _add_touching_command(commands) -> None:
+    parser = commands.add_parser(
+        "touching",
+        help="the unfinished tasks whose text names each of these "
+             "paths",
+        description="Read what every unfinished task says — its "
+                    "description and its plan — and report the ones "
+                    "naming a path this query could reach. The query "
+                    "does not have to exist. Nothing here writes.",
+    )
+    parser.add_argument(
+        "path", nargs="+",
+        help="repo-relative files or directories, one section each",
+    )
+    parser.add_argument(
+        "--json", action="store_true",
+        help="print the answer as JSON, with what matched",
+    )
+    _add_roadmap_option(parser)
+    parser.set_defaults(run=_run_touching)
+
+
+def _add_deriving_command(commands) -> None:
+    parser = commands.add_parser(
+        "deriving",
+        help="the tasks whose derives_from names this record",
+        description="Report every task carrying this record id in "
+                    "derives_from, in id order. Nothing here writes.",
+    )
+    parser.add_argument(
+        "id", help="the record id, in any case: P001 and p001 both work",
+    )
+    parser.add_argument(
+        "--json", action="store_true",
+        help="print the answer as JSON",
+    )
+    _add_roadmap_option(parser)
+    parser.set_defaults(run=_run_deriving)
+
+
+def _add_organize_command(commands) -> None:
+    parser = commands.add_parser(
+        "organize",
+        help="move each task into the tier its status implies",
+    )
+    parser.add_argument(
+        "id", nargs="*",
+        help="the tasks to move, in any case; every task when none is "
+             "named",
+    )
+    parser.set_defaults(run=_run_organize)
+
+
+def _add_check_command(commands) -> None:
+    parser = commands.add_parser(
+        "check",
+        help="report every task named by its path, every task in the "
+             "wrong tier, every id claimed twice, and every task and "
+             "milestone that disagree",
+    )
+    parser.add_argument(
+        "--install-hook", action="store_true",
+        help="run this check before every commit in this clone, "
+             "through the tracked .githooks/pre-commit",
+    )
+    parser.set_defaults(run=_run_check)
+
+
+def _add_place_command(commands) -> None:
+    parser = commands.add_parser(
+        "place",
+        help="put a task in a milestone and in its order, in one step",
+        description="Write the task's milestone and its position in "
+                    "that milestone's order together. A milestone "
+                    "without a position is refused: the order outranks "
+                    "every score, and it is the half that gets "
+                    "skipped.",
+    )
+    parser.add_argument(
+        "id", help="the task id, in any case: F014 and f014 both work",
+    )
+    parser.add_argument(
+        "--milestone",
+        help=f"the milestone to place it in, as its meta.yml spells "
+             f"it; '{UNPLACED}' takes the task out of the plan. "
+             f"Without this, the task keeps the milestone it names and "
+             f"only moves inside it",
+    )
+    position = parser.add_mutually_exclusive_group()
+    position.add_argument(
+        "--after", metavar="ID",
+        help="put it directly below that task in the order",
+    )
+    position.add_argument(
+        "--before", metavar="ID",
+        help="put it directly above that task in the order",
+    )
+    position.add_argument(
+        "--first", action="store_true",
+        help="put it at the head of the order",
+    )
+    position.add_argument(
+        "--last", action="store_true",
+        help="put it at the end of the order",
+    )
+    parser.set_defaults(run=_run_place)
+
+
+def _add_accept_command(commands) -> None:
+    parser = commands.add_parser(
+        "accept",
+        help="set a reviewed task done, archive it, and amend both "
+             "onto the branch's tip commit",
+        description="Perform the whole review -> done transition, on "
+                    "a branch that has not reached main. The merge is "
+                    "printed, never run.",
+    )
+    parser.add_argument(
+        "id", help="the task id, in any case: F060 and f060 both work",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="print the same plan and touch nothing",
+    )
+    parser.set_defaults(run=_run_accept)

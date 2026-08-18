@@ -68,8 +68,8 @@ most: several tasks are created in one pass, and three worktrees share one
 next door and stay invisible until the branches meet.
 
 ```sh
-bin/cairn task new --type F --slug <slug> --title "<title>" --dry-run
-bin/cairn task new --type F --slug <slug> --title "<title>"
+bin/roady task new --type F --slug <slug> --title "<title>" --dry-run
+bin/roady task new --type F --slug <slug> --title "<title>"
 ```
 
 `--dry-run` prints the id the next task will get without writing anything,
@@ -88,7 +88,7 @@ Put each new task in its milestone and in the order it should run, which
 is one command per task:
 
 ```sh
-bin/cairn task place <ID> --milestone v2 --after F026
+bin/roady task place <ID> --milestone v2 --after F026
 ```
 
 ---
@@ -113,7 +113,7 @@ information was lost. The first of those is a command rather than a read
 on its own:
 
 ```sh
-bin/cairn task check
+bin/roady task check
 ```
 
 If the task cannot be meaningfully split, say why and leave it alone — an

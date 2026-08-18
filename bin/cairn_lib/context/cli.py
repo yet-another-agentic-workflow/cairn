@@ -31,9 +31,8 @@ from ..adr.model import Corpus
 from ..arch.loading import load_architecture
 from ..arch.model import Architecture
 from ..exits import EXIT_ERROR, EXIT_OK
+from ..provider import touching
 from ..repository import tracked_files
-from ..roadmap.loading import load_roadmap
-from ..roadmap.touching import mentions
 from .answer import answer
 from .rendering import lines, payload
 
@@ -75,8 +74,8 @@ def _run_context(arguments) -> int:
                     for path in tracked_files(configuration.root))
     corpus = load_corpus(configuration)
     architecture = load_architecture(configuration, tracked)
-    scanned = mentions(load_roadmap(configuration.roadmap_store))
-    answers = [answer(query, corpus, architecture, scanned)
+    tasks = touching(configuration, arguments.path)
+    answers = [answer(query, corpus, architecture, tasks.touching)
                for query in arguments.path]
     if arguments.json:
         print(json.dumps(payload(answers), indent=2))
@@ -84,6 +83,7 @@ def _run_context(arguments) -> int:
         for line in lines(answers):
             print(line)
     _report_unreadable(corpus, architecture)
+    _warn(tasks.warnings)
     return EXIT_OK
 
 
@@ -96,3 +96,14 @@ def _report_unreadable(corpus: Corpus,
     """
     for entry in (*corpus.unreadable, *architecture.unreadable):
         print(f"warning: {entry.path}: {entry.reason}", file=sys.stderr)
+
+
+def _warn(warnings) -> None:
+    """What the roadmap provider could not answer, on stderr.
+
+    The other four sections are printed either way. A tool that died
+    because an optional neighbour was absent would be worse than one
+    that says which section is missing and why.
+    """
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)

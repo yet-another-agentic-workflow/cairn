@@ -186,7 +186,7 @@ tracks.
 `.githooks/pre-commit` runs `task check`, then `adr check`, then this, so
 a registry that has stopped describing the code cannot reach a commit
 unnoticed. Turning the hook on is once per clone and is
-`bin/cairn task check --install-hook`; all three checks come with it.
+`bin/roady task check --install-hook`; all three checks come with it.
 
 The rule that bites most often is `coverage`: a new file in a directory
 no slice claims fails the commit that adds it. That is the point — the

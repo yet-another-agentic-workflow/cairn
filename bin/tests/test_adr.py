@@ -31,11 +31,7 @@ from cairn_lib.adr.claims import rests_on  # noqa: E402
 from cairn_lib.adr.cli import EXIT_FINDINGS  # noqa: E402
 from cairn_lib.adr.errors import AdrError  # noqa: E402
 from cairn_lib.adr.globs import matches, overlaps  # noqa: E402
-from cairn_lib.adr.graph import (  # noqa: E402
-    TaskLink,
-    deriving_tasks,
-    graph_of,
-)
+from cairn_lib.adr.graph import graph_of  # noqa: E402
 from cairn_lib.adr.listing import index_table, record_lines  # noqa: E402
 from cairn_lib.adr.loading import load_corpus  # noqa: E402
 from cairn_lib.adr.model import Reference  # noqa: E402
@@ -45,9 +41,8 @@ from cairn_lib.configuration import (  # noqa: E402
     for_directory,
 )
 from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
+from cairn_lib.provider import TaskLink  # noqa: E402
 from cairn_lib.repository import tracked_files  # noqa: E402
-from cairn_lib.roadmap.loading import load_roadmap  # noqa: E402
-from cairn_lib.roadmap.model import Roadmap, Task  # noqa: E402
 
 # This repository, found the way a command finds it. The backstops
 # below read its real records, so they need the real answer.
@@ -663,54 +658,9 @@ class GraphTest(CorpusTestCase):
         self.assertEqual(len(graph.forward), 4)
 
     def test_the_tasks_it_is_given_travel_with_the_graph(self):
-        tasks = (TaskLink("F066", "A task", "ready"),)
+        tasks = (TaskLink(id="F066", status="ready", title="A task"),)
 
         self.assertEqual(self.graph("P001", tasks).tasks, tasks)
-
-
-class DerivingTasksTest(unittest.TestCase):
-
-    def roadmap(self, *tasks):
-        return Roadmap(root=Path("."),
-                       tasks={task.id: task for task in tasks},
-                       milestones=())
-
-    def task(self, task_id, derives_from):
-        return Task(id=task_id, name=f"{task_id}-slug",
-                    title=f"Task {task_id}", status="ready",
-                    milestone=None, epic=None,
-                    derives_from=derives_from)
-
-    def test_a_task_deriving_from_the_record_is_found(self):
-        roadmap = self.roadmap(self.task("F066", ("P001",)))
-
-        found = deriving_tasks(roadmap, "P001")
-
-        self.assertEqual([link.id for link in found], ["F066"])
-
-    def test_a_task_deriving_from_something_else_is_not(self):
-        roadmap = self.roadmap(self.task("F066", ("P004",)))
-
-        self.assertEqual(deriving_tasks(roadmap, "P001"), ())
-
-    def test_the_lookup_ignores_case_on_both_sides(self):
-        roadmap = self.roadmap(self.task("F066", ("p001",)))
-
-        self.assertEqual(len(deriving_tasks(roadmap, "P001")), 1)
-
-    def test_tasks_come_back_in_id_order(self):
-        roadmap = self.roadmap(self.task("F070", ("P001",)),
-                               self.task("F066", ("P001",)))
-
-        found = deriving_tasks(roadmap, "P001")
-
-        self.assertEqual([link.id for link in found], ["F066", "F070"])
-
-    def test_the_roadmap_loader_reads_the_field(self):
-        """Without this the reverse edge has no reader on either side."""
-        roadmap = load_roadmap(HERE.roadmap_store)
-
-        self.assertIn("P001", roadmap.task("F066").derives_from)
 
 
 class RestsOnTest(CorpusTestCase):
@@ -906,10 +856,23 @@ class CommandTest(unittest.TestCase):
         self.assertIn("refined by", output)
         self.assertIn("derives_from", output)
 
-    def test_graph_names_the_tasks_deriving_from_a_principle(self):
-        _, output = self.run_command("adr", "graph", "P001")
+    def test_graph_says_so_when_the_roadmap_tool_is_not_there(self):
+        """The tasks at the far end of ``derives_from`` are roady's.
 
-        self.assertIn("F066", output)
+        In this suite no provider is on the path, which is the case
+        worth pinning: the edges cairn computed itself are printed
+        anyway, and the missing half is a warning rather than a
+        failure. ``bin/tests/test_provider.py`` drives the answer.
+        """
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(["adr", "graph", "P001"])
+
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("derives_from", out.getvalue())
+        self.assertIn("tasks", out.getvalue())
+        self.assertIn("warning:", err.getvalue())
+        self.assertIn("roady", err.getvalue())
 
     def test_graph_json_keys_the_reverse_edges_by_their_own_names(self):
         _, output = self.run_command("adr", "graph", "ADR-0012",

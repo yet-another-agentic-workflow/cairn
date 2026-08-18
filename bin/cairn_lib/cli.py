@@ -5,12 +5,16 @@ level knows a list of groups and nothing about any command. Adding a
 group is one module exposing ``add_group(groups)``; adding a command to
 a group is one ``add_parser`` call plus a handler inside that group.
 
-A group loads what it needs itself. The roadmap is not loaded here,
-because a group that has no roadmap to read must not pay for one. What
-*is* answered here once is where the worked repository is and what it
-keeps where: discovery walks up from the working directory, and the
-resulting configuration is handed to the command as an argument rather
-than left in a module variable.
+A group loads what it needs itself. What *is* answered here once is
+where the worked repository is and what it keeps where: discovery walks
+up from the working directory, and the resulting configuration is handed
+to the command as an argument rather than left in a module variable.
+
+cairn is one half of a pair and shares no code with the other. The work
+records belong to roady, and ``context`` obtains the one thing it needs
+from them by running ``roady task touching`` — a command rather than an
+import, because the two ship separately and a project may adopt either
+alone.
 
 Not every group reads a record. ``guard`` answers the harness rather
 than a person, and its only input is the payload on its stdin. It says
@@ -35,11 +39,8 @@ from .context import cli as context_cli
 from .errors import CairnError
 from .exits import EXIT_ERROR
 from .guard import cli as guard_cli
-from .roadmap import cli as roadmap_cli
-from .task import cli as task_cli
 
-GROUPS = (roadmap_cli, task_cli, adr_cli, arch_cli, context_cli,
-          guard_cli)
+GROUPS = (adr_cli, arch_cli, context_cli, guard_cli)
 
 
 def main(argv: list[str]) -> int:
@@ -65,8 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="cairn",
-        description="Read the project's records: the roadmap, and the "
-                    "groups that follow it.",
+        description="Read the project's records: the decisions, the "
+                    "slice registries, and what governs a path.",
     )
     groups = parser.add_subparsers(dest="group", required=True)
     for module in GROUPS:

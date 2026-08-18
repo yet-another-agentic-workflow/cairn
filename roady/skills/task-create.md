@@ -42,16 +42,16 @@ The board answers the first of those in one line each — the titles are on
 stdout, so the search is `grep`:
 
 ```sh
-bin/cairn roadmap status | grep -i trash
+bin/roady roadmap status | grep -i trash
 ```
 
 A title is not the whole task, and an idea already captured is often
-captured under a different word. `bin/cairn roadmap overview` writes every
+captured under a different word. `bin/roady roadmap overview` writes every
 task's metadata *and* its whole description to `gen/tasks.csv`, which is
 the one place the abstracts can be searched at once:
 
 ```sh
-bin/cairn roadmap overview && grep -i trash gen/tasks.csv
+bin/roady roadmap overview && grep -i trash gen/tasks.csv
 ```
 
 ---
@@ -89,7 +89,7 @@ an id picked by listing the directory you are standing in collides with
 one picked next door:
 
 ```sh
-bin/cairn task new --type F --slug <slug> --title "<title>"
+bin/roady task new --type F --slug <slug> --title "<title>"
 ```
 
 It allocates against every branch and every working tree, and writes the
@@ -112,7 +112,7 @@ files — and the position outranks every score, so it is not the half to
 leave to a default:
 
 ```sh
-bin/cairn task place <ID> --milestone v2 --after F026
+bin/roady task place <ID> --milestone v2 --after F026
 ```
 
 `--before <ID>`, `--first` and `--last` say it the other ways. A
@@ -131,7 +131,7 @@ exist), a knowledge dependency (this needs that decision), and a sequential
 one (this must land after that, or the migration breaks).
 
 A false dependency is expensive: it silently removes a task from
-`bin/cairn roadmap next` for as long as it stands.
+`bin/roady roadmap next` for as long as it stands.
 
 ---
 
@@ -156,7 +156,7 @@ task look ready defeats the only purpose the field has.
 ## Output
 
 ```text
-bin/cairn task new --type <F|T|B|D|U> --slug <slug> --title "<title>"
+bin/roady task new --type <F|T|B|D|U> --slug <slug> --title "<title>"
 
 doc/roadmap/tasks/backlog/<task-id>-<slug>/
   00-meta.yml         status: backlog; four fields filled, the rest yours
@@ -164,8 +164,8 @@ doc/roadmap/tasks/backlog/<task-id>-<slug>/
 ```
 
 The command writes the directory straight into `backlog/`, because that is
-the tier its status implies. `bin/cairn task check` reports it if it ends
-up anywhere else, and `bin/cairn task organize <ID>` moves it there.
+the tier its status implies. `bin/roady task check` reports it if it ends
+up anywhere else, and `bin/roady task organize <ID>` moves it there.
 
 It stages nothing, and it writes no `milestone:` — placing a task means
 writing the milestone's `tasks:` order in the same breath, which is step 3

@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""roady: one entry point over the work records a project keeps.
+
+A roadmap tool: what is planned, what is being worked on, and what is
+done. Every command sits under the noun that owns the data it reads.
+
+Groups:
+    roadmap     questions about the backlog in the store
+    task        where one task sits, and the rule that says so
+
+Usage:
+    bin/roady --help
+    bin/roady roadmap --help
+    bin/roady roadmap next [--json]
+    bin/roady roadmap status [--details] [--sort KEYS] [--quiet]
+    bin/roady roadmap overview [--output FILE] [--quiet]
+    bin/roady roadmap <command> --roadmap other/roadmap
+    bin/roady task path <ID>
+    bin/roady task touching <path>... [--json]
+    bin/roady task check [--install-hook]
+
+Exit codes:
+    0  the command succeeded
+    1  the records could not be read, or the output not written
+    2  an answer of the group's own: ``roadmap next`` has nothing to
+       recommend, or ``task check`` found a task named by its path
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from roady_lib.cli import main  # noqa: E402  (needs the path above)
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -2,17 +2,18 @@
 
 ``for`` narrows the corpus to the records that bind a path, which is the
 filter P001 says an agent should never compute for itself. ``graph``
-prints an edge in both directions, and the roadmap tasks at the far end
-of ``derives_from``. ``rests-on`` answers what would have to be re-read
+prints an edge in both directions, and the tasks at the far end of
+``derives_from`` — which cairn does not hold, and asks the configured
+roadmap provider for. ``rests-on`` answers what would have to be re-read
 if one claim turned out to be wrong. ``check`` is the guard the
 pre-commit hook runs. ``list`` prints the records, and the index table
 ``doc/adr/README.md`` keeps by hand.
 
 Every command takes ``--json``, and every command reads. The corpus is
 loaded per command through ``_load``, so none of them can invent its own
-idea of what a record is, and only ``graph`` loads the roadmap — 111
-task metadata files are not free, and ``for`` and ``check`` are the two
-that run often.
+idea of what a record is, and only ``graph`` asks the roadmap provider —
+that is a second process reading 111 task metadata files, and ``for``
+and ``check`` are the two that run often.
 
 No command takes a corpus directory. The records are this repository's
 own, ``for`` and ``check`` join them against what git tracks here, and
@@ -26,12 +27,12 @@ import sys
 import textwrap
 
 from ..exits import EXIT_ERROR, EXIT_OK
+from ..provider import deriving
 from ..repository import tracked_files
-from ..roadmap.loading import load_roadmap
 from . import checking
 from .claims import RestsOn, rests_on
 from .errors import AdrError
-from .graph import Graph, Link, deriving_tasks, graph_of
+from .graph import Graph, Link, graph_of
 from .listing import index_table, record_lines
 from .loading import load_corpus
 from .model import Corpus, Record, reverse_name
@@ -121,14 +122,14 @@ def _for_payload(query: str, found) -> dict:
 def _run_graph(arguments) -> int:
     corpus = _load(arguments)
     record = _record(corpus, arguments.id)
-    roadmap = load_roadmap(arguments.configuration.roadmap_store)
-    tasks = deriving_tasks(roadmap, record.id)
-    graph = graph_of(corpus, record, tasks)
+    answer = deriving(arguments.configuration, record.id)
+    graph = graph_of(corpus, record, answer.deriving)
     if arguments.json:
         print(json.dumps(_graph_payload(graph), indent=2))
     else:
         _print_lines(_graph_lines(graph))
     _report_unreadable(corpus)
+    _warn(answer.warnings)
     return EXIT_OK
 
 
@@ -333,6 +334,16 @@ def _report_unreadable(corpus: Corpus) -> None:
     """
     for entry in corpus.unreadable:
         print(f"warning: {entry.path}: {entry.reason}", file=sys.stderr)
+
+
+def _warn(warnings) -> None:
+    """What the roadmap provider could not answer, on stderr.
+
+    The edges this command computed itself are printed either way: a
+    missing neighbour costs one section, never the answer.
+    """
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
 
 
 def _add_for_command(commands) -> None:

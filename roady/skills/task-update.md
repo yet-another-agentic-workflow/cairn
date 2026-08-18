@@ -57,7 +57,7 @@ the `depends_on` column on every line, so one grep answers "who is waiting
 on this?" — the task's own line matches too:
 
 ```sh
-bin/cairn roadmap status -d | grep F014
+bin/roady roadmap status -d | grep F014
 ```
 
 A task can assume another without depending on it, and that shows up as
@@ -103,7 +103,7 @@ A status change that crosses a tier takes the directory with it, in the
 same commit:
 
 ```sh
-bin/cairn task organize <ID>     # the top level -> backlog/
+bin/roady task organize <ID>     # the top level -> backlog/
 ```
 
 `ready → backlog` and `in-progress → backlog` both cross. The other
@@ -112,9 +112,9 @@ updates here — a score, a milestone, a sharper description — do not.
 A milestone is two files, so it is one command rather than an edit:
 
 ```sh
-bin/cairn task place <ID> --milestone v2 --after F026
-bin/cairn task place <ID> --first          # reorder where it already is
-bin/cairn task place <ID> --milestone none # out of the plan
+bin/roady task place <ID> --milestone v2 --after F026
+bin/roady task place <ID> --first          # reorder where it already is
+bin/roady task place <ID> --milestone none # out of the plan
 ```
 
 Moving a task between milestones takes its id out of the old order in

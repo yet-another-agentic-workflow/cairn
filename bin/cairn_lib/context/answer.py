@@ -1,9 +1,9 @@
 """One queried path, and everything four groups say about it.
 
 The join, and nothing else. Each half is already a query somebody else
-owns — ``Corpus.binding``, ``Architecture.owning``, ``Trap.binding_globs``,
-``roadmap.touching`` — and this module asks all four the same question
-and puts the answers in one object.
+owns — ``Corpus.binding``, ``Architecture.owning``, ``Trap.binding_globs``
+and, in another process, ``roady task touching`` — and this module asks
+all four the same question and puts the answers in one object.
 
 **Two questions about ownership, not one.** ``owning`` answers about a
 file, ``overlapping`` about everything at or below a directory. The
@@ -15,11 +15,11 @@ report something rather than nothing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from ..adr.model import Corpus, Record
 from ..arch.model import Architecture, Registry, Slice, Trap
-from ..roadmap.touching import Mentions, Touch, touching
+from ..provider import Touch
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ class Answer:
 
 
 def answer(query: str, corpus: Corpus, architecture: Architecture,
-           scanned: Sequence[Mentions]) -> Answer:
+           touching: Mapping[str, Sequence[Touch]]) -> Answer:
     """Assemble the answer for one path.
 
     Args:
@@ -60,8 +60,9 @@ def answer(query: str, corpus: Corpus, architecture: Architecture,
             exist — the file about to be written is the main case.
         corpus: the loaded decisions and principles.
         architecture: the loaded registries and traps.
-        scanned: the unfinished tasks and the paths they name, from
-            ``roadmap.touching.mentions``.
+        touching: the unfinished tasks in each queried path, keyed by
+            the path, as the roadmap provider answered. A path it said
+            nothing about has no tasks, which is also an answer.
 
     Returns:
         One :class:`Answer`. Nothing is filtered out of it and nothing
@@ -73,7 +74,7 @@ def answer(query: str, corpus: Corpus, architecture: Architecture,
         slices=_slices(architecture, query),
         records=corpus.binding(query),
         traps=_traps(architecture, query),
-        tasks=touching(scanned, query),
+        tasks=tuple(touching.get(query, ())),
     )
 
 

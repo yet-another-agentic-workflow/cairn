@@ -1,4 +1,4 @@
-# cairn task
+# roady task
 
 Where one task sits, and the four rules that put it there. `path` and
 `check` only read — the roadmap, the files git tracks, and every branch
@@ -11,12 +11,14 @@ The overview above this reference is [the toolbox](../../doc/toolbox.md).
 
 | Command                   | Answers                                     |
 | ------------------------- | ------------------------------------------- |
-| `cairn task new`          | "Which id is free, and write the task."     |
-| `cairn task path <ID>`    | "Where is that task's directory?"           |
-| `cairn task organize`     | "Put every task in the tier its status implies." |
-| `cairn task place <ID>`   | "Which milestone, and where in its order?"  |
-| `cairn task check`        | "Does anything break any of the rules?"     |
-| `cairn task accept <ID>`  | "This task is reviewed: finish it."         |
+| `roady task new`          | "Which id is free, and write the task."     |
+| `roady task path <ID>`    | "Where is that task's directory?"           |
+| `roady task touching <path>` | "Who else is already in this code?"      |
+| `roady task deriving <ID>` | "What came out of this record?"            |
+| `roady task organize`     | "Put every task in the tier its status implies." |
+| `roady task place <ID>`   | "Which milestone, and where in its order?"  |
+| `roady task check`        | "Does anything break any of the rules?"     |
+| `roady task accept <ID>`  | "This task is reviewed: finish it."         |
 
 ## The four rules
 
@@ -42,8 +44,8 @@ status are in [`doc/roadmap/00-RULES.md`](../../doc/roadmap/00-RULES.md).
 ## task new
 
 ```sh
-bin/cairn task new --type F --slug allocate-ids --title "Allocate ids"
-bin/cairn task new --type F --slug allocate-ids --title "Allocate ids" \
+bin/roady task new --type F --slug allocate-ids --title "Allocate ids"
+bin/roady task new --type F --slug allocate-ids --title "Allocate ids" \
     --dry-run
 ```
 
@@ -153,7 +155,7 @@ repository's tree and reads this repository's refs.
 ## task path
 
 ```sh
-$ bin/cairn task path F048
+$ bin/roady task path F048
 doc/roadmap/tasks/<id>-<slug>
 ```
 
@@ -165,14 +167,14 @@ The directory relative to the repository root, one line, and nothing
 else on stdout, so it composes:
 
 ```sh
-cat "$(bin/cairn task path F048)"/10-description.md
+cat "$(bin/roady task path F048)"/10-description.md
 ```
 
 The id is matched in upper case, so `f048` resolves. An unknown id is an
 error rather than an empty line:
 
 ```sh
-$ bin/cairn task path F999 ; echo $?
+$ bin/roady task path F999 ; echo $?
 error: no task with id 'F999' in doc/roadmap
 1
 ```
@@ -185,19 +187,86 @@ The lookup goes through the roadmap loader, which finds a task by its
 `00-meta.yml` wherever it sits. So the answer follows the task through
 the tier it is moved into, and nothing here assumes today's layout.
 
+## task touching
+
+```sh
+$ bin/roady task touching frontend/lib/notes
+frontend/lib/notes
+  F055  backlog  Persist the notes order in the account settings
+```
+
+Who else is already in this code. Every unfinished task is read — its
+description and its plan — and the path-like tokens in that text are
+matched against the query. A task naming a path the query could reach
+comes back, with the tokens that brought it in.
+
+A `touches:` field was weighed and rejected. It would be empty for every
+task written before it, which is all of them; it would be only as true
+as the last edit; and it would ask the author of a plan to write down
+something the plan already says three times. The scan needs no backfill
+and is honest today, and where it is wrong it over-returns — which costs
+a read rather than hiding a collision.
+
+A final task is not scanned: what is done, cancelled or deprecated is
+not work anybody is in the middle of.
+
+Several paths in one call, because the store is read once however many
+are asked about:
+
+```sh
+bin/roady task touching frontend/lib/notes backend/src --json
+```
+
+```json
+{"paths": [{"path": "frontend/lib/notes",
+            "tasks": [{"id": "F055", "status": "backlog",
+                       "title": "Persist the notes order",
+                       "path": "tasks/backlog/F055-notes-order",
+                       "matched": ["frontend/lib/notes/**"]}]},
+           {"path": "backend/src", "tasks": []}]}
+```
+
+**This is the seam.** `bin/cairn context <path>` prints this answer as
+its `tasks` section by running this command — a command rather than an
+import, because the two tools ship separately and a project may adopt
+either alone. cairn passes `--roadmap`, so the store the project
+declares is the store its questions are answered from, and a cairn that
+cannot run roady prints its other four sections with a warning.
+
+## task deriving
+
+```sh
+$ bin/roady task deriving P001
+F066  done  Query the decisions: what binds this path
+```
+
+What came out of a decision or a principle. Only the forward half of
+that edge is ever written down — the task carries `derives_from: [P001]`
+in its `00-meta.yml` and the record carries nothing — so the reverse is
+a question about the work records, and it is answered from the same
+direction.
+
+Tasks come back in id order, duplicates included: an id claimed twice is
+a finding `check` reports rather than something to hide here. The
+lookup ignores case on both sides.
+
+`--json` prints `{"tasks": [{"id", "status", "title"}]}`, which is what
+`bin/cairn adr graph <id>` reads to print the tasks beside the edges it
+computes itself.
+
 ## task organize
 
 ```sh
-bin/cairn task organize            # every task that is out of place
-bin/cairn task organize F059 T021  # only these, in either direction
+bin/roady task organize            # every task that is out of place
+bin/roady task organize F059 T021  # only these, in either direction
 ```
 
 One line per move, and nothing when there is nothing to do:
 
 ```text
-$ bin/cairn task organize
+$ bin/roady task organize
 doc/roadmap/tasks/<id>-<slug> -> doc/roadmap/tasks/archive/<id>-<slug>
-$ bin/cairn task organize ; echo $?
+$ bin/roady task organize ; echo $?
 nothing to move
 0
 ```
@@ -224,9 +293,9 @@ in it.
 ## task place
 
 ```sh
-bin/cairn task place F014 --milestone v2 --after F026
-bin/cairn task place F014 --first          # reorder inside v2
-bin/cairn task place F014 --milestone none # out of the plan
+bin/roady task place F014 --milestone v2 --after F026
+bin/roady task place F014 --first          # reorder inside v2
+bin/roady task place F014 --milestone none # out of the plan
 ```
 
 A task's milestone is one line in its `00-meta.yml`; its position is one
@@ -236,7 +305,7 @@ other behind, and the two files then disagree silently — a task naming
 present on the board.
 
 ```text
-$ bin/cairn task place F014 --milestone v2 --after F026
+$ bin/roady task place F014 --milestone v2 --after F026
 F014: v1 -> v2, after F026
   doc/roadmap/milestones/v1-make-it-usable/meta.yml  F014 removed
   doc/roadmap/milestones/v2-checklists/meta.yml      F014 after F026
@@ -249,7 +318,7 @@ block stands whether every write lands or not.
 ### A milestone without a position is refused
 
 ```text
-$ bin/cairn task place F014 --milestone v2 ; echo $?
+$ bin/roady task place F014 --milestone v2 ; echo $?
 no position given; a milestone without a place in its order is half the
 decision, and the half that outranks every score
   --after <ID>
@@ -325,7 +394,7 @@ a commit, while this edits two files a `git diff` shows.
 ## task check
 
 ```sh
-$ bin/cairn task check ; echo $?
+$ bin/roady task check ; echo $?
 no findings
 0
 ```
@@ -338,15 +407,15 @@ frontend/lib/notes/presentation/note_editor/note_editor_screen.dart:552: F048 na
 doc/roadmap/tasks/<id>-<slug>: done, belongs in doc/roadmap/tasks/archive/
 F073: claimed as F073-alpha (agent-one, working tree) and F073-beta (refs/heads/two, branch)
 T006: names v1; v1 does not list it
-1 path reference. Name the task by its id; 'bin/cairn task path <ID>'
+1 path reference. Name the task by its id; 'bin/roady task path <ID>'
 resolves one. See doc/roadmap/00-RULES.md.
-1 task out of place. 'bin/cairn task organize' moves them, in the commit
+1 task out of place. 'bin/roady task organize' moves them, in the commit
 that changed the status.
 1 duplicate id. An id is permanent identity: rename one directory, and
-'bin/cairn task new' allocates a free id against every branch. See
+'bin/roady task new' allocates a free id against every branch. See
 doc/roadmap/00-RULES.md.
 1 milestone disagreement. The milestone and its order are one decision:
-'bin/cairn task place <ID> --milestone <v> --after <ID>' writes both, and
+'bin/roady task place <ID> --milestone <v> --after <ID>' writes both, and
 '--milestone none' takes a task out of the plan.
 ```
 
@@ -472,8 +541,8 @@ history keeps the record of where it once sat.
 ## task accept
 
 ```sh
-bin/cairn task accept F060            # done, archived, amended
-bin/cairn task accept F060 --dry-run  # the same plan, nothing written
+bin/roady task accept F060            # done, archived, amended
+bin/roady task accept F060 --dry-run  # the same plan, nothing written
 ```
 
 Accepting a reviewed task is three edits in two places: the status in
@@ -484,7 +553,7 @@ merged — which costs an interactive rebase plus a `git reset --hard`
 across the other worktrees, with the care not to lose work that implies.
 
 ```text
-$ bin/cairn task accept F060
+$ bin/roady task accept F060
 F060: review -> done
   3 commits ahead of main; amending the tip 2cce4b5 "the tip subject"
   doc/roadmap/tasks/<id>-<slug> -> doc/roadmap/tasks/archive/<id>-<slug>
@@ -595,7 +664,7 @@ anyway, and one command finishes it.
 ## The hook
 
 ```sh
-bin/cairn task check --install-hook
+bin/roady task check --install-hook
 ```
 
 Sets `core.hooksPath` to `.githooks/`, where the tracked `pre-commit`
@@ -615,7 +684,7 @@ a clone where nobody ran the install line.
 ## Structure
 
 ```text
-bin/cairn_lib/task/
+bin/roady_lib/task/
 ├── errors.py    TaskError, which the modules here raise
 ├── refusal.py   Refusal, which accept and place both answer with
 ├── ids.py       what an id is, sweep(), next_free(), conflicts()

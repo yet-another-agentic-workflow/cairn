@@ -36,8 +36,7 @@ from cairn_lib.cli import main  # noqa: E402
 from cairn_lib.context.answer import answer  # noqa: E402
 from cairn_lib.context.rendering import lines, payload  # noqa: E402
 from cairn_lib.exits import EXIT_OK  # noqa: E402
-from cairn_lib.roadmap.model import Task  # noqa: E402
-from cairn_lib.roadmap.touching import Mentions  # noqa: E402
+from cairn_lib.provider import Touch  # noqa: E402
 
 ROOT = Path(".")
 
@@ -113,18 +112,20 @@ def corpus(*records: Record) -> Corpus:
                   records={entry.id: entry for entry in records})
 
 
-def task(task_id: str, *tokens: str, status: str = "backlog",
-         title: str = "A task") -> Mentions:
-    return Mentions(task=Task(id=task_id, name=f"{task_id}-slug",
-                              title=title, status=status, milestone="v1",
-                              epic="E01",
-                              path=f"tasks/{task_id}-slug"),
-                    tokens=tokens)
+def task(task_id: str, *matched: str, status: str = "backlog",
+         title: str = "A task") -> Touch:
+    """One task as the roadmap provider hands it over.
+
+    Which tokens matched is decided in the other process; what this
+    suite is about is what the join and the block do with the answer.
+    """
+    return Touch(id=task_id, status=status, title=title,
+                 path=f"tasks/{task_id}-slug", matched=matched)
 
 
 def answers(query: str, *, records=(), traps=(), tasks=(), slices=()):
     return [answer(query, corpus(*records),
-                   architecture(*slices, traps=traps), tasks)]
+                   architecture(*slices, traps=traps), {query: tasks})]
 
 
 def block(query: str, **kwargs) -> str:
@@ -227,11 +228,22 @@ class TheOtherSectionsTest(unittest.TestCase):
     def test_a_task_naming_the_path_is_reported_with_its_status(self):
         found = block("frontend/lib/notes/note_service.dart",
                       tasks=(task("F055", "frontend/lib/notes/**",
-                                  title="Persist the notes order"),
-                             task("B018", "backend/src/main/**")))
+                                  title="Persist the notes order"),))
 
         self.assertIn("F055  backlog  Persist the notes order", found)
-        self.assertNotIn("B018", found)
+
+    def test_a_task_answered_for_another_path_stays_out_of_this_one(self):
+        """The keying, which is cairn's half of the question.
+
+        Which tasks name which path is decided by the provider, one
+        list per queried path. All this side has to get right is not
+        printing one path's answer under another.
+        """
+        answered = answer("frontend/lib/notes/note_service.dart",
+                          corpus(), architecture(NOTES),
+                          {"backend/src/main": (task("B018"),)})
+
+        self.assertEqual((), answered.tasks)
 
     def test_read_next_names_the_slice_pages_in_the_order_written(self):
         found = block("frontend/lib/notes/note_service.dart")

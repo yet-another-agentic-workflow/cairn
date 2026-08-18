@@ -1,14 +1,29 @@
-# cairn
+# cairn and roady
 
-One entry point over the records this project keeps: the roadmap, and the
-groups that follow it.
+Two tools over the records a project keeps.
+
+**`bin/roady`** holds the **work** records: what is planned, what is
+being worked on, what is done. **`bin/cairn`** holds the project's
+**own** records: the decisions, the principles, the slice registries,
+the traps, and what governs a path.
+
+They are separate products. Neither imports the other, each has its own
+configuration file, its own conventions and its own test suite, and a
+project may adopt either alone — a team on Jira wants cairn's decision
+and slice checks and no task lifecycle at all. They share a directory
+here because they are developed together, not because they are one
+program.
+
+They meet in one place, and it is a command line rather than an import:
+cairn asks roady which tasks are already in a path, and which tasks
+derive from a record. [The seam](#the-seam) says how.
 
 A cairn is a stack of stones earlier travellers leave so later ones find
 the way. That is what these records are for, and the later traveller is
-usually an agent.
+usually an agent. A roady is who goes ahead and sets the route up.
 
-It needs Python 3 and PyYAML, plus git for the commands that ask what the
-repository holds:
+Both need Python 3 and PyYAML, plus git for the commands that ask what
+the repository holds:
 
 ```sh
 pip install pyyaml        # or: apt install python3-yaml
@@ -16,39 +31,66 @@ pip install pyyaml        # or: apt install python3-yaml
 
 ```sh
 bin/cairn --help
-bin/cairn roadmap --help
-bin/cairn roadmap status
-bin/cairn task path F048
-bin/cairn task new --type F --slug a-slug --title "A title" --dry-run
+bin/roady roadmap --help
+bin/roady roadmap status
+bin/roady task path F048
+bin/roady task new --type F --slug a-slug --title "A title" --dry-run
 bin/cairn adr for frontend/lib/notes
 bin/cairn context frontend/lib/notes/presentation/notes_list.dart
 ```
 
-| Group     | Reads          | Reference                        |
-| --------- | -------------- | -------------------------------- |
-| `roadmap` | `doc/roadmap/` | [doc/roadmap.md](doc/roadmap.md) |
-| `task`    | one task, and every branch, tree and file | [doc/task.md](doc/task.md) |
-| `adr`     | `doc/adr/` and `doc/principles/` | [doc/adr.md](doc/adr.md) |
-| `arch`    | the two slice registries, and the traps | [doc/arch.md](doc/arch.md) |
-| `context` | all four of the above, keyed by a path | [doc/context.md](doc/context.md) |
-| `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
+| Tool    | Group     | Reads          | Reference                   |
+| ------- | --------- | -------------- | --------------------------- |
+| `roady` | `roadmap` | the store, `doc/roadmap/` here | [doc/roadmap.md](doc/roadmap.md) |
+| `roady` | `task`    | one task, and every branch, tree and file | [doc/task.md](doc/task.md) |
+| `cairn` | `adr`     | `doc/adr/` and `doc/principles/` | [doc/adr.md](doc/adr.md) |
+| `cairn` | `arch`    | the two slice registries, and the traps | [doc/arch.md](doc/arch.md) |
+| `cairn` | `context` | the three above, and roady over the seam | [doc/context.md](doc/context.md) |
+| `cairn` | `guard`   | the hook payload on its stdin | [doc/guard.md](doc/guard.md) |
 
 Those six are the reference. The overview above them is
 [`doc/toolbox.md`](../doc/toolbox.md), which answers "which command
 answers which question" for every command this repository is run with —
 the toolchains and the by-hand checks as much as this tool.
 
+## The seam
+
+`cairn context <path>` reports the unfinished tasks already in a path,
+and `cairn adr graph <id>` reports the tasks deriving from a record.
+Both are statements about tasks, which cairn does not hold. It runs
+roady instead:
+
+```sh
+roady task touching <path>... --json --roadmap <store>
+roady task deriving <ID>      --json --roadmap <store>
+```
+
+`cairn.yml` names the provider and the store; cairn looks the provider
+up on the path, or beside its own entry point. A provider that is not
+roady is a different command printing the same two documents, which is
+why there is no adapter class and no registry — the seam is the command
+line, and `cairn_lib/provider.py` is the one module that knows it.
+
+**Absent is not fatal.** A provider that is missing, exits non-zero or
+prints something unreadable costs the section it would have filled and
+warns on stderr. The other four sections are printed either way.
+
 ## The configuration
 
-cairn reads the records of the repository it is **run in**, not of the
-one it is installed in. It finds that repository the way git finds
-`.git`: by walking up from the working directory for `.cairn/cairn.yml`.
-Run outside one, it says what it looked for and stops.
+Each tool reads the records of the repository it is **run in**, not of
+the one it is installed in. Each finds that repository the way git finds
+`.git`: by walking up from the working directory for its own file in
+`.cairn/` — `cairn.yml`, and `roady.yml`. Run outside one, they say what
+they looked for and stop.
+
+One directory, one file per tool, because a repository may hold either
+tool alone.
 
 That file says where each corpus starts. Every key may be left out, and
 what is written below is what an absent key means:
 
 ```yaml
+# .cairn/cairn.yml
 records:
   adr:        doc/adr        # the decisions, and their schema
   areas:      doc/areas.yml  # the vocabulary both kinds share
@@ -61,9 +103,13 @@ architecture:
 roadmap:
   provider: roady
   store:    doc/roadmap
+```
 
-output:
-  overview:                  # left out: <store>/gen/tasks.csv
+```yaml
+# .cairn/roady.yml
+store:    doc/roadmap
+identity: {name: roady, email: roady@localhost}
+overview:                    # left out: <store>/gen/tasks.csv
 ```
 
 A path is relative to the repository root unless it is absolute, and `~`
@@ -78,8 +124,14 @@ here.
 
 `roadmap.provider` names the tool that holds the work records. It is an
 integration point rather than a plugin: `roady` is the only value this
-version accepts, and there is no dispatch table behind it. What the key
-buys today is that the seam is named where a reader will look for it.
+version accepts, and there is no dispatch table behind it. `store` is
+what cairn passes to it, so the store a project declares is the store
+its questions are answered from.
+
+`identity` is who roady commits as when it writes to a store of its
+own. It is read and checked, and applied by no command yet: while the
+store shares a repository with the product, a commit under roady's name
+would be a commit the maintainer did not make.
 
 ## The commit hook
 
@@ -93,7 +145,7 @@ a path that moved can none of them reach a commit unnoticed. The hook script is 
 `core.hooksPath` is git config rather than repository content:
 
 ```sh
-bin/cairn task check --install-hook
+bin/roady task check --install-hook
 ```
 
 Worktrees sharing one `.git` are turned on together. What the hook
@@ -126,20 +178,22 @@ other before a tool call over one string.
 > Every command sits under the noun it is about.
 
 ```text
-cairn roadmap  status | next | overview | friction
-cairn task     new | path | organize | check | place | accept
+roady roadmap  status | next | overview | friction
+roady task     new | path | touching | deriving | organize | check |
+               place | accept
 cairn guard    bash
 cairn adr      for | graph | rests-on | check | list | audit
 cairn arch     check
 cairn context  <path>
 ```
 
-`roadmap`, `guard bash`, `task new`, `task path`, `task organize`,
-`task place`, `task check` and `task accept`, `adr for`, `adr graph`,
-`adr rests-on`, `adr check` and `adr list`, `arch check`, and `context`,
-exist today. The rest is the planned tree and nothing else — no stub
-parsers, no placeholder modules — recorded here so that the tasks adding
-those commands do not each invent a shape.
+`roadmap`, `guard bash`, `task new`, `task path`, `task touching`,
+`task deriving`, `task organize`, `task place`, `task check` and
+`task accept`, `adr for`, `adr graph`, `adr rests-on`, `adr check` and
+`adr list`, `arch check`, and `context`, exist today. The rest is the
+planned tree and nothing else — no stub parsers, no placeholder
+modules — recorded here so that the tasks adding those commands do not
+each invent a shape.
 
 The planned half stays here and reaches no further. `doc/toolbox.md`
 carries only what ships, so that a command without a row there can be
@@ -148,13 +202,19 @@ destroy, and the tasks adding those commands already look here.
 
 The tree is what makes a command findable without reading the source: a
 question about a decision starts at `cairn adr`, a question about where
-work stands at `cairn roadmap`.
+work stands at `roady roadmap`. Which tool a noun belongs to is the same
+question one step up — the work records, or the project's own.
 
 **About, not reads.** A command routinely reads more than its own noun's
 data — `arch check` joins the registries against every file the
 repository tracks, `task check` reads every file too, `roadmap friction`
 reads the result files of a range of tasks. What places a command is its
 subject.
+
+`task touching` and `task deriving` are the rule holding under load.
+Both are asked by cairn and answered by roady, and both sit under
+`task`, because what they are about is tasks — not paths, and not
+records.
 
 **`context` is the exception, and the only one.** It answers "what
 governs this path?" by returning the slice and its rules, the binding
@@ -181,34 +241,56 @@ bin/
 ├── cairn_lib/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
 │   ├── configuration.py  which repository, and where its records are
+│   ├── provider.py       the seam: the two questions roady answers
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   ├── repository.py     what git holds, and the writes
-│   ├── roadmap/          the roadmap group; see doc/roadmap.md
-│   ├── task/             the task group; see doc/task.md
+│   ├── repository.py     what git tracks
 │   ├── adr/              the decision graph; see doc/adr.md
 │   ├── arch/             the slice registries and the traps; see doc/arch.md
-│   ├── context/          the join over all four; see doc/context.md
+│   ├── context/          the join, over three groups and the seam
 │   └── guard/            the tool hook; see doc/guard.md
-├── doc/                  one reference file per group
-└── tests/                unittest, no third-party test dependency
+├── roady                 entry point: sys.path, then roady_lib.cli.main
+├── roady_lib/
+│   ├── cli.py            prog="roady"; registers the groups; catches RoadyError
+│   ├── configuration.py  which repository, the store, the identity
+│   ├── errors.py         RoadyError, the base every group raises under
+│   ├── exits.py          EXIT_OK, EXIT_ERROR
+│   ├── globs.py          could this glob and this path share a file
+│   ├── repository.py     what git holds, and the writes
+│   ├── roadmap/          the roadmap group; see doc/roadmap.md
+│   └── task/             the task group; see doc/task.md
+├── doc/                  one reference file per group, for both tools
+├── tests/                cairn's suite
+└── roady_tests/          roady's suite
 ```
 
-`repository.py` belongs to no group: every git call this tool makes goes
-through it — reading what is tracked, what every branch and working tree
-holds, which branch is checked out where, what the branch carries and
-what is uncommitted, and writing a rename, a staged file and an amend.
-It never
-reads an exit code as an answer; `task/hook.py` is the one place that
-needs one, and says so.
+**Four things appear twice, and that is the design.** `errors.py`,
+`exits.py`, `repository.py` and the glob matcher — `adr/globs.py` here,
+`globs.py` there — are conventions and plumbing, not shared code: a
+library between two products that ship separately is a third thing to
+version, and the moment it exists both tools acquire a dependency
+neither wanted. Each copy holds only what its own tool uses: cairn's
+`repository.py` is `tracked_files` and nothing else, and roady's glob
+matcher drops the half that asks whether a glob covers one exact file,
+which only `adr check` needs. If a module appears that both tools
+import, the split has not happened.
+
+`repository.py` belongs to no group: every git call a tool makes goes
+through it. roady's reads what is tracked, what every branch and working
+tree holds, which branch is checked out where, what the branch carries
+and what is uncommitted, and writes a rename, a staged file and an
+amend; cairn's asks one question, what is tracked, because no question
+about a decision or a slice needs the rest. Neither reads an exit code
+as an answer; `roady_lib/task/hook.py` is the one place that needs one,
+and says so.
 
 The plural readers are there because the maintainer drives three
 worktrees over one `.git`. Two questions the board asks reach past this
 checkout — is this id free, and who is holding that task — and for both
 the answer one working tree can give on its own is the wrong one.
 
-`cairn_lib` rather than `cairn`, because the package cannot share a name
-with the executable beside it.
+`cairn_lib` and `roady_lib` rather than `cairn` and `roady`, because a
+package cannot share a name with the executable beside it.
 
 Adding a **command** to a group is one `add_parser` call plus a handler
 inside that group. Adding a **group** is one module exposing

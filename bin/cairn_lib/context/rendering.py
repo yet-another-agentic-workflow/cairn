@@ -143,13 +143,11 @@ def _trap_values(traps: Sequence[tuple[Trap, tuple[str, ...]]]
 def _task_values(tasks) -> list[str]:
     if not tasks:
         return []
-    widths = _widths([(touch.task.id, touch.task.status)
-                      for touch in tasks])
+    widths = _widths([(touch.id, touch.status) for touch in tasks])
     written: list[str] = []
     for touch in tasks:
-        written.extend(_wrapped(_columns((touch.task.id,
-                                          touch.task.status), widths),
-                                touch.task.title))
+        written.extend(_wrapped(_columns((touch.id, touch.status),
+                                         widths), touch.title))
     return written
 
 
@@ -196,8 +194,8 @@ def _answer_payload(answer: Answer) -> dict:
                    "title": trap.title, "link": trap.link,
                    "binds": list(trap.binds), "matched": list(globs)}
                   for trap, globs in answer.traps],
-        "tasks": [{"id": touch.task.id, "status": touch.task.status,
-                   "title": touch.task.title, "path": touch.task.path,
+        "tasks": [{"id": touch.id, "status": touch.status,
+                   "title": touch.title, "path": touch.path,
                    "matched": list(touch.matched)}
                   for touch in answer.tasks],
         "read_next": list(answer.read_next),

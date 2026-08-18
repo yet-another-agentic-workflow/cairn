@@ -155,21 +155,27 @@ where their subject is already documented — the architecture pages, one
 claim per heading — so most files are governed by a slice and a decision
 and by no trap at all.
 
-### How a task is matched
+### How a task is matched, and who matches it
 
-Every unfinished task's `10-description.md` and `30-plan.md` are read,
-the path-like tokens are pulled out of them, and each is matched against
-the query the same way a `binds` glob is. Done, cancelled and deprecated
-tasks are not scanned: they are not work anyone is in the middle of.
+**cairn does not hold the tasks.** The `tasks` section is roady's
+answer, obtained by running one command:
 
-**It is a scan, not a field.** A `touches:` field was weighed and
-rejected — it would be empty for every task written before it, which is
-all of them, and only as true as the last edit. The scan needs no
-backfill and is honest today.
+```sh
+roady task touching <path>... --json --roadmap <store>
+```
 
-It over-returns. A plan quoting a broad glob puts its task in the answer
-for a whole directory, which costs a read; `--json` names the token that
-matched, so a reader can dismiss it in one look.
+`.cairn/cairn.yml` names the provider and the store; every queried path
+goes in one call, because the store is read once however many are asked
+about. What the scan does is
+[`roady task touching`](task.md#task-touching)'s to describe: it reads
+what each unfinished task *says*, and it over-returns rather than
+missing a collision.
+
+**A missing provider costs this section and nothing else.** If roady is
+not installed, exits non-zero or prints something unreadable, the other
+four sections are printed and a warning goes to stderr. A tool that died
+because an optional neighbour was absent would be worse than one that
+says which section is missing and why.
 
 ### `--json`
 
@@ -218,8 +224,7 @@ is the other groups'. What it calls:
 | `Corpus.binding`          | `adr/model.py` — `adr for` calls the same one |
 | `load_architecture`       | `arch/loading.py`, traps included     |
 | `Architecture.owning` / `.overlapping` | `arch/model.py` — `arch check` uses the first |
-| `load_roadmap`            | `roadmap/loading.py`                  |
-| `mentions` / `touching`   | `roadmap/touching.py`                 |
+| `touching`                | `provider.py` — one `roady` call, not an import |
 
 ## Exit codes
 

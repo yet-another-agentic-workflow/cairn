@@ -21,7 +21,8 @@ bin/cairn adr --help
 Every command takes `--json`. No command takes a corpus directory: the
 records are this repository's, `for` and `check` join them against what
 git tracks here, and the conventions being enforced are this
-repository's own — the same reason `cairn task` has no `--roadmap`.
+repository's own — the same reason roady's writing commands take no
+`--roadmap`.
 
 All five read one corpus through the same loader, so they agree on what
 a record is, which fields it has, and which of them are edges. The edge
@@ -90,8 +91,8 @@ bin/cairn adr graph P001
 bin/cairn adr graph adr-0012 --json
 ```
 
-Every edge kind, in both directions, plus the roadmap tasks at the far
-end of `derives_from`:
+Every edge kind, in both directions, plus the tasks at the far end of
+`derives_from`:
 
 ```text
 ADR-0012  The change log records only what the server must know
@@ -122,8 +123,12 @@ command, so an agent reading a file directly does not conclude that
 nothing points at it.
 
 **`tasks` is the other end of `derives_from`.** A principle names no
-task; the task carries `derives_from: [P00N]` in its `00-meta.yml`. This
-is the only command that loads the roadmap, because 111 metadata files
+task; the task carries `derives_from: [P00N]` in its `00-meta.yml`,
+which is roady's file rather than cairn's — so this section is
+[`roady task deriving`](task.md#task-deriving)'s answer, run as a
+command. A provider that is absent costs this section and warns on
+stderr; every edge above it is computed here either way. It is the only
+command in this group that asks, because 111 metadata files
 are not free and `for` and `check` are the two that run often.
 
 An edge naming a record that is not there is still listed, as
@@ -221,7 +226,7 @@ edge is for.
 
 `.githooks/pre-commit` runs `task check` and then this, so a broken
 graph cannot reach a commit unnoticed. Turning the hook on is once per
-clone and is `bin/cairn task check --install-hook`; both checks come
+clone and is `bin/roady task check --install-hook`; both checks come
 with it.
 
 That means a record mid-edit refuses every commit, not only one that
@@ -286,7 +291,7 @@ bin/cairn_lib/adr/
 ```
 
 The split is by concern rather than by command, because the queries
-share a loader, a model and the glob matcher — the same shape the
+share a loader, a model and the glob matcher — the same shape roady's
 roadmap group has.
 
 `Record` names the fields the commands reason about and keeps the whole

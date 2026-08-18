@@ -1,4 +1,4 @@
-# cairn roadmap
+# roady roadmap
 
 Questions about the backlog in `doc/roadmap/`. The group derives its
 answers and never writes a roadmap file; `overview` writes only to
@@ -8,13 +8,13 @@ The overview above this reference is [the toolbox](../../doc/toolbox.md).
 
 | Command                  | Answers                                     |
 | ------------------------ | ------------------------------------------- |
-| `cairn roadmap next`     | "What should I work on next?"               |
-| `cairn roadmap status`   | "Where does every task stand?" (a line each)|
-| `cairn roadmap overview` | "What is on the board?" (`gen/tasks.csv`)   |
+| `roady roadmap next`     | "What should I work on next?"               |
+| `roady roadmap status`   | "Where does every task stand?" (a line each)|
+| `roady roadmap overview` | "What is on the board?" (`gen/tasks.csv`)   |
 
 ```sh
-bin/cairn roadmap --help
-bin/cairn roadmap <command> --roadmap path/to/roadmap
+bin/roady roadmap --help
+bin/roady roadmap <command> --roadmap path/to/roadmap
 ```
 
 Every command reads the roadmap through the same loader, so they agree on
@@ -24,8 +24,8 @@ reporting.
 ## roadmap next
 
 ```sh
-bin/cairn roadmap next
-bin/cairn roadmap next --json
+bin/roady roadmap next
+bin/roady roadmap next --json
 ```
 
 Prints the highest ranked task that nothing is blocking, why it won, and
@@ -136,7 +136,7 @@ deliberately has no skill.
 ## roadmap status
 
 ```sh
-bin/cairn roadmap status [--details] [--sort KEYS] [--quiet]
+bin/roady roadmap status [--details] [--sort KEYS] [--quiet]
 ```
 
 Prints every task as one line — milestone id, task id, status, holder,
@@ -154,11 +154,11 @@ Filtering is `grep`; the command itself only decides what a line says
 (`--details`) and what order the lines come in (`--sort`).
 
 ```sh
-cairn roadmap status | grep ' ready '          # everything ready
-cairn roadmap status | grep '^v1 '             # everything in v1
-cairn roadmap status | grep '^v1 .* ready '    # both at once
-cairn roadmap status | awk '{print $3}' | sort | uniq -c   # counts
-cairn roadmap status | awk '$4 != "-"'         # everything held
+roady roadmap status | grep ' ready '          # everything ready
+roady roadmap status | grep '^v1 '             # everything in v1
+roady roadmap status | grep '^v1 .* ready '    # both at once
+roady roadmap status | awk '{print $3}' | sort | uniq -c   # counts
+roady roadmap status | awk '$4 != "-"'         # everything held
 ```
 
 A task the plan has not placed in a milestone shows `-` in the first
@@ -204,8 +204,8 @@ The cell is never truncated and never contains a space, so it greps
 against a real branch name and `awk` still counts fields:
 
 ```sh
-cairn roadmap status | grep ' F062 '           # who holds this task
-cairn roadmap status | grep agent2             # what that worktree holds
+roady roadmap status | grep ' F062 '           # who holds this task
+roady roadmap status | grep agent2             # what that worktree holds
 ```
 
 Outside a git repository, or with git unavailable or too old to say
@@ -242,7 +242,7 @@ the order is decided — so `next`, `overview` and every `--sort` behave
 exactly as they do without one, and `roadmap status | wc -l` is the one
 count that changes.
 
-Fixing it is a rename, and `bin/cairn task check` reports the same
+Fixing it is a rename, and `bin/roady task check` reports the same
 duplicate as a finding, so the pre-commit hook blocks a commit while it
 stands.
 
@@ -278,8 +278,8 @@ The marker is one character wide as far as the padding is concerned; a
 terminal that renders `⚠` double-width shifts that line's title by one.
 
 ```sh
-cairn roadmap status -d | grep '⚠'             # every ordering problem
-cairn roadmap status -d | grep ' backend '     # backend-only tasks
+roady roadmap status -d | grep '⚠'             # every ordering problem
+roady roadmap status -d | grep ' backend '     # backend-only tasks
 ```
 
 ### roadmap status --sort
@@ -287,10 +287,10 @@ cairn roadmap status -d | grep ' backend '     # backend-only tasks
 `--sort` takes the sort keys, strongest first:
 
 ```sh
-cairn roadmap status --sort milestone,status   # the default
-cairn roadmap status --sort ice                # most valuable first
-cairn roadmap status --sort epic,status        # by subject
-cairn roadmap status -d --sort dependencies    # what can run before what
+roady roadmap status --sort milestone,status   # the default
+roady roadmap status --sort ice                # most valuable first
+roady roadmap status --sort epic,status        # by subject
+roady roadmap status -d --sort dependencies    # what can run before what
 ```
 
 | Key          | Orders by                                          |
@@ -332,7 +332,7 @@ depart from the plan.
 ## roadmap overview
 
 ```sh
-bin/cairn roadmap overview [--output FILE] [--quiet]
+bin/roady roadmap overview [--output FILE] [--quiet]
 ```
 
 Writes every task — all of `00-meta.yml` plus the full
@@ -346,12 +346,12 @@ Warnings go to stderr and the CSV is still written; `--quiet` suppresses
 them.
 
 This command was `bin/task-overview.py` until it moved under `roadmap`.
-`cairn roadmap task-overview` is kept as an alias for the old name.
+`roady roadmap task-overview` is kept as an alias for the old name.
 
 ## Structure
 
 ```text
-bin/cairn_lib/roadmap/
+bin/roady_lib/roadmap/
 ├── model.py       Task, Milestone, Roadmap, status vocabulary
 ├── loading.py     directory -> model, and the errors it raises
 ├── schema.py      schema.yml -> the shape a task is written in
@@ -390,7 +390,7 @@ only needs the board, which is `listing.py`'s job.
 
 `schema.py` reads what `schema.yml` declares — the metadata field order
 and each field's type, the description's headings, the id prefixes — for
-`cairn task new`, which writes a task in that shape rather than carrying
+`roady task new`, which writes a task in that shape rather than carrying
 a copy of it. Every accessor raises `RoadmapError` naming the key it
 wanted: half a metadata file is worse than none, because the half that is
 there looks complete.
@@ -409,4 +409,4 @@ python3 -m unittest discover -s bin/tests
 
 The ranking tests build tasks in memory; the CLI and overview tests write
 a small roadmap to a temporary directory and drive `main()` against it,
-through the top-level parser, as `cairn roadmap <command>`.
+through the top-level parser, as `roady roadmap <command>`.

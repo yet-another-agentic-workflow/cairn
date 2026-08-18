@@ -142,7 +142,7 @@ everything it earned — not one artefact and a promise:
 | --- | --- | --- |
 | `doc/principles/` | the frame other decisions fall out of | `doc/adr/00-RULES.md` |
 | `doc/adr/` | a question settled at a stated cost | `doc/adr/00-RULES.md` |
-| the roadmap | the work it implies | `task-create`; the id comes from `bin/cairn task new` and is never chosen |
+| the roadmap | the work it implies | `task-create`; the id comes from `bin/roady task new` and is never chosen |
 | `doc/design-notes/` | the frame, where the session produced one | `doc/design-notes/00-RULES.md` |
 
 Where the session produced only work, the tasks are the whole output and

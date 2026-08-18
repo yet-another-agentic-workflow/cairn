@@ -119,17 +119,11 @@ class DefaultsTest(ConfigurationTestCase):
 
         self.assertEqual(found.adr / "schema.yml", found.adr_schema)
 
-    def test_the_overview_follows_the_store_when_it_is_not_declared(self):
+    def test_the_roadmap_is_a_provider_and_a_store(self):
         found = self.configuration("roadmap:\n  store: plan\n")
 
-        self.assertEqual(found.root / "plan" / "gen" / "tasks.csv",
-                         found.overview)
-
-    def test_a_declared_overview_is_taken_as_it_is_written(self):
-        found = self.configuration("output:\n  overview: gen/tasks.csv\n")
-
-        self.assertEqual(found.root / "gen" / "tasks.csv",
-                         found.overview)
+        self.assertEqual("roady", found.roadmap_provider)
+        self.assertEqual(found.root / "plan", found.roadmap_store)
 
 
 class PathTest(ConfigurationTestCase):

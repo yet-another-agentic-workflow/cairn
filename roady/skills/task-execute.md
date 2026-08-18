@@ -24,7 +24,7 @@ have to exist, which is the case that matters: the file you are about to
 add is a valid question. It names what to open next rather than inlining
 it, so the pages below and the ones it prints are the reading.
 
-`bin/cairn task path <ID>` prints the task's directory. A `ready` task
+`bin/roady task path <ID>` prints the task's directory. A `ready` task
 sits in the working set, at the top of `tasks/`; do not assume the tier,
 and never write the path into a file.
 
@@ -78,10 +78,10 @@ A `ready` task is already in the working set, so it does not move. A
 `backlog` task executed without a separate prepare pass does:
 
 ```sh
-bin/cairn task organize <ID>     # backlog/ -> the top level
+bin/roady task organize <ID>     # backlog/ -> the top level
 ```
 
-That move and the status edit belong in one commit — `bin/cairn task
+That move and the status edit belong in one commit — `bin/roady task
 check`, which the pre-commit hook runs, refuses a tree where the two
 disagree.
 
@@ -198,7 +198,7 @@ three edits it makes are one command — so name it rather than leaving
 "and merges" to be worked out:
 
 ```sh
-bin/cairn task accept <ID>
+bin/roady task accept <ID>
 ```
 
 It sets `done`, moves the directory into `tasks/archive/` and folds both

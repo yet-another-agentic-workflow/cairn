@@ -7,6 +7,10 @@ Backward, every ``bin/cairn`` invocation the page carries names a
 command that exists, so a renamed or withdrawn command cannot leave a
 row behind that still reads as true.
 
+The page is shared with roady and each suite reads its own half: this
+one is blind to every ``bin/roady`` row, and roady's is blind to these.
+Neither tool imports the other, here least of all.
+
 A group that registers no subcommand is read as a bare verb: what
 follows it is an argument, so ``bin/cairn <group>`` is the invocation a
 row has to carry, and the token after it is not asked to resolve.
@@ -43,9 +47,12 @@ from cairn_lib.configuration import for_directory  # noqa: E402
 HERE = for_directory(Path(__file__))
 TOOLBOX = HERE.root / "doc" / "toolbox.md"
 
-REFERENCE_PAGES = ("bin/doc/roadmap.md",
-                   "bin/doc/task.md",
-                   "bin/doc/adr.md",
+# What this tool is typed as, and the pages its rows point at. roady
+# has a file of the same shape beside its own suite: one page, two
+# parser trees, and neither suite imports the other tool.
+TOOL = "bin/cairn"
+
+REFERENCE_PAGES = ("bin/doc/adr.md",
                    "bin/doc/arch.md",
                    "bin/doc/context.md",
                    "bin/doc/guard.md")
@@ -54,7 +61,8 @@ REFERENCE_PAGES = ("bin/doc/roadmap.md",
 # stops at the first flag, pipe or placeholder, so
 # ``bin/cairn roadmap status -d | grep '⚠'`` yields ("roadmap", "status")
 # and ``bin/cairn task --help`` yields nothing.
-INVOCATION = re.compile(r"bin/cairn[ \t]+([a-z][\w-]*)[ \t]+([a-z][\w-]*)")
+INVOCATION = re.compile(
+    rf"{re.escape(TOOL)}[ \t]+([a-z][\w-]*)[ \t]+([a-z][\w-]*)")
 
 
 def toolbox_text() -> str:
@@ -99,9 +107,9 @@ def shipped_invocations() -> list[str]:
     for group, group_parser in canonical(build_parser()):
         commands = [command for command, _ in canonical(group_parser)]
         if not commands:
-            found.append(f"bin/cairn {group}")
+            found.append(f"{TOOL} {group}")
             continue
-        found.extend(f"bin/cairn {group} {command}"
+        found.extend(f"{TOOL} {group} {command}"
                      for command in commands)
     return found
 
@@ -143,7 +151,7 @@ class EveryCommandHasARowTest(unittest.TestCase):
 
     def test_a_bare_verb_is_asked_for_a_row_of_its_own(self):
         """The group with no subcommand is the one this would miss."""
-        self.assertIn("bin/cairn context", shipped_invocations())
+        self.assertIn(f"{TOOL} context", shipped_invocations())
 
 
 class EveryRowNamesARealCommandTest(unittest.TestCase):
