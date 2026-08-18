@@ -86,5 +86,5 @@ arbeit:                doc/roadmap/tasks/
 alles_andere:          "hier, oder nirgends"
 ```
 
-See [P002](../principles/P002-four-kinds-of-content.md) for deciding which
+See [P002](../../roady/doc/principles/P002-four-kinds-of-content.md) for deciding which
 of those a piece of knowledge is.

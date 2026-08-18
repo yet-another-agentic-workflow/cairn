@@ -2,193 +2,165 @@
 applyTo: "**"
 ---
 
-# keepclone
+# cairn and roady
 
-An offline-first, self-hosted notes app (a Google Keep alternative).
+Two command line tools over the records a project keeps.
 
 ```
-frontend/   Flutter client (Android, web, Linux desktop)
-backend/    Sync server (Spring Boot + Kotlin + Postgres)
+bin/            cairn: the decisions, the registries, the traps, and what
+                governs a path
+roady/bin/      roady: the work records — planned, in progress, done
 ```
 
-Stack-specific rules live in `frontend/CLAUDE.md` and `backend/CLAUDE.md`.
-Those load when you open files in those directories — read the relevant one
-before working there rather than assuming this file is the whole story.
+They ship separately and neither imports the other. `roady/CLAUDE.md`
+carries what is roady's alone; read it before working under `roady/`.
 
 ## The one property everything rests on
 
-**The server never reads note content** (ADR-0001). It stores, orders and
-distributes opaque blobs: `content_json` is ciphertext, to be handed back
-verbatim and never parsed, validated, transformed, indexed or logged.
-Anything that needs the plaintext — search, merge, a preview, a migration —
-belongs on the client.
+**A tool narrows; an agent argues** ([P001](doc/principles/P001-tool-narrows-agent-argues.md)).
+Every command here exists because the answer is deterministic and an
+agent working it out by reasoning would be slower, dearer and sometimes
+wrong. A command that needs judgement is the wrong command; a rule an
+agent keeps breaking becomes a guard
+([P003](doc/principles/P003-repeated-violation-becomes-a-guard.md)).
 
 ## Start here
 
 - **`bin/cairn context <path>`** — everything that governs the file you
-  are about to change: its slice and what that slice may reach, the
-  decisions that bind it, the traps aimed at it, and the unfinished
-  tasks already in it. Run it first; the pages below are what it names
-- `README.md` — what this is and an index of where to find what
-- `doc/adr/` — decisions that are settled, and why (start at its README)
+  are about to change. Run it first; the pages below are what it names
+- `README.md` — what cairn is, the configuration, the seam, the tree
+- `roady/README.md` — the same for roady
+- `doc/toolbox.md` — which command answers which question
+- `doc/reference/` — one page per group: how each command works
 - `doc/principles/` — the frames decisions fall out of; few, and binding
 - `doc/design-notes/` — thinking that has not settled; each note ends in
   the principles, decisions and tasks it produced, and what stayed open
-- `doc/architecture.md` — the system: data model, sync protocol, wire
-  contract. An index; each scope has its own file under `doc/architecture/`
-- `doc/prototype.md` — product scope, and what is deliberately out of it
-- `doc/security.md` — the threat model and what the server can learn
-- `doc/encryption.md` — the key hierarchy, and what wraps what
-- `doc/recovery.md` — how an account survives a lost device
-- `doc/roadmap/` — the single backlog, and in `instructions.md` the workflow
-  it runs on (`bin/roady roadmap status`)
-- `frontend/doc/architecture.md`, `backend/doc/architecture.md` — how each
-  component is built; both are indexes into an `architecture/` folder beside
-  them
-
-Cross-cutting design lives at the repo root because nearly every decision
-here spans both sides of the wire; the sync model is described once, in
-`doc/architecture.md`. Component docs cover only what is local to that
-stack.
+- `doc/adr/` — decisions of cairn's own. None yet; the format and the
+  rules are here, and they are what `adr check` reads a project's by
+- `skills/` — one file per activity upstream of a task; `roady/skills/`
+  has the task activities themselves
 
 ## Commands
 
-Each side has its own toolchain; the component `CLAUDE.md` files carry the
-rest. From the repo root:
-
 ```bash
-cd backend  && ./gradlew test        # unit + integration; needs a Docker daemon
-cd frontend && fvm dart format .
-cd frontend && fvm dart run build_runner build --delete-conflicting-outputs
-cd frontend && fvm flutter analyze   # must be clean before a change is done
-cd frontend && fvm flutter test      # unit + widget + integration tests
+python3 -m unittest discover -s bin/tests            # cairn's suite
+cd roady && python3 -m unittest discover -s bin/tests  # roady's suite
+bin/cairn adr check                                  # cairn's own records
+roady/bin/roady roadmap next                         # what to work on next
 ```
 
-`doc/toolbox.md` is the full list — every command run here, the question
-it answers and who reaches for it. A command without a row there is not
-shipped.
-
-A `PreToolUse` hook refuses a Bash call that runs the toolchain any other
-way; `bin/doc/guard.md` says what it refuses and what it does not.
-
-The full stack comes up from `backend/` with `docker compose up --build -d`,
-on `:8080`. Two checks run by hand against a running stack and belong to no
-test task: `backend/tool/smoke_test.py` over HTTP, and
-`frontend/tool/golden_path_check.py` on a connected device.
+The fixture projects under `bin/tests/project/` and
+`roady/bin/tests/project/` are complete repositories. Run a command
+there to see what it answers; they are the only projects these tools
+ship with.
 
 ## Interaction
 
-- **The user is an experienced developer.** Skip the basics. Explain language
-  mechanics only where they bear on the code.
-- **Answer in structure, not in prose.** YAML blocks, tables and short lists
-  read faster than paragraphs; keep prose for what structure cannot carry —
-  a trade-off, a diagnosis, a "why not". They read YAML and code fluently.
-- **Draw, and say which language you are drawing in.** A diagram is a wire
-  format, not an artifact: ASCII in the terminal beats a generated file.
-  Tag it with its type — CD, OD, SD, SC — so it is clear what it claims.
+- **The user is an experienced developer.** Skip the basics.
+- **Answer in structure, not in prose.** YAML blocks, tables and short
+  lists read faster than paragraphs; keep prose for what structure
+  cannot carry — a trade-off, a diagnosis, a "why not".
+- **Draw, and say which language you are drawing in.** A diagram is a
+  wire format, not an artifact: ASCII in the terminal beats a generated
+  file. Tag it with its type — CD, OD, SD, SC.
 - **Present real decisions as decisions.** Where a fork has genuine
   trade-offs, give 2-4 options with honest pros and cons plus a clear
-  recommendation, rather than choosing silently. Where there is an obvious
-  default, take it and say so.
-- **Ground product claims in how Google Keep actually behaves**, since that
-  is the reference this app is measured against.
-- **Ask when a request is ambiguous**, particularly about intended behavior.
-- **Explain what a new dependency buys** — and what it costs — before adding
-  it.
+  recommendation, rather than choosing silently. Where there is an
+  obvious default, take it and say so.
+- **Ask when a request is ambiguous**, particularly about intended
+  behaviour.
+- **Explain what a new dependency buys** — and what it costs. These
+  tools depend on Python 3, PyYAML and git, and adding a fourth is a
+  decision, not a convenience.
 
 ## Code quality
 
-- **Vertical slices.** Reduce complexity by proper scoping and reduced
-  cross-cutting dependencies (think DDD) and inside a slice by layering.
-  Which slices there are, what each owns and the port every dependency
-  goes through is data, not prose: `frontend/doc/slices/` and
-  `backend/doc/slices/`, checked by `bin/cairn arch check`.
-- **Separation of concerns.** UI logic out of business logic, business logic
-  out of storage.
-- **Meaningful names, no abbreviations.** One concept keeps one name across
-  layers, from database column to wire field.
+- **One module per concern, and say the concern in the docstring.**
+  Every module here opens with what it is for and what it refuses to do;
+  a module whose docstring cannot be written has not been scoped.
+- **Separation of concerns.** A loader reads, a model holds, a checker
+  judges, a cli prints. Nothing prints from a loader.
+- **Meaningful names, no abbreviations.** One concept keeps one name.
 - **Simple over clever.** Clever code bills the next reader.
 - **Short, single-purpose functions**, ideally under 20 lines.
-- **80-character lines**, both Dart and Kotlin.
-- **Handle errors; never fail silently.** Decide what should happen. Being
-  offline is an expected state in this project, not an error to surface.
-- **Immutable by default.**
-- **Build for testability.** Inject dependencies so they can be faked; a
-  class that reaches for a global cannot be tested.
+- **80-character lines.**
+- **Handle errors; never fail silently.** A group raises its own error
+  type under the tool's base, and the entry point is what prints it.
+- **Immutable by default.** Frozen dataclasses for everything read.
+- **Build for testability.** Every loader takes what it reads as an
+  argument. A module that discovered its own paths could not be pointed
+  at a fixture, which is how these suites work.
+- **No third-party test dependency.** `unittest`, and hand-written
+  fixtures.
 
 ## Testing
 
-- **Arrange-Act-Assert** (or Given-When-Then).
-- **Prefer hand-written fakes over mocking frameworks.** Both sides of this
-  repo do; match it.
-- **Name tests after the behavior**, not the method: "a replayed push stores
-  nothing new", not "testPush2".
-- **Test the contract, not the internals.** Prefer driving the real boundary
-  — an HTTP endpoint, a widget — over calling private methods.
-- Cover domain logic, data access, and state management well.
+- **Arrange-Act-Assert.**
+- **Name tests after the behaviour**, not the method: "a glob that
+  matches no tracked file is a finding", not "test_check_3".
+- **Test the contract, not the internals.** Drive the real entry point
+  where the answer is a command's.
+- **A fixture project, never this repository.** A test that reads "the
+  repository it is run in" is a dependency on whatever project the tool
+  grew up in.
 - **Run the tests before claiming something works**, and report failures
   with their output rather than summarizing them away.
 
 ## Documentation
 
-- **Funnel information.** Instead of single huge files, prefer dedicated scoped
-  files that are indexed and that allow finding and retrieving relevant context.
-- **Explain WHY, not WHAT.** The code already shows what it does; a comment
+- **Funnel information.** Scoped files, indexed, over one large page.
+- **Explain WHY, not WHAT.** The code shows what it does; a comment
   earns its place by giving the reason or the constraint.
-- **Document the surprise.** If something took real effort to work out, put
-  that where the next person will look for it: a heading stating the claim
-  on the page its subject already has, a `trap:` block naming the code paths
-  it is about, then the prose. `doc/architecture/traps/schema.yml` is the
-  format and `bin/cairn context <path>` is what hands it to the next
-  reader.
-- **Write for the next reader, not the reviewer.** Never leave comments that
-  narrate the change ("now uses X", "fixed to handle Y") — they are noise
-  the moment they merge.
-- **Keep docs true.** When behavior changes, fix the doc describing it in
-  the same pass. A confidently wrong doc is worse than none.
-- Document public APIs: what they expect, return, and throw.
+- **Document the surprise** where the next reader will look for it: a
+  heading stating the claim on the page its subject already has, a
+  `trap:` block naming the code it is about, then the prose.
+- **Write for the next reader, not the reviewer.** Never leave comments
+  that narrate the change ("now uses X", "fixed to handle Y").
+- **Keep docs true.** When behaviour changes, fix the doc describing it
+  in the same pass. A confidently wrong doc is worse than none.
 
 ## Decisions (ADRs)
 
 Settled decisions live in `doc/adr/`, one numbered file each, indexed in
-`doc/adr/README.md`; the frames they fall out of are in `doc/principles/`.
-Read the index before starting work — every change has to leave the
-recorded decisions intact, whatever part of the system it touches.
+`doc/adr/README.md`; the frames they fall out of are in
+`doc/principles/`. cairn has no decisions of its own yet — what is here
+is the format, and it is the same format `adr check` reads a project's
+records by.
 
 - **`doc/adr/00-RULES.md` governs both directories** — how a record is
-  edited and what that obliges elsewhere, the four edges, the rule that a
-  reverse edge is never written, and what an agent may change on its own.
-  Read it before writing a decision down, not before reading one.
+  edited and what that obliges elsewhere, the four edges, the rule that
+  a reverse edge is never written.
 - **`doc/adr/schema.yml` is the record format**, and `doc/areas.yml` the
   `area` vocabulary both directories and the design notes share.
-- **`bin/cairn adr for <path>` says which decisions bind a path**, so the
-  ones governing the file you are about to change are a command rather
-  than a search; `adr graph <id>` adds the edges in both directions.
+- **`bin/cairn adr for <path>` says which decisions bind a path.**
 
 ## Roadmap
 
-`doc/roadmap/` is the backlog and the only record of what is planned.
-`doc/roadmap/instructions.md` is the workflow it runs on — read it before
-creating, preparing or finishing a task, not only before browsing one.
+The board is not in this repository. `../cairn-roadmap` is the store,
+read and written by roady:
 
-- **A task is a directory**, `<id>-<slug>/`, in one of three tiers under
-  `tasks/`: the working set at the top, `backlog/`, and `archive/` for what
-  is finished. The status lives in its `00-meta.yml` and the tier follows
-  from it — `bin/roady task organize` moves the directory in the same commit
-  as the status edit. Reference a task by its id, never by its path.
-- **`doc/roadmap/00-RULES.md` governs the roadmap itself** — how tasks are
-  referenced, how ids are allocated, what the tooling may not do. Read it
-  before changing the roadmap's structure, not before working a task.
-- **`bin/roady roadmap` is read-only by design** (`status`, `next`).
-  It reports the board and never writes it — task files are edited by hand.
-- **Follow the skill that matches the activity.** `doc/roadmap/skills/` has
+```bash
+roady/bin/roady roadmap status
+roady/bin/roady roadmap next
+roady/bin/roady task path T024
+```
+
+- **A task is a directory**, `<id>-<slug>/`, in one of three tiers. The
+  status lives in its `00-meta.yml` and the tier follows from it —
+  `roady task organize` moves the directory in the same commit as the
+  status edit. Reference a task by its id, never by its path.
+- **The store carries its own rules.** `00-RULES.md` and
+  `instructions.md` are in `../cairn-roadmap`, beside the schema every
+  record there is read against.
+- **Follow the skill that matches the activity.** `roady/skills/` has
   one file per task activity — create, prepare, execute, split, update —
-  and `design-sparring.md` for the session upstream of them, where a design
-  question is drawn, argued and closed in records. Accepting a task is the
-  maintainer's step and has no skill.
-- **Long-term knowledge leaves the task.** ADRs, architecture and developer
-  docs hold what outlives the work; the plan, prompt, log and result stay in
-  the task directory.
+  and `skills/design-sparring.md` is the session upstream of them.
+- **Long-term knowledge leaves the task.** Records, documentation and
+  this file hold what outlives the work.
+- **A change spanning two repositories is one commit in each.** The one
+  carrying most of the change takes the `Closes <ID>` footer; the others
+  name the id in the body without a keyword, so a footer scan finds
+  exactly one.
 
 ## Commits
 

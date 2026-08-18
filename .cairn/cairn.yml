@@ -1,0 +1,25 @@
+# Which records this repository keeps, and where.
+#
+# cairn finds this file by walking up from the working directory, the
+# way git finds .git, and reads every location from it. A path is
+# relative to this file's repository unless it is absolute; ~ expands.
+
+records:
+  adr:        doc/adr          # cairn's own decisions, and their schema
+  areas:      doc/areas.yml    # the vocabulary both kinds of record share
+  principles: doc/principles   # P001, P003, P004
+
+# The formats cairn reads a project's architecture against. This
+# repository declares no registry of its own — see the schema — so
+# `arch check` has nothing to answer here. It is a query cairn answers
+# *for a project*, and `bin/tests/project/` is where it is exercised.
+architecture:
+  slices: doc/architecture/slices/schema.yml
+  traps:  doc/architecture/traps/schema.yml
+
+# Where cairn's own work records are. A sibling directory, because a
+# roadmap store is single and shared and never a branch of the thing it
+# describes.
+roadmap:
+  provider: roady
+  store:    ../cairn-roadmap

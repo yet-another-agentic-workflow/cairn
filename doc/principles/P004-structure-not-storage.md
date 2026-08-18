@@ -48,8 +48,9 @@ alternatives:
 #   bin/cairn adr graph P004
 binds:
   - doc/adr/**
-  - doc/principles/**
   - doc/architecture/**
+  - doc/principles/**
+  - roady/doc/principles/**
 ---
 
 # P004 — Structure is the problem, not storage

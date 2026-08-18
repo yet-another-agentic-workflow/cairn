@@ -52,10 +52,10 @@ TOOLBOX = HERE.root / "doc" / "toolbox.md"
 # parser trees, and neither suite imports the other tool.
 TOOL = "bin/cairn"
 
-REFERENCE_PAGES = ("bin/doc/adr.md",
-                   "bin/doc/arch.md",
-                   "bin/doc/context.md",
-                   "bin/doc/guard.md")
+REFERENCE_PAGES = ("reference/adr.md",
+                   "reference/arch.md",
+                   "reference/context.md",
+                   "reference/guard.md")
 
 # ``bin/cairn <group> <command>``, both bare words, on one line. The scan
 # stops at the first flag, pipe or placeholder, so

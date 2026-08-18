@@ -1,0 +1,279 @@
+# The toolbox — roady
+
+Which command answers which question about the **work**: what is
+planned, what is being worked on, what is done. Every command roady
+ships has a row here: what it is for, who reaches for it, and one or
+two invocations you would actually type.
+
+> **This page says what exists and why you would reach for it.
+> `doc/reference/*.md` says how it works.**
+
+So no row enumerates a flag. Parameters appear only inside an example
+you could paste, and a reader who needs to know what a flag does follows
+that row's reference. The two reference pages are
+[`doc/reference/roadmap.md`](reference/roadmap.md) and
+[`doc/reference/task.md`](reference/task.md);
+[`../README.md`](../README.md) covers the tool itself — what to install,
+the command tree, the exit codes.
+
+The project's own records — decisions, slices, traps, and what governs a
+path — are [cairn](../doc/toolbox.md)'s, and a project may adopt either
+tool alone.
+
+**A command without a row here is not shipped.**
+`bin/tests/test_toolbox.py` holds both halves of that: every command in
+the real parser tree has a row, and every `bin/roady` invocation on this
+page names a command that exists. It checks that a row is there. It runs
+nothing.
+
+The rows marked **agent** are as much the point of this page as the rest
+([P001](../../doc/principles/P001-tool-narrows-agent-argues.md)): a command is
+deterministic, fast and costs no tokens, and working the same answer out
+by reasoning is none of the three.
+
+roady needs Python 3 and PyYAML, plus git for the commands that ask what
+the repository holds.
+
+| Question |
+| -------- |
+| [What should I work on, and where does everything stand?](#what-should-i-work-on-and-where-does-everything-stand) |
+| [Where is that task, and how do I make or move one?](#where-is-that-task-and-how-do-i-make-or-move-one) |
+| [Is the board still honest?](#is-the-board-still-honest) |
+| [This task is reviewed: finish it](#this-task-is-reviewed-finish-it) |
+
+---
+
+## What should I work on, and where does everything stand?
+
+### `bin/roady roadmap next`
+
+**Who** both · **Reference**
+[`doc/roadmap.md`](reference/roadmap.md#roadmap-next)
+
+Ranks the whole board — milestone order, then lifecycle status, then the
+milestone's own sequence, then ICE — drops every task with a dependency
+that is not `done`, and names the skill that moves the winner on. An
+agent asked to pick something up otherwise opens every `00-meta.yml` and
+ranks them itself, which is slower and disagrees with the board.
+
+```sh
+bin/roady roadmap next
+bin/roady roadmap next --json
+```
+
+### `bin/roady roadmap status`
+
+**Who** both · **Reference**
+[`doc/roadmap.md`](reference/roadmap.md#roadmap-status)
+
+The whole board, one line per task — milestone, id, status, holder,
+title — so filtering is `grep` and counting is `awk`, and the answer
+costs one command rather than a walk over a hundred `00-meta.yml` files.
+The holder column is derived from branch names across every worktree, so
+"is somebody already on this?" is answered from `main`, before the work
+is merged and without a claim anyone has to remember to release — which
+is not a question this checkout can answer on its own at all.
+
+```sh
+bin/roady roadmap status | grep '^v1 '     # the milestone being worked
+bin/roady roadmap status -d | grep '⚠'     # a prerequisite planned too late
+```
+
+### `bin/roady roadmap overview`
+
+**Who** maintainer · **Reference**
+[`doc/roadmap.md`](reference/roadmap.md#roadmap-overview)
+
+Writes every task's metadata and its whole description to `gen/tasks.csv`
+for the passes a spreadsheet is better at: re-scoring a milestone, or
+reading fifty abstracts in a row. It is the one command in this group
+that writes, and it writes only under `gen/`.
+`bin/roady roadmap task-overview` is the same command under the name it
+had as a script.
+
+```sh
+bin/roady roadmap overview
+bin/roady roadmap overview --output gen/v1.csv
+```
+
+---
+
+---
+
+## Where is that task, and how do I make or move one?
+
+### `bin/roady task new`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/task.md`](reference/task.md#task-new)
+
+Allocates the next free id against every working tree, every local branch
+and every remote-tracking ref, then writes the two files in the shape
+`schema.yml` declares, with every field that needs judgement left empty.
+Three worktrees share one `.git` here, so an id worked out by listing the
+directory you are standing in collides with one worked out next door —
+and the collision stays invisible until the branches meet. It is the half
+of creating a task that has one right answer.
+
+```sh
+bin/roady task new --type B --slug trash-restores-twice \
+    --title "Restore from trash runs twice"
+bin/roady task new --type B --slug trash-restores-twice \
+    --title "Restore from trash runs twice" --dry-run
+```
+
+### `bin/roady task touching <path>`
+
+**Who** agent · **Reference**
+[`doc/task.md`](reference/task.md#task-touching)
+
+Who else is already in this code. It reads what every unfinished task
+*says* — its description and its plan — rather than a field somebody
+would have had to keep true, so it needs no backfill and is honest
+today. Where it is wrong it over-returns, which costs a read rather
+than hiding a collision.
+
+This is the one question cairn asks roady:
+`bin/cairn context <path>` prints the answer as its `tasks` section, by
+running this command. Asked by hand it is the same answer without the
+four other sections.
+
+```sh
+bin/roady task touching frontend/lib/notes
+bin/roady task touching frontend/lib/notes backend/src --json
+```
+
+### `bin/roady task deriving <ID>`
+
+**Who** agent · **Reference**
+[`doc/task.md`](reference/task.md#task-deriving)
+
+What came out of a decision or a principle. Only the forward half of
+that edge is ever written down — the task carries
+`derives_from: [P001]` and the record carries nothing — so the reverse
+is a question about the work records. `bin/cairn adr graph <id>` prints
+it beside the edges it computes itself, by running this command.
+
+```sh
+bin/roady task deriving P001
+bin/roady task deriving ADR-0012 --json
+```
+
+### `bin/roady task path <ID>`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/task.md`](reference/task.md#task-path)
+
+The task's directory, one line and nothing else, so it composes into the
+next command. A task moves tier twice in its life — into the working set
+when it is prepared, into the archive when it is accepted — while its id
+never changes, so an agent that remembers a path is remembering something
+with a short life, and one that guesses a tier guesses wrong. Referencing
+a task by its path is also a finding: see `bin/roady task check` below.
+
+```sh
+bin/roady task path D011
+cat "$(bin/roady task path D011)"/10-description.md
+```
+
+### `bin/roady task place <ID>`
+
+**Who** both · **Reference**
+[`doc/task.md`](reference/task.md#task-place)
+
+A task's milestone is one line in its `00-meta.yml`, and its position is
+one line in that milestone's `tasks:` list. Editing either by hand leaves
+the other behind and the two then disagree silently. The position is the
+half that outranks every score — it is where the plan overrides ICE — so
+a milestone given without one is refused rather than appended.
+
+```sh
+bin/roady task place F014 --milestone v2 --after F026
+bin/roady task place F014 --first        # reorder where it already is
+```
+
+### `bin/roady task organize`
+
+**Who** both · **Reference**
+[`doc/task.md`](reference/task.md#task-organize)
+
+Puts every task in the tier its status implies, with `git mv`, so the
+move is staged alongside the status edit that caused it and lands in one
+commit. Both directions are the same command, because the tier is a
+function of the status rather than of a direction of travel. An agent
+that moves the directory itself gets the rename unstaged and the commit
+refused.
+
+```sh
+bin/roady task organize          # every task that is out of place
+bin/roady task organize F059     # only this one, in either direction
+```
+
+---
+
+---
+
+## Is the board still honest?
+
+### `bin/roady task check`
+
+**Who** both · **Reference**
+[`doc/task.md`](reference/task.md#task-check)
+
+Four rules in one pass: a tracked file naming a task by its path, a task
+outside the tier its status implies, an id two directories claim anywhere
+in the repository, and a task and a milestone that contradict each other.
+Every finding names the command that repairs it. The pre-commit hook runs
+this same check, so running it yourself only moves a refusal earlier,
+where it is cheap — which is the whole reason an agent should run it
+before proposing a commit rather than after one is refused.
+
+```sh
+bin/roady task check
+```
+
+### `bin/roady task check --install-hook`
+
+**Who** maintainer, once per clone · **Reference**
+[`doc/task.md`](reference/task.md#the-hook)
+
+Points `core.hooksPath` at the tracked `.githooks/`, where `pre-commit`
+runs the check above. Turning it on is per clone because that setting is
+git config rather than repository content, so a fresh clone has the hook
+script and not the hook. Worktrees sharing one `.git` are turned on
+together, and running it twice is safe.
+
+```sh
+bin/roady task check --install-hook
+```
+
+---
+
+---
+
+## This task is reviewed: finish it
+
+### `bin/roady task accept <ID>`
+
+**Who** maintainer · **Reference**
+[`doc/task.md`](reference/task.md#task-accept)
+
+The one transition that touches three things at once: `review → done` in
+`00-meta.yml`, the directory into `tasks/archive/`, and both folded onto
+the commit that did the work. The status edit is the one that gets
+forgotten, and by the time it is noticed the branch has usually been
+merged — which costs an interactive rebase plus a hard reset across the
+other worktrees. Every reason it would refuse is answered before the
+first write, so a branch it will not accept is left exactly as it found
+it. The merge is printed rather than run, and nothing here pushes.
+
+Accepting is the maintainer's step and deliberately has no skill, which
+is why `bin/roady roadmap next` reports `human-review` for a task sitting
+in `review`.
+
+```sh
+bin/roady task accept F060
+bin/roady task accept F060 --dry-run
+```
+
+---

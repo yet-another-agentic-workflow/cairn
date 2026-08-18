@@ -3,8 +3,8 @@
 Queries over the decisions in `doc/adr/` and the principles in
 `doc/principles/`. The group derives its answers and writes nothing —
 not a record, not the index, not a cache. Installation and the shape of
-the tool are in [`../README.md`](../README.md).
-The overview above this reference is [the toolbox](../../doc/toolbox.md).
+the tool are in [`../../README.md`](../../README.md).
+The overview above this reference is [the toolbox](../toolbox.md).
 
 | Command                 | Answers                                        |
 | ----------------------- | ---------------------------------------------- |
@@ -125,7 +125,7 @@ nothing points at it.
 **`tasks` is the other end of `derives_from`.** A principle names no
 task; the task carries `derives_from: [P00N]` in its `00-meta.yml`,
 which is roady's file rather than cairn's — so this section is
-[`roady task deriving`](task.md#task-deriving)'s answer, run as a
+[`roady task deriving`](../../roady/doc/reference/task.md#task-deriving)'s answer, run as a
 command. A provider that is absent costs this section and warns on
 stderr; every edge above it is computed here either way. It is the only
 command in this group that asks, because 111 metadata files

@@ -49,8 +49,8 @@ TOOLBOX = HERE.root / "doc" / "toolbox.md"
 # parser trees, and neither suite imports the other tool.
 TOOL = "bin/roady"
 
-REFERENCE_PAGES = ("bin/doc/roadmap.md",
-                   "bin/doc/task.md")
+REFERENCE_PAGES = ("reference/roadmap.md",
+                   "reference/task.md")
 
 # ``bin/roady <group> <command>``, both bare words, on one line. The scan
 # stops at the first flag, pipe or placeholder, so

@@ -6,8 +6,8 @@ and working tree; `new` writes two files, `organize` writes one `git mv`
 per task, `place` writes the milestone and its order together, and
 `accept` makes the whole `review → done` transition and folds it into the
 commit that did the work. Installation and the shape of the tool are in
-[`../README.md`](../README.md).
-The overview above this reference is [the toolbox](../../doc/toolbox.md).
+[`../../README.md`](../../README.md).
+The overview above this reference is [the toolbox](../toolbox.md).
 
 | Command                   | Answers                                     |
 | ------------------------- | ------------------------------------------- |
@@ -39,7 +39,7 @@ never navigation to begin with: the ones this repository had were
 repository-absolute and clickable in no editor.
 
 The rules themselves, the three tiers and why they are not one folder per
-status are in [`doc/roadmap/00-RULES.md`](../../doc/roadmap/00-RULES.md).
+status are in the store's own `00-RULES.md`.
 
 ## task new
 
@@ -130,7 +130,7 @@ values the command knows; thirteen it does not, and it invents none of
 them — a default score is indistinguishable from a judged one, and
 `ai_confidence: 5` on a task nobody has examined defeats the only
 purpose that field has. What each field means is in
-[`task-create`](../../doc/roadmap/skills/task-create.md).
+[`task-create`](../../skills/task-create.md).
 
 The description is the title, then the five headings, each with nothing
 under it.

@@ -22,7 +22,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .configuration import for_directory
+from .configuration import Configuration, ConfigurationError, for_directory
 from .errors import RoadyError
 from .exits import EXIT_ERROR
 from .roadmap import cli as roadmap_cli
@@ -35,11 +35,31 @@ def main(argv: list[str]) -> int:
     """Run one command. Returns the process exit code."""
     arguments = _parse_arguments(argv)
     try:
-        arguments.configuration = for_directory(Path.cwd())
+        arguments.configuration = _configuration(arguments)
         return arguments.run(arguments)
     except (RoadyError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_ERROR
+
+
+def _configuration(arguments) -> Configuration:
+    """The repository's own, or the one ``--roadmap`` implies.
+
+    A project may hold work records without holding roady's
+    configuration: cairn asks ``task touching`` about a store it names
+    on the command line, in a repository that has a ``cairn.yml`` and
+    no ``roady.yml``. The flag is the override, so it is also the
+    fallback — and a command that names no store still fails the way it
+    always did, saying what it looked for.
+    """
+    try:
+        return for_directory(Path.cwd())
+    except ConfigurationError:
+        named = getattr(arguments, "roadmap", None)
+        if named is None:
+            raise
+        store = named.resolve()
+        return Configuration.of(store.parent, {"store": str(store)})
 
 
 def build_parser() -> argparse.ArgumentParser:

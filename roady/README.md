@@ -1,0 +1,188 @@
+# roady
+
+One entry point over the work records a project keeps: what is planned,
+what is being worked on, what is done.
+
+A roady goes ahead and sets the route up. That is what a roadmap is for,
+and the one following it is usually an agent.
+
+The project's **own** records — decisions, principles, slice registries,
+traps, and what governs a path — are not here. They belong to
+[`cairn`](../README.md), which lives in the directory above and ships as
+its own tool: neither imports the other, each has its own configuration
+file, its own conventions and its own test suite, and a project may
+adopt either alone. A project that keeps its plan in Jira wants cairn
+and not this.
+
+It needs Python 3 and PyYAML, plus git — most of what `task` does is a
+question about branches and working trees:
+
+```sh
+pip install pyyaml        # or: apt install python3-yaml
+```
+
+```sh
+bin/roady --help
+bin/roady roadmap next
+bin/roady roadmap status -d
+bin/roady task path F048
+bin/roady task new --type F --slug a-slug --title "A title" --dry-run
+```
+
+| Group     | Reads                                       | Reference |
+| --------- | ------------------------------------------- | --------- |
+| `roadmap` | the store                                    | [doc/reference/roadmap.md](doc/reference/roadmap.md) |
+| `task`    | one task, and every branch, tree and file    | [doc/reference/task.md](doc/reference/task.md) |
+
+Those two are the reference. The overview above them is
+[`doc/toolbox.md`](doc/toolbox.md), and the skills that use them are in
+[`skills/`](skills/).
+
+## The configuration
+
+roady reads the work records of the repository it is **run in**, not of
+the one it is installed in. It finds that repository the way git finds
+`.git`: by walking up from the working directory for `.cairn/roady.yml`.
+One directory, one file per tool, because a repository may hold either
+tool alone.
+
+```yaml
+store:    doc/roadmap
+identity: {name: roady, email: roady@localhost}
+overview:                    # left out: <store>/gen/tasks.csv
+```
+
+A path is relative to the repository root unless it is absolute, and `~`
+expands. A key the tool does not know is refused by name.
+
+`identity` is who roady commits as when it writes to a store of its own.
+`store` may name a directory outside the repository — a store is single
+and shared and never a branch of the thing it describes, which is what
+`../<project>-roadmap` is for.
+
+`--roadmap` overrides the store on the three read-only commands, and is
+also the fallback: asked about a store on the command line, roady
+answers in a repository that has no `roady.yml` at all. That is how
+`cairn context` reaches it.
+
+**This repository has one too**, in `roady/.cairn/`, naming
+`../../cairn-roadmap`.
+
+## The store
+
+A store is a directory, not a branch:
+
+```text
+<store>/
+├── ROADMAP.md              what the store is, and how it is laid out
+├── schema.yml              the format every record is read against
+├── 00-RULES.md             the rules a record is written under
+├── instructions.md         how the board is maintained
+├── epics/                  one directory each
+├── milestones/             one directory each, with the order
+└── tasks/                  one directory per task, in three tiers
+    ├── <id>-<slug>/            the working set
+    ├── backlog/                not started
+    └── archive/                done, deprecated, cancelled
+```
+
+It carries its own schema and its own rules, so it can be read without
+the tool's copy — and so two stores can be at two versions of the format
+without either one being wrong.
+
+## The commit hook
+
+`task check` runs before every commit in the repository whose store it
+is, so a task named by its directory, a task in the wrong tier, an id
+two directories claim, and a task and a milestone that contradict each
+other can none of them reach a commit unnoticed:
+
+```sh
+bin/roady task check --install-hook
+```
+
+Worktrees sharing one `.git` are turned on together.
+
+## The command-tree convention
+
+> Every command sits under the noun it is about.
+
+```text
+roady roadmap  status | next | overview | friction
+roady task     new | path | touching | deriving | organize | check |
+               place | accept
+```
+
+Everything but `roadmap friction` exists today. The planned half is
+recorded here and nowhere else, so that the tasks adding those commands
+do not each invent a shape; `doc/toolbox.md` carries only what ships.
+
+`task touching` and `task deriving` are the convention holding under
+load. Both are asked by cairn and answered here, and both sit under
+`task`, because what they are about is tasks — not paths, and not
+records.
+
+## Structure
+
+```text
+bin/
+├── roady                 entry point: sys.path, then roady_lib.cli.main
+├── roady_lib/
+│   ├── cli.py            prog="roady"; registers the groups; catches RoadyError
+│   ├── configuration.py  which repository, the store, the identity
+│   ├── errors.py         RoadyError, the base every group raises under
+│   ├── exits.py          EXIT_OK, EXIT_ERROR
+│   ├── globs.py          could this glob and this path share a file
+│   ├── repository.py     what git holds, and the writes
+│   ├── roadmap/          the roadmap group; see doc/reference/roadmap.md
+│   └── task/             the task group; see doc/reference/task.md
+└── tests/
+    ├── project/          the fixture store this suite is run against
+    └── test_*.py         unittest, no third-party test dependency
+```
+
+`repository.py` belongs to no group: every git call goes through it —
+what is tracked, what every branch and working tree holds, which branch
+is checked out where, what a branch carries and what is uncommitted, and
+the writes: a rename, a staged file, an amend. It never reads an exit
+code as an answer; `task/hook.py` is the one place that needs one, and
+says so.
+
+The plural readers are there because a maintainer drives several
+worktrees over one `.git`. Two questions the board asks reach past this
+checkout — is this id free, and who is holding that task — and for both
+the answer one working tree can give on its own is the wrong one.
+
+cairn has an `errors.py`, an `exits.py`, a `repository.py` and a glob
+matcher too. They are not shared: a library between two products that
+ship separately is a third thing to version. Each copy holds only what
+its own tool uses.
+
+## Exit codes
+
+| Code | Meaning                                                  |
+| ---- | -------------------------------------------------------- |
+| `0`  | the command succeeded                                     |
+| `1`  | the records could not be read, or the output not written  |
+| `2`  | an answer of the group's own                              |
+
+`roadmap next` returns `2` when it has nothing to recommend, `task
+check` when it found a finding, and `task accept` and `task place` when
+a precondition refuses. All of them are answers rather than failures,
+which is why none is `1` — a script could not otherwise tell "not
+acceptable yet" from "git is missing".
+
+## Tests
+
+```sh
+python3 -m unittest discover -s bin/tests
+```
+
+**`bin/tests/project/` is a store, not a stub.** A schema, an epic, a
+milestone, one task in each of the three tiers, and one task carrying
+`derives_from`. Every test that reads a store reads it, and the command
+tests run *in* it, because the writing commands take no `--roadmap`.
+
+A project's own board is guarded by its own pre-commit hook running
+`roady task check`. That is where "the hook misses `--no-verify`"
+belongs, and it is not this repository.

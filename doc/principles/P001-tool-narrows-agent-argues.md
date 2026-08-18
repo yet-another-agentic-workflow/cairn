@@ -35,7 +35,9 @@ alternatives:
 #   bin/cairn adr graph P001
 binds:
   - bin/**
-  - doc/roadmap/skills/**
+  - roady/bin/**
+  - skills/**
+  - roady/skills/**
 ---
 
 # P001 — Tool narrows, agent argues

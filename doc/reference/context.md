@@ -4,8 +4,8 @@ One query for everything that governs a path: the slice it belongs to
 and what that slice may reach, the decisions and principles that bind
 it, the traps aimed at it, and the unfinished tasks already in it.
 Installation and the shape of the tool are in
-[`../README.md`](../README.md); the overview above this reference is
-[the toolbox](../../doc/toolbox.md).
+[`../../README.md`](../../README.md); the overview above this reference is
+[the toolbox](../toolbox.md).
 
 | Command                  | Answers                                  |
 | ------------------------ | ---------------------------------------- |
@@ -19,7 +19,7 @@ bin/cairn context --help
 the noun that owns the data it reads; this one has four nouns as inputs
 and none of them as its subject — the subject is the path. Filing it
 under any one group would hide it from the other three, and nobody looks
-under `arch` for which tasks touch a file. [`../README.md`](../README.md#the-command-tree-convention)
+under `arch` for which tasks touch a file. [`../../README.md`](../../README.md#the-command-tree-convention)
 argues that and sets the boundary a second exception would have to pass.
 
 **It owns no data.** No loader, no format, no cache, no `--output`.
@@ -167,7 +167,7 @@ roady task touching <path>... --json --roadmap <store>
 `.cairn/cairn.yml` names the provider and the store; every queried path
 goes in one call, because the store is read once however many are asked
 about. What the scan does is
-[`roady task touching`](task.md#task-touching)'s to describe: it reads
+[`roady task touching`](../../roady/doc/reference/task.md#task-touching)'s to describe: it reads
 what each unfinished task *says*, and it over-returns rather than
 missing a collision.
 

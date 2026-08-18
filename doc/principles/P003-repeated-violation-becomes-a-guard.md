@@ -30,7 +30,7 @@ alternatives:
 # Reverse edges are derived, never written:
 #   bin/cairn adr graph P003
 binds:
-  - .claude/**
+  - bin/cairn_lib/guard/**
   - .githooks/**
   - CLAUDE.md
 ---

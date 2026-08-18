@@ -1,0 +1,51 @@
+version: "1.0"
+
+description: >
+  The `area` vocabulary. One value is carried by every decision in
+  doc/adr/, every principle in doc/principles/, and the header of every
+  design note — so one filter reaches all three levels.
+
+  A record has exactly one area. It says which part of this repository
+  the record binds, which is what makes "show me what governs this work"
+  a set operation rather than a search.
+
+  The vocabulary is local, and this one is small because cairn is young:
+  three principles and no decisions of its own yet. P004 says the shape
+  of these records travels to another project and the vocabulary does
+  not. A project cairn is run on keeps its own file and its own values.
+
+###############################################################################
+# The values
+###############################################################################
+
+areas:
+
+  process:
+
+    definition: >
+      How work is run: the roadmap, the skills, the record formats, the
+      guards, and the division of labour between a tool and an agent.
+      Everything cairn is about, until a second value earns its place.
+
+###############################################################################
+# Rules
+###############################################################################
+
+rules:
+
+  one_area_per_record: >
+    A record carries exactly one area. A decision that genuinely spans two
+    was described at the wrong altitude — split it, or pick the one whose
+    readers must not miss it.
+
+  adding_a_value: >
+    Only the maintainer adds a value, and only with a stated reason, the
+    same way a fifth edge kind would need one. A vocabulary with more
+    values than records has stopped narrowing anything.
+
+    An agent that finds no fitting area takes the closest one, says so in
+    its result, and proposes the value it wanted. It never adds it.
+
+  renaming_a_value: >
+    A rename touches every record carrying it and every document quoting
+    the vocabulary. It is a migration, not an edit.

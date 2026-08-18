@@ -1,0 +1,5 @@
+#!/bin/sh
+# Both suites, and the records that bind this repository.
+python3 -m unittest discover -s bin/tests -q || exit 1
+(cd roady && python3 -m unittest discover -s bin/tests -q) || exit 1
+exec bin/cairn adr check

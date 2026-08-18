@@ -6,8 +6,8 @@ One query over the slice registries — `frontend/doc/slices/` and
 and over the traps in the documentation against
 [`doc/architecture/traps/schema.yml`](../../doc/architecture/traps/schema.yml).
 The group writes nothing. Installation and the shape of the tool are in
-[`../README.md`](../README.md); the overview above this reference is
-[the toolbox](../../doc/toolbox.md).
+[`../../README.md`](../../README.md); the overview above this reference is
+[the toolbox](../toolbox.md).
 
 | Command            | Answers                                          |
 | ------------------ | ------------------------------------------------ |
@@ -107,7 +107,7 @@ An import inside its own slice is not a crossing and is not recorded:
 **A crossing with no import statement.** `sync` writes
 `accounts.last_seq` in plain SQL, under the account's advisory lock. No
 field can hold it and no scan can find it, which is why it is written on
-[`backend/doc/slices/sync/sync.md`](../../backend/doc/slices/sync/sync.md).
+the slice's own page.
 
 **A fully qualified name in prose.** Both patterns are anchored at the
 start of a line. The KDoc in `account/KeyMaterial.kt` names

@@ -3,8 +3,8 @@
 Questions about the backlog in `doc/roadmap/`. The group derives its
 answers and never writes a roadmap file; `overview` writes only to
 `gen/`. Installation and the shape of the tool are in
-[`../README.md`](../README.md).
-The overview above this reference is [the toolbox](../../doc/toolbox.md).
+[`../../README.md`](../../README.md).
+The overview above this reference is [the toolbox](../toolbox.md).
 
 | Command                  | Answers                                     |
 | ------------------------ | ------------------------------------------- |

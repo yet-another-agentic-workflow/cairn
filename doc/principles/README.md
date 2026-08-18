@@ -16,7 +16,7 @@ settled yet.
 | # | Principle | Area | Status |
 |---|---|---|---|
 | [P001](P001-tool-narrows-agent-argues.md) | Tool narrows, agent argues | Process | Accepted |
-| [P002](P002-four-kinds-of-content.md) | Four kinds of content, four homes | Process | Accepted |
+| [P002](../../roady/doc/principles/P002-four-kinds-of-content.md) | Four kinds of content, four homes | Process | Accepted |
 | [P003](P003-repeated-violation-becomes-a-guard.md) | An instruction violated twice becomes a guard | Process | Accepted |
 | [P004](P004-structure-not-storage.md) | Structure is the problem, not storage | Process | Accepted |
 
@@ -44,7 +44,7 @@ What has since been added around them is the schema itself, the `area`
 vocabulary in [`doc/areas.yml`](../areas.yml), the rules in
 [`doc/adr/00-RULES.md`](../adr/00-RULES.md), and the queries —
 `bin/cairn adr`, whose reference is
-[`bin/doc/adr.md`](../../bin/doc/adr.md).
+[`bin/doc/adr.md`](../reference/adr.md).
 
 A principle names no task. `derives:` used to list what each one produced,
 which is a reverse edge; the tasks carry `derives_from:` instead, and
