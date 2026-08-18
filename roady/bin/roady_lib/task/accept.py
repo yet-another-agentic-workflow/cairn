@@ -25,10 +25,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import Sequence
 
+from ..configuration import Identity
 from ..repository import (
     Commit,
-    amend_head,
+    commit,
     commits_ahead,
     commits_behind,
     current_branch,
@@ -87,6 +89,7 @@ class Acceptance:
     """The transition to make, decided before anything is written."""
 
     task_id: str
+    title: str
     previous_status: str
     status: str
     source: str
@@ -169,6 +172,7 @@ def plan(task: Task, state: BranchState) -> Acceptance:
     destination = PurePosixPath(TASKS_DIRECTORY, tier, task.name)
     return Acceptance(
         task_id=task.id,
+        title=task.title,
         previous_status=task.status,
         status=FINISHED_STATUS,
         source=task.path,
@@ -207,8 +211,9 @@ def next_commands(acceptance: Acceptance) -> tuple[str, ...]:
     return (merge,)
 
 
-def perform(roadmap: Roadmap, acceptance: Acceptance) -> str:
-    """Make the transition, and fold it into the tip commit.
+def perform(roadmap: Roadmap, acceptance: Acceptance,
+            identity: Identity, work: Sequence[str] = ()) -> str:
+    """Make the transition, and commit it in the store.
 
     The order is forced, not preferred. ``organize`` derives a task's
     destination from the status **as loaded**, so a roadmap read before
@@ -218,18 +223,24 @@ def perform(roadmap: Roadmap, acceptance: Acceptance) -> str:
     index entry that still holds the old content, so the edit needs its
     own staging afterwards.
 
+    **It commits rather than amends.** The store is a repository of its
+    own, and the commit that did the work is in another one — there is
+    nothing here to fold the transition into. What joins them is what
+    this commit records: the work's shas, given as ``--sha``.
+
     Args:
-        roadmap: the loaded roadmap, in the git working tree to write
-            in.
+        roadmap: the loaded roadmap, in the store to write in.
         acceptance: the transition to make.
+        identity: who the store's commits are made by.
+        work: the commits that did the work, as ``<repo>@<sha>``.
 
     Returns:
-        The hash of the amended commit.
+        The hash of the commit written in the store.
 
     Raises:
         TaskError: the metadata file does not hold one status line.
-        RoadyError: git refused the move, the staging or the amend. The
-            edit and the rename are left staged where they are: the
+        RoadyError: git refused the move, the staging or the commit.
+            The edit and the rename are left staged where they are: the
             partial state is the one the maintainer finishes by hand,
             and code running after something already went wrong is code
             nobody has run.
@@ -239,7 +250,25 @@ def perform(roadmap: Roadmap, acceptance: Acceptance) -> str:
     organize(load_roadmap(roadmap.root), (acceptance.task_id,))
     stage(roadmap.root,
           roadmap.root / acceptance.destination / TASK_META_FILE)
-    return amend_head(roadmap.root)
+    return commit(roadmap.root, store_message(acceptance, work),
+                  identity.name, identity.email)
+
+
+def store_message(acceptance: Acceptance,
+                  work: Sequence[str] = ()) -> str:
+    """What the store's own commit says about this transition.
+
+    Short, and the same shape every time, because nothing reads it and
+    everyone greps it: the id in the subject, the title below it, the
+    work commits it belongs to, and the footer a scan finds exactly
+    once across the repositories a change touched.
+    """
+    lines = [f"chore(roadmap): accept {acceptance.task_id}", "",
+             acceptance.title]
+    if work:
+        lines.extend(["", f"Work: {', '.join(work)}"])
+    lines.extend(["", f"{CLOSES_FOOTER} {acceptance.task_id}"])
+    return "\n".join(lines) + "\n"
 
 
 def _closed_by_a_commit(task_id: str, commits: tuple[Commit, ...]) -> bool:

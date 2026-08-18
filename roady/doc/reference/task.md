@@ -388,7 +388,7 @@ hook refuses rather than one that looks correct. Nothing rolls back, for
 code nobody has run.
 
 `place` stages nothing, and it takes no `--roadmap`, for `organize`'s
-reason. It has no `--dry-run` either: `accept` has one because it amends
+reason. It has no `--dry-run` either: `accept` has one because it writes
 a commit, while this edits two files a `git diff` shows.
 
 ## task check
@@ -541,51 +541,81 @@ history keeps the record of where it once sat.
 ## task accept
 
 ```sh
-bin/roady task accept F060            # done, archived, amended
-bin/roady task accept F060 --dry-run  # the same plan, nothing written
+bin/roady task accept F060 --sha keepclone=d6c4c3d   # done, archived, committed
+bin/roady task accept F060 --dry-run                 # the same plan, nothing written
 ```
 
-Accepting a reviewed task is three edits in two places: the status in
-`00-meta.yml`, the directory into `tasks/archive/`, and both onto the
-commit that did the work. The status edit is the one that gets
-forgotten, and by the time it is noticed the branch has usually been
-merged — which costs an interactive rebase plus a `git reset --hard`
-across the other worktrees, with the care not to lose work that implies.
+Accepting a reviewed task is two edits and a commit: the status in
+`00-meta.yml`, the directory into `tasks/archive/`, and both committed
+in the store. The status edit is the one that gets forgotten, and by the
+time it is noticed the branch has usually been merged — which costs an
+interactive rebase plus a `git reset --hard` across the other worktrees,
+with the care not to lose work that implies.
 
 ```text
-$ bin/roady task accept F060
+$ bin/roady task accept F060 --sha keepclone=d6c4c3d
 F060: review -> done
-  3 commits ahead of main; amending the tip 2cce4b5 "the tip subject"
-  doc/roadmap/tasks/<id>-<slug> -> doc/roadmap/tasks/archive/<id>-<slug>
-amended 9f21ab0
-next: git -C {keepclone}/keepclone merge --ff-only keepclone-agent1
+  3 commits ahead of main; the tip is 2cce4b5 "the tip subject"
+  tasks/<id>-<slug> -> tasks/archive/<id>-<slug>
+  committing that in ../keepclone-roadmap, as roady
+  recording keepclone@d6c4c3d
+../keepclone-roadmap: committed 9f21ab0
+next: git -C {keepclone}/keepclone merge --ff-only feat/F060-slug
 ```
 
-`--dry-run` prints the same block with `would amend`, no `amended` line,
-and nothing written. It is the honest rehearsal, because deciding the
-transition reads and the writing is one function.
+`--dry-run` prints the same block with `would commit`, no committed
+line, and nothing written. It is the honest rehearsal, because deciding
+the transition reads and the writing is one function.
 
-### Why an amend, and not a commit
+### Why a commit in the store, and not an amend
 
-Two constraints meet here:
+It used to amend the commit that did the work, and it cannot any more:
 
 ```yaml
 status_lives_in_00-meta.yml: >-
   one source of truth. Deriving it from commit footers was rejected:
   git log is an event store, status is state, and a rebase rewrites
   events.
-no_status-only_commit: >-
-  a commit that changes one line of YAML makes the log unreadable.
+the_store_is_a_repository_of_its_own: >-
+  the commit that did the work is in another one. There is nothing here
+  to fold the transition into, and reaching into a second repository's
+  history to amend it would be worse than a commit of its own.
 ```
 
-Both hold at once because **the commit being changed has not reached
-`main` yet**. Amending it is what the maintainer does by hand today,
-only deterministic — and the second precondition below is what keeps it
-to a commit nobody else has.
+So the transition is one commit in the store, made **as roady** — the
+identity in `roady.yml`, never the maintainer's, because the maintainer
+did not write it. What joins it to the work is `--sha`:
 
-The amend runs the hooks, `.githooks/pre-commit` among them. A guard
-that the amended commit would fail is a guard worth hearing from, so
-there is no `--no-verify`.
+```sh
+bin/roady task accept F060 --sha keepclone=d6c4c3d --sha cairn=50b4c5c
+```
+
+Each one is recorded in the store's commit message as
+`Work: keepclone@d6c4c3d, cairn@50b4c5c`. Passing none is a warning
+rather than a refusal, for the footer's reason: a cross-check that
+blocks becomes a source, and a task accepted with nothing recorded is
+recoverable by reading the other repository's log.
+
+The commit runs the store's hooks. A guard the transition would fail is
+a guard worth hearing from, so there is no `--no-verify`.
+
+### One change, two repositories
+
+A change that touches the product and the tools is one commit in each,
+each self-contained and each able to build:
+
+```yaml
+the primary repository: the one carrying most of the change. It takes
+                        the footer — "Closes F060"
+the others:             name the id in the body without a keyword, so a
+                        footer scan finds exactly one
+the store:              roady writes it, with every sha the commits were
+                        given as --sha
+```
+
+Rejected: a single "meta commit" referencing the others, which nothing
+can verify; and deriving status from footers across repositories, which
+is the event-store mistake above with more repositories to make it in.
 
 ### What it refuses
 
@@ -609,9 +639,9 @@ command's stdout is the record of a transition, and a refusal is not
 one. Exit code `2`, for `check`'s reason: a script has to be able to
 tell "not acceptable yet" from "git is missing".
 
-The unclean-tree rule counts an untracked file too. An amend folds in
-whatever is staged, so the only tree in which what it folds in is known
-is an empty one.
+The unclean-tree rule counts an untracked file too, and it is about the
+worked repository rather than the store: a tree with changes in it is
+one where "the tip commit is the work" cannot be checked.
 
 A detached head is a refusal rather than an error because the tree is
 otherwise fine: there is simply no branch to name in the merge line.
@@ -648,13 +678,14 @@ commits with the footer on the first, and reading the tip alone would
 warn about a branch that is correct. A cross-check that blocked would be
 a second source of truth, which is the thing being avoided.
 
-### When the amend fails
+### When the commit fails
 
-The status edit and the rename are left staged, and the command says so:
+The status edit and the rename are left staged in the store, and the
+command says so:
 
 ```text
-the status edit and the move are staged; the amend did not run.
-Finish it with: git commit --amend --no-edit
+the status edit and the move are staged; the commit did not run.
+Finish it in the store with: git commit
 ```
 
 Rolling back would mean untested code running after something already
@@ -800,7 +831,7 @@ is exercised only on the paths that refuse or rehearse — an unknown type,
 a slug that is not one, a milestone with no position, and `--dry-run`,
 which is asserted to leave the working tree exactly as it found it. Every
 write is exercised through `create`, `perform` and `place`'s `plan`
-against temporary trees, including the amend a hook refuses — which is
+against temporary trees, including the commit a hook refuses — which is
 what proves the edit and the rename are left staged.
 
 `milestone_list.py` needs no tree at all: the anchor rules, the

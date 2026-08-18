@@ -1,5 +1,17 @@
 #!/bin/sh
 # Both suites, and the records that bind this repository.
-python3 -m unittest discover -s bin/tests -q || exit 1
-(cd roady && python3 -m unittest discover -s bin/tests -q) || exit 1
+#
+# `env -u` first: a hook runs with GIT_DIR and friends set, and the
+# suites drive git themselves — `git worktree add` refuses inside an
+# inherited working tree, and an identity passed as -c loses to
+# GIT_AUTHOR_NAME. The tests are about git's behaviour, so they get a
+# clean environment to see it in.
+clean() {
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX \
+        -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
+        -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$@"
+}
+
+clean python3 -m unittest discover -s bin/tests -q || exit 1
+(cd roady && clean python3 -m unittest discover -s bin/tests -q) || exit 1
 exec bin/cairn adr check

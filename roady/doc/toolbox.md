@@ -258,21 +258,23 @@ bin/roady task check --install-hook
 **Who** maintainer · **Reference**
 [`doc/task.md`](reference/task.md#task-accept)
 
-The one transition that touches three things at once: `review → done` in
-`00-meta.yml`, the directory into `tasks/archive/`, and both folded onto
-the commit that did the work. The status edit is the one that gets
+The one transition that touches three things at once: `review → done`
+in `00-meta.yml`, the directory into `tasks/archive/`, and both
+committed in the store, as roady. The status edit is the one that gets
 forgotten, and by the time it is noticed the branch has usually been
 merged — which costs an interactive rebase plus a hard reset across the
-other worktrees. Every reason it would refuse is answered before the
-first write, so a branch it will not accept is left exactly as it found
-it. The merge is printed rather than run, and nothing here pushes.
+other worktrees. `--sha <repo>=<sha>` records which commits did the
+work, because they are in another repository's history. Every reason it
+would refuse is answered before the first write, so a branch it will
+not accept is left exactly as it found it. The merge is printed rather
+than run, and nothing here pushes.
 
 Accepting is the maintainer's step and deliberately has no skill, which
 is why `bin/roady roadmap next` reports `human-review` for a task sitting
 in `review`.
 
 ```sh
-bin/roady task accept F060
+bin/roady task accept F060 --sha keepclone=d6c4c3d
 bin/roady task accept F060 --dry-run
 ```
 

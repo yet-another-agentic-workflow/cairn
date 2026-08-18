@@ -65,8 +65,8 @@ also the fallback: asked about a store on the command line, roady
 answers in a repository that has no `roady.yml` at all. That is how
 `cairn context` reaches it.
 
-**This repository has one too**, in `roady/.cairn/`, naming
-`../../cairn-roadmap`.
+**This repository has one too**, at cairn's root: one `.cairn/`
+per repository, one file per tool, naming `../cairn-roadmap`.
 
 ## The store
 

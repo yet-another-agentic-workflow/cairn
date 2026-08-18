@@ -25,6 +25,7 @@ that needs one, and it says so.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -350,6 +351,34 @@ def stage(root: Path, *paths: Path) -> None:
     _git_output(root, "add", "--", *(str(path) for path in paths))
 
 
+def commit(root: Path, message: str, name: str, email: str) -> str:
+    """Commit what is staged, as somebody the repository names.
+
+    The identity is passed per call rather than configured, because the
+    tool writes one repository's history and the maintainer writes
+    another's: a store's commits are roady's, and nothing else here is.
+
+    Args:
+        root: the working tree to commit in.
+        message: the whole message, subject and body.
+        name: who the commit is authored and committed by.
+        email: the address that goes with the name.
+
+    Returns:
+        The hash of the commit written.
+
+    Raises:
+        RoadyError: git refused the commit. What was staged is left
+            staged.
+    """
+    _git_output(root, "commit", "--quiet", "--message", message,
+                environment={"GIT_AUTHOR_NAME": name,
+                             "GIT_AUTHOR_EMAIL": email,
+                             "GIT_COMMITTER_NAME": name,
+                             "GIT_COMMITTER_EMAIL": email})
+    return _git_output(root, "rev-parse", "HEAD").strip()
+
+
 def amend_head(root: Path) -> str:
     """Fold what is staged into the tip commit, keeping its message.
 
@@ -431,12 +460,21 @@ def _commit(record: str) -> Commit:
     return Commit(hash=hash_.strip(), message=message.strip())
 
 
-def _git_output(root: Path, *arguments: str) -> str:
-    """Run one git command that has to succeed, and return its stdout."""
+def _git_output(root: Path, *arguments: str,
+                environment: dict[str, str] | None = None) -> str:
+    """Run one git command that has to succeed, and return its stdout.
+
+    ``environment`` is added to this process's, and wins over it. Only
+    the writer that commits as somebody else passes one: an identity
+    given as ``-c user.name`` loses to a ``GIT_AUTHOR_NAME`` already in
+    the environment, which is exactly the case inside a git hook.
+    """
     try:
         completed = subprocess.run(
             ["git", "-C", str(root), *arguments],
             capture_output=True, text=True, check=False,
+            env=None if environment is None else {**os.environ,
+                                                  **environment},
         )
     except FileNotFoundError as error:
         raise RoadyError(

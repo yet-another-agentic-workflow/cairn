@@ -1,0 +1,15 @@
+# Where this repository's work records are, and who roady writes as.
+#
+# roady finds this file by walking up from the working directory, the
+# way git finds .git — so one file at the root of this repository
+# answers for cairn and for roady nested inside it. One .cairn/ per
+# repository, one file per tool.
+
+store: ../cairn-roadmap
+
+identity:
+  name:  roady
+  email: roady@localhost
+
+# Left to roady: <store>/gen/tasks.csv.
+overview:

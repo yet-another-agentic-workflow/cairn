@@ -23,7 +23,10 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from roady_lib.cli import main  # noqa: E402
-from roady_lib.configuration import for_directory  # noqa: E402
+from roady_lib.configuration import (  # noqa: E402
+    Identity,
+    for_directory,
+)
 from roady_lib.errors import RoadyError  # noqa: E402
 from roady_lib.repository import (  # noqa: E402
     Commit,
@@ -141,6 +144,9 @@ from roady_lib.task.cli import tasks_prefix  # noqa: E402
 # beside would assert about somebody else's board.
 PROJECT = Path(__file__).resolve().parent / "project"
 HERE = for_directory(PROJECT)
+
+# Who a store's own commits are made by, where a test makes one.
+IDENTITY = Identity(name="roady", email="roady@localhost")
 TASKS_PREFIX = tasks_prefix(HERE)
 
 NAMED_BY_PATH = f"as {TASKS_PREFIX}/F048-editor-control-chrome/ says"
@@ -960,38 +966,55 @@ class AcceptTransitionTest(unittest.TestCase):
         return [line for line in meta.read_text(encoding="utf-8")
                 .splitlines() if line.startswith("status:")][0]
 
-    def test_it_sets_the_status_archives_the_task_and_amends_the_tip(self):
+    def test_it_sets_the_status_archives_the_task_and_commits(self):
         before = self.git("rev-parse", "HEAD")
         roadmap, acceptance = self.acceptance()
 
-        amended = perform(roadmap, acceptance)
+        written = perform(roadmap, acceptance, IDENTITY)
 
         self.assertEqual("status: done", self.status_in(ARCHIVE_TIER))
         self.assertFalse(self.task_directory(WORKING_SET_TIER).exists())
-        self.assertNotEqual(before, amended)
-        self.assertEqual(amended, self.git("rev-parse", "HEAD"))
+        self.assertNotEqual(before, written)
+        self.assertEqual(written, self.git("rev-parse", "HEAD"))
 
-    def test_the_branch_still_carries_the_one_commit_it_carried(self):
+    def test_the_work_commit_is_left_exactly_as_it_was(self):
+        """The store is a repository of its own, and the commit that
+        did the work is in another one. Here they are the same
+        repository, which is the case that would hide an amend."""
         roadmap, acceptance = self.acceptance()
+        before = self.git("rev-parse", "HEAD")
 
-        perform(roadmap, acceptance)
+        perform(roadmap, acceptance, IDENTITY)
 
         self.assertEqual(
-            "1", self.git("rev-list", "--count", f"{MAIN_BRANCH}..HEAD"))
+            before, self.git("rev-parse", "HEAD~1"))
+        self.assertEqual("feat(meta): the work",
+                         self.git("log", "-1", "--format=%s", "HEAD~1"))
 
-    def test_the_tip_keeps_the_message_the_work_was_committed_with(self):
+    def test_the_store_s_commit_is_made_by_the_identity_it_was_given(self):
         roadmap, acceptance = self.acceptance()
 
-        perform(roadmap, acceptance)
+        perform(roadmap, acceptance, IDENTITY, ("work@abc1234",))
 
-        self.assertEqual("feat(meta): the work",
-                         self.git("log", "-1", "--format=%s"))
-        self.assertIn("Closes T001", self.git("log", "-1", "--format=%B"))
+        self.assertEqual("roady", self.git("log", "-1", "--format=%an"))
+        self.assertEqual("roady@localhost",
+                         self.git("log", "-1", "--format=%ae"))
+
+    def test_the_store_s_commit_names_the_task_and_the_work(self):
+        roadmap, acceptance = self.acceptance()
+
+        perform(roadmap, acceptance, IDENTITY,
+                ("keepclone@abc1234", "cairn@def5678"))
+        message = self.git("log", "-1", "--format=%B")
+
+        self.assertIn("accept T001", message.splitlines()[0])
+        self.assertIn("Work: keepclone@abc1234, cairn@def5678", message)
+        self.assertIn("Closes T001", message)
 
     def test_nothing_is_left_over_for_the_next_commit(self):
         roadmap, acceptance = self.acceptance()
 
-        perform(roadmap, acceptance)
+        perform(roadmap, acceptance, IDENTITY)
 
         self.assertEqual("", self.git("status", "--porcelain"))
 
@@ -1018,13 +1041,13 @@ class AcceptTransitionTest(unittest.TestCase):
                          self.status_in(WORKING_SET_TIER))
         self.assertEqual(before, self.git("rev-parse", "HEAD"))
 
-    def test_an_amend_that_fails_leaves_the_edit_and_the_rename_staged(self):
+    def test_a_commit_that_fails_leaves_the_edit_and_the_rename_staged(self):
         self.refuse_every_commit()
         before = self.git("rev-parse", "HEAD")
         roadmap, acceptance = self.acceptance()
 
         with self.assertRaises(RoadyError):
-            perform(roadmap, acceptance)
+            perform(roadmap, acceptance, IDENTITY)
 
         self.assertEqual(before, self.git("rev-parse", "HEAD"))
         self.assertEqual("status: done", self.status_in(ARCHIVE_TIER))
@@ -1077,18 +1100,32 @@ class ReportAcceptanceTest(unittest.TestCase):
     def test_it_names_the_transition_the_tip_and_the_move(self):
         output, _ = self.transition()
 
-        first, second, third = output.strip().splitlines()
+        first, second, third, fourth = output.strip().splitlines()
         self.assertEqual("T001: review -> done", first)
-        self.assertIn("1 commit ahead of main; amending the tip", second)
+        self.assertIn("1 commit ahead of main; the tip is", second)
         self.assertIn("2cce4b5 \"feat(meta): the work\"", second)
         self.assertIn(f"-> {TASKS_PREFIX}/{ARCHIVE_TIER}/T001-slug",
                       third)
+        self.assertIn("committing that in", fourth)
+        self.assertIn("as roady", fourth)
 
     def test_a_dry_run_says_what_it_would_have_done(self):
         output, _ = self.transition(dry_run=True)
 
-        self.assertIn("would amend the tip", output)
-        self.assertNotIn("amending", output)
+        self.assertIn("would commit that in", output)
+        self.assertNotIn("committing", output)
+
+    def test_the_work_it_records_is_named_before_it_is_written(self):
+        acceptance = plan(REVIEWED, ON_A_BRANCH)
+        _, output, _ = self.report(report_transition, HERE, acceptance,
+                                   False, ("keepclone@abc1234",))
+
+        self.assertIn("recording keepclone@abc1234", output)
+
+    def test_recording_nothing_is_a_warning_and_not_a_refusal(self):
+        _, errors = self.transition()
+
+        self.assertIn("--sha", errors)
 
     def test_a_branch_naming_no_task_warns_and_says_nothing_on_stdout(self):
         quiet = Commit(hash="d" * 40, message="feat(meta): no footer")
@@ -1102,22 +1139,23 @@ class ReportAcceptanceTest(unittest.TestCase):
     def test_the_footer_it_finds_is_not_worth_a_line(self):
         _, errors = self.transition()
 
-        self.assertEqual("", errors)
+        self.assertNotIn("Closes T001", errors)
 
-    def test_the_amended_commit_and_the_merge_are_one_block(self):
+    def test_the_store_s_commit_and_the_merge_are_one_block(self):
         acceptance = plan(REVIEWED, ON_A_BRANCH)
 
-        _, output, _ = self.report(report_result, acceptance, "9f21ab0c4d")
+        _, output, _ = self.report(report_result, HERE, acceptance,
+                                   "9f21ab0c4d")
 
-        self.assertEqual(["amended 9f21ab0",
-                          "next: git -C /elsewhere/keepclone merge "
-                          "--ff-only feat/T001-slug"],
-                         output.strip().splitlines())
+        first, second = output.strip().splitlines()
+        self.assertIn("committed 9f21ab0", first)
+        self.assertEqual("next: git -C /elsewhere/keepclone merge "
+                         "--ff-only feat/T001-slug", second)
 
     def test_a_dry_run_has_no_commit_to_name(self):
         acceptance = plan(REVIEWED, ON_A_BRANCH)
 
-        _, output, _ = self.report(report_result, acceptance, None)
+        _, output, _ = self.report(report_result, HERE, acceptance, None)
 
         self.assertEqual(1, len(output.strip().splitlines()))
         self.assertTrue(output.startswith("next: "))

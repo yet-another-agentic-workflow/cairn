@@ -42,7 +42,9 @@ from roady_lib.configuration import for_directory  # noqa: E402
 
 # This repository, found the way a command finds it.
 HERE = for_directory(Path(__file__))
-TOOLBOX = HERE.root / "doc" / "toolbox.md"
+# roady's own page. Not `HERE.root`: one `.cairn/` per
+# repository, and roady is a directory inside cairn's.
+TOOLBOX = Path(__file__).resolve().parents[2] / "doc" / "toolbox.md"
 
 # What this tool is typed as, and the pages its rows point at. cairn
 # has a file of the same shape beside its own suite: one page, two

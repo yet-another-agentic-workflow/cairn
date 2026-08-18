@@ -81,12 +81,13 @@ TASKS_DIRECTORY = "tasks"
 # What is true after a failed amend, and the one command that finishes
 # it. Printed because the state is otherwise invisible: the edit and the
 # rename are staged, and nothing says so.
-UNFINISHED_AMEND = (
-    "the status edit and the move are staged; the amend did not run.\n"
-    "Finish it with: git commit --amend --no-edit"
+UNFINISHED_TRANSITION = (
+    "the status edit and the move are staged; the commit did not run.\n"
+    "Finish it in the store with: git commit"
 )
 
-# Where the fields a new task arrives empty are explained. Printed, not
+# Where the fields a new task arrives empty are explained.
+# Printed, not
 # linked from a comment: filling them in is the next step, and the skill
 # is the only place that says what each one means.
 CREATE_SKILL = "doc/roadmap/skills/task-create.md"
@@ -291,18 +292,23 @@ def _run_accept(arguments) -> int:
     if refused:
         return report_refusals(refused)
     acceptance = accept.plan(task, state)
-    report_transition(configuration, acceptance, arguments.dry_run)
-    amended = None if arguments.dry_run else _amend(roadmap, acceptance)
-    report_result(acceptance, amended)
+    work = tuple(arguments.sha or ())
+    report_transition(configuration, acceptance, arguments.dry_run, work)
+    written = (None if arguments.dry_run
+               else _transition(roadmap, acceptance, configuration, work))
+    report_result(configuration, acceptance, written)
     return EXIT_OK
 
 
-def _amend(roadmap, acceptance: Acceptance) -> str:
+def _transition(roadmap, acceptance: Acceptance,
+                configuration: Configuration,
+                work: Sequence[str]) -> str:
     """Make the transition, and say what is left staged when it fails."""
     try:
-        return accept.perform(roadmap, acceptance)
+        return accept.perform(roadmap, acceptance,
+                              configuration.identity, work)
     except RoadyError:
-        print(UNFINISHED_AMEND, file=sys.stderr)
+        print(UNFINISHED_TRANSITION, file=sys.stderr)
         raise
 
 
@@ -353,7 +359,8 @@ def _position(arguments) -> Position | None:
 
 
 def report_transition(configuration: Configuration,
-                      acceptance: Acceptance, dry_run: bool) -> None:
+                      acceptance: Acceptance, dry_run: bool,
+                      work: Sequence[str] = ()) -> None:
     """Print what accepting this task does, before it is done.
 
     Printed first so that it stands whether the write succeeds or not,
@@ -365,29 +372,40 @@ def report_transition(configuration: Configuration,
             the repository root.
         acceptance: the transition.
         dry_run: True when nothing will be written.
+        work: the commits the transition records, as ``<repo>@<sha>``.
     """
     plural = "" if acceptance.commit_count == 1 else "s"
-    verb = "would amend" if dry_run else "amending"
+    verb = "would commit" if dry_run else "committing"
     print(f"{acceptance.task_id}: {acceptance.previous_status} -> "
           f"{acceptance.status}")
     print(f"  {acceptance.commit_count} commit{plural} ahead of "
-          f"{MAIN_BRANCH}; {verb} the tip {acceptance.tip.short} "
+          f"{MAIN_BRANCH}; the tip is {acceptance.tip.short} "
           f"\"{acceptance.tip.subject}\"")
     print(f"  {_named(configuration, acceptance.source)} -> "
           f"{_named(configuration, acceptance.destination)}")
+    print(f"  {verb} that in "
+          f"{configuration.relative(configuration.store)}, as "
+          f"{configuration.identity.name}")
+    if work:
+        print(f"  recording {', '.join(work)}")
     _warn_when_no_commit_closes_it(acceptance)
+    _warn_when_no_work_is_recorded(work)
 
 
-def report_result(acceptance: Acceptance, amended: str | None) -> None:
+def report_result(configuration: Configuration, acceptance: Acceptance,
+                  written: str | None) -> None:
     """Print what was written, and what the maintainer does next.
 
     Args:
+        configuration: where the store is, so the commit is named with
+            the repository it was written in.
         acceptance: the transition.
-        amended: the hash of the amended commit, or None after a dry
+        written: the hash of the store's commit, or None after a dry
             run, which has no commit to name.
     """
-    if amended is not None:
-        print(f"amended {amended[:ABBREVIATED_HASH]}")
+    if written is not None:
+        print(f"{configuration.relative(configuration.store)}: "
+              f"committed {written[:ABBREVIATED_HASH]}")
     commands = next_commands(acceptance)
     print(f"next: {commands[0]}")
     for command in commands[1:]:
@@ -446,6 +464,21 @@ def report_refusals(refused: Sequence[Refusal]) -> int:
         for detail in refusal.details:
             print(f"  {detail}", file=sys.stderr)
     return EXIT_REFUSED
+
+
+def _warn_when_no_work_is_recorded(work: Sequence[str]) -> None:
+    """The store's commit is the only place the work is named.
+
+    A warning rather than a refusal, for the footer's reason: a
+    cross-check that blocks becomes a source, and a task accepted with
+    nothing recorded is recoverable by reading the other repository's
+    log.
+    """
+    if work:
+        return
+    print("no --sha given, so the store will not say which commits did "
+          "the work.\nPass --sha <repo>=<sha>, once per repository.",
+          file=sys.stderr)
 
 
 def _warn_when_no_commit_closes_it(acceptance: Acceptance) -> None:
@@ -788,6 +821,12 @@ def _add_accept_command(commands) -> None:
     )
     parser.add_argument(
         "id", help="the task id, in any case: F060 and f060 both work",
+    )
+    parser.add_argument(
+        "--sha", action="append", metavar="REPO=SHA",
+        help="a commit that did the work, once per repository; the "
+             "store records them, because the work is in another "
+             "repository's history",
     )
     parser.add_argument(
         "--dry-run", action="store_true",
