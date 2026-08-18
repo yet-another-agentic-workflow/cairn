@@ -137,8 +137,11 @@ Three destinations, and the choice matters more than the wording:
 architecture_doc:
   what: "a fact about how the system or a framework behaves"
   test: "would someone who does not know this write wrong code?"
-  where: "beside its subject — the theming doc for a theming trap.
-          The global 'things that bit us' file is for cross-cutting traps only."
+  where: "beside its subject — the theming doc for a theming trap: a
+          heading stating the claim, a `trap:` block carrying the code
+          paths it is about, then the prose. There is no global file to
+          fall back on; doc/architecture/traps/schema.yml is the format
+          and `bin/cairn context` is what reads it."
 
 adr:
   what: "a decision whose reach outlives this task"

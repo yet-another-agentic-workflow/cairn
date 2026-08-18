@@ -163,7 +163,7 @@ is the format, and [`context`](context.md#how-a-trap-is-matched) is what
 reads it. It gets no group of its own for three reasons: it is an
 architecture record with `binds` globs, this check already joins globs
 against tracked files, and riding along puts the format in the
-pre-commit hook before `D012` writes the first entry.
+pre-commit hook with everything else the registry is checked for.
 
 One rule is worth naming. **A `trap:` block outside the scanned roots is
 a finding, not a silent miss** — a trap nothing surfaces is the failure
@@ -177,8 +177,9 @@ Fences nest by length, so a three-backtick block inside a four-backtick
 fence is quoted rather than declared. Without that, every page
 explaining the format would register a trap nobody wrote.
 
-Over today's corpus this group reports nothing, because no trap has been
-written in the format yet. That is `D012`.
+Over today's corpus this group reports nothing: every trap parses, is
+headed, sits under a scanned root, and binds a path the repository still
+tracks.
 
 ### The hook
 

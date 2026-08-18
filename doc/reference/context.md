@@ -149,11 +149,11 @@ The heading is the title and the anchor `read next` sends you to; the
 prose is the trap. Nothing is inlined here — the point of this command
 is to be the first thing read, not the only one.
 
-**Every trap answers `none bind this path` today.** The format ships
-with `F069` and the entries with `D012`, which re-files the bullets in
-the three "things that bit us" pages one at a time. Until it lands, the
-section is honestly empty rather than broken — the same state
-`adr rests-on` is in until a claim reference is written.
+**A path with no trap aimed at it answers `none bind this path`**, and
+that is the ordinary answer rather than a defect. Traps are written
+where their subject is already documented — the architecture pages, one
+claim per heading — so most files are governed by a slice and a decision
+and by no trap at all.
 
 ### How a task is matched
 
