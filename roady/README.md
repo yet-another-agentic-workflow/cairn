@@ -155,6 +155,7 @@ bin/
 ├── roady_lib/
 │   ├── cli.py            prog="roady"; registers the groups; catches RoadyError
 │   ├── configuration.py  which repository, the store, the identity
+│   ├── documents.py      YAML: the parser, and the one import guard
 │   ├── errors.py         RoadyError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
 │   ├── globs.py          could this glob and this path share a file
@@ -178,10 +179,15 @@ worktrees over one `.git`. Two questions the board asks reach past this
 checkout — is this id free, and who is holding that task — and for both
 the answer one working tree can give on its own is the wrong one.
 
-cairn has an `errors.py`, an `exits.py`, a `repository.py` and a glob
-matcher too. They are not shared: a library between two products that
-ship separately is a third thing to version. Each copy holds only what
-its own tool uses.
+`documents.py` holds the one PyYAML import guard and picks libyaml's
+parser where the binding was built. Every record here is YAML and
+`task check` reads every task in the store on every commit, so the
+parser is on the path of the command that has to be cheap.
+
+cairn has an `errors.py`, an `exits.py`, a `repository.py`, a
+`documents.py` and a glob matcher too. They are not shared: a library
+between two products that ship separately is a third thing to version.
+Each copy holds only what its own tool uses.
 
 ## Exit codes
 

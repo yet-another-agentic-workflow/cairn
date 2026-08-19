@@ -4,14 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError as error:  # pragma: no cover - environment problem
-    raise SystemExit(
-        "PyYAML is required. Install it with:\n"
-        "  pip install pyyaml        (or: apt install python3-yaml)"
-    ) from error
-
+from ..documents import MalformedDocument, parse
 from ..errors import RoadyError
 from .model import LIFECYCLE_ORDER, Milestone, Roadmap, Task
 
@@ -65,8 +58,8 @@ def read_yaml_mapping(path: Path) -> dict:
             something other than a mapping.
     """
     try:
-        content = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as error:
+        content = parse(path.read_text(encoding="utf-8"))
+    except (OSError, MalformedDocument) as error:
         raise RoadmapError(f"Cannot read {path}: {error}") from error
     if not isinstance(content, dict):
         raise RoadmapError(f"{path} does not contain a YAML mapping")

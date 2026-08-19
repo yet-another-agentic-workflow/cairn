@@ -23,8 +23,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path, PurePosixPath
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cairn_lib.adr import checking  # noqa: E402
@@ -41,6 +39,7 @@ from cairn_lib.configuration import (  # noqa: E402
     Configuration,
     for_directory,
 )
+from cairn_lib.documents import render  # noqa: E402
 from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from cairn_lib.provider import TaskLink  # noqa: E402
 from cairn_lib.repository import tracked_files  # noqa: E402
@@ -88,7 +87,7 @@ def record_text(derived: bool = True, body: str = "Prose.",
     fields = {name: value
               for name, value in {**DEFAULT_FIELDS, **overrides}.items()
               if value is not DROP}
-    dumped = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True)
+    dumped = render(fields)
     if derived:
         dumped = _with_comment(dumped, str(fields.get("id", "")))
     return f"---\n{dumped}---\n\n# {fields.get('title', '')}\n\n{body}\n"

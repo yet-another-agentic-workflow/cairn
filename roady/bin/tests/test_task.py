@@ -18,7 +18,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from pathlib import Path
 
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -27,6 +26,7 @@ from roady_lib.configuration import (  # noqa: E402
     Identity,
     for_directory,
 )
+from roady_lib.documents import parse  # noqa: E402
 from roady_lib.errors import RoadyError  # noqa: E402
 from roady_lib.repository import (  # noqa: E402
     Commit,
@@ -1562,7 +1562,7 @@ class RenderNewTaskTest(unittest.TestCase):
                                 "2026-08-17")
 
     def parsed(self) -> dict:
-        return yaml.safe_load(self.meta)
+        return parse(self.meta)
 
     def test_the_fields_are_the_schema_s_order_plus_the_skeleton(self):
         self.assertEqual([*self.fields.required, *SKELETON_OPTIONAL],
@@ -1604,7 +1604,7 @@ class RenderNewTaskTest(unittest.TestCase):
                            'A "quoted" title: with a colon', "2026-08-17")
 
         self.assertEqual('A "quoted" title: with a colon',
-                         yaml.safe_load(meta)["title"])
+                         parse(meta)["title"])
 
     def test_the_description_is_the_title_then_the_five_headings(self):
         sections = description_sections(self.schema)

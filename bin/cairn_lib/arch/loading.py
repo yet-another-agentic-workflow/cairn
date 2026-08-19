@@ -21,14 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Sequence
 
-try:
-    import yaml
-except ImportError as error:  # pragma: no cover - environment problem
-    raise SystemExit(
-        "PyYAML is required. Install it with:\n"
-        "  pip install pyyaml        (or: apt install python3-yaml)"
-    ) from error
-
+from ..documents import MalformedDocument, parse
 from ..configuration import Configuration
 from .errors import ArchError
 from .model import (
@@ -119,8 +112,8 @@ def read_yaml_mapping(path: Path) -> dict:
             something other than a mapping.
     """
     try:
-        content = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as error:
+        content = parse(path.read_text(encoding="utf-8"))
+    except (OSError, MalformedDocument) as error:
         raise ArchError(f"Cannot read {path}: {error}") from error
     if not isinstance(content, dict):
         raise ArchError(f"{path} does not contain a YAML mapping")
@@ -260,8 +253,8 @@ def _read_slice(root: Path, registry: Registry, meta: Path,
                 slices: list[Slice], unreadable: list[Unreadable]) -> None:
     relative = meta.relative_to(root).as_posix()
     try:
-        parsed = yaml.safe_load(meta.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as error:
+        parsed = parse(meta.read_text(encoding="utf-8"))
+    except (OSError, MalformedDocument) as error:
         unreadable.append(Unreadable(relative,
                                      f"will not parse: {error}"))
         return

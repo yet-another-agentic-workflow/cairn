@@ -24,7 +24,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -42,6 +41,7 @@ from cairn_lib.configuration import (  # noqa: E402
     Configuration,
     for_directory,
 )
+from cairn_lib.documents import parse, render  # noqa: E402
 from cairn_lib.exits import EXIT_OK  # noqa: E402
 from cairn_lib.repository import tracked_files  # noqa: E402
 
@@ -198,7 +198,7 @@ def meta(base: dict, **overrides) -> str:
     fields = {name: value
               for name, value in {**base, **overrides}.items()
               if value is not DROP}
-    return yaml.safe_dump(fields, sort_keys=False, allow_unicode=True)
+    return render(fields)
 
 
 def depends(slice_id: str, *via, why: str = "Because it needs it.",
@@ -221,10 +221,10 @@ def write_registry(files: dict[str, str],
     this repository has them.
     """
     root = Path(tempfile.mkdtemp())
-    schema = yaml.safe_load(SCHEMA.read_text(encoding="utf-8"))
+    schema = parse(SCHEMA.read_text(encoding="utf-8"))
     schema["registries"] = registries or REGISTRIES
     (root / SCHEMA_FILE).parent.mkdir(parents=True)
-    (root / SCHEMA_FILE).write_text(yaml.safe_dump(schema),
+    (root / SCHEMA_FILE).write_text(render(schema),
                                     encoding="utf-8")
     (root / TRAP_SCHEMA_FILE).parent.mkdir(parents=True)
     shutil.copyfile(TRAP_SCHEMA, root / TRAP_SCHEMA_FILE)

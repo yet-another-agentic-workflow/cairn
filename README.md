@@ -214,6 +214,7 @@ bin/
 ├── cairn_lib/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
 │   ├── configuration.py  which repository, and where its records are
+│   ├── documents.py      YAML: the parser, and the one import guard
 │   ├── provider.py       the seam: the two questions roady answers
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
@@ -229,11 +230,17 @@ bin/
 ```
 
 `repository.py` belongs to no group and asks git one question: what does
-this repository track? roady has a module of the same name and a much
-larger one. They are not shared — a library between two products that
-ship separately is a third thing to version, and the moment it exists
-both tools acquire a dependency neither wanted. If a module appears that
-both tools import, the split has not happened.
+this repository track? `documents.py` is the other of the two: every
+record here is YAML, so it holds the one import guard and picks
+libyaml's parser where the binding was built — about eight times faster
+than the pure-Python one on this project's schemas, which shows on
+`context` and on `arch check` because both run on a path nobody should
+have to think about.
+
+roady has modules of both names. They are not shared — a library between
+two products that ship separately is a third thing to version, and the
+moment it exists both tools acquire a dependency neither wanted. If a
+module appears that both tools import, the split has not happened.
 
 `cairn_lib` rather than `cairn`, because a package cannot share a name
 with the executable beside it.

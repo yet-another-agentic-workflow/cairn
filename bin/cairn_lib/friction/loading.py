@@ -16,14 +16,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError as error:  # pragma: no cover - environment problem
-    raise SystemExit(
-        "PyYAML is required. Install it with:\n"
-        "  pip install pyyaml        (or: apt install python3-yaml)"
-    ) from error
-
+from ..documents import MalformedDocument, parse
 from .errors import FrictionError
 from .model import Inbox, Ledger, Report
 
@@ -129,8 +122,8 @@ def _parsed(frontmatter: str, path: Path,
     if not frontmatter.strip():
         return {}
     try:
-        content = yaml.safe_load(frontmatter)
-    except yaml.YAMLError as error:
+        content = parse(frontmatter)
+    except MalformedDocument as error:
         warnings.append(f"{path}: frontmatter will not parse: {error}")
         return {}
     if not isinstance(content, dict):
@@ -152,8 +145,8 @@ def _load_ledger(store: Path, warnings: list[str]) -> Ledger:
         warnings.append(f"no ledger at {path}; nothing is judged yet")
         return Ledger.empty()
     try:
-        content = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as error:
+        content = parse(path.read_text(encoding="utf-8"))
+    except (OSError, MalformedDocument) as error:
         warnings.append(f"{path}: {error}; reading it as empty")
         return Ledger.empty()
     if not isinstance(content, dict):

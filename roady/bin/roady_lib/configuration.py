@@ -22,14 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError as error:  # pragma: no cover - environment problem
-    raise SystemExit(
-        "PyYAML is required. Install it with:\n"
-        "  pip install pyyaml        (or: apt install python3-yaml)"
-    ) from error
-
+from .documents import MalformedDocument, parse
 from .errors import RoadyError
 
 # What marks a repository roady can work on, and what the file is called
@@ -159,8 +152,8 @@ def load(root: Path) -> Configuration:
     """
     path = root / CONFIGURATION_DIRECTORY / CONFIGURATION_FILE
     try:
-        content = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as error:
+        content = parse(path.read_text(encoding="utf-8"))
+    except (OSError, MalformedDocument) as error:
         raise ConfigurationError(f"Cannot read {path}: {error}") from error
     if content is None:
         content = {}

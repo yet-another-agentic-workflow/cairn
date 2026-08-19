@@ -26,8 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Sequence
 
-import yaml
-
+from ..documents import MalformedDocument, parse
 from .model import Trap, TrapFormat
 
 # What marks a block as a trap. The schema describes the shape in prose
@@ -192,8 +191,8 @@ def _trap(path: str, line: int, title: str, block: str,
     than a record, and is not a finding: documents are full of them.
     """
     try:
-        parsed = yaml.safe_load(block)
-    except yaml.YAMLError as error:
+        parsed = parse(block)
+    except MalformedDocument as error:
         if f"{TRAP_KEY}:" not in block:
             return None
         return _unreadable(path, line, title,
