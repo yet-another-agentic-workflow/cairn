@@ -1,0 +1,44 @@
+# What a semantic audit has judged about these records, and when.
+#
+# Written by skills/adr-audit.md, never by a command: cairn reads this
+# file and the `adr` group writes nothing. The shape is in
+# doc/adr/00-RULES.md, beside the record format.
+#
+# `at:` is what makes a verdict expire. It holds the hash each named
+# record carried when the judgement was made, so a record that is
+# edited re-opens every verdict about it -- a dismissal included.
+
+passes:
+  - date:  2026-02-01
+    scope: all
+    read:
+      ADR-0001: 117547e05f61
+      ADR-0002: dae79b901166
+    cost:
+      records:    2
+      wall_clock: 40s
+
+verdicts:
+  - id:      V001
+    kind:    dismissed
+    records: [ADR-0001, ADR-0002]
+    claims:  [ADR-0001#r1, ADR-0002#r1]
+    summary: >-
+      One is about what a note is and the other about where it is
+      kept; they agree rather than overlap.
+    judged:  2026-02-01
+    at:
+      ADR-0001: 117547e05f61
+      ADR-0002: dae79b901166
+
+  - id:      V002
+    kind:    tension
+    records: [ADR-0002, P001]
+    claims:  [ADR-0002#r1, P001#r1]
+    summary: >-
+      One file per note repeats the note's id in the file name and in
+      the file, which is the duplication P001 is about.
+    judged:  2026-02-01
+    at:
+      ADR-0002: dae79b901166
+      P001:     0000deadbeef

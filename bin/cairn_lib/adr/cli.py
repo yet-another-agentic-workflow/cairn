@@ -29,7 +29,8 @@ import textwrap
 from ..exits import EXIT_ERROR, EXIT_OK
 from ..provider import deriving
 from ..repository import tracked_files
-from . import checking
+from . import auditing, checking
+from .auditing import Audit, Judged, load_ledger
 from .claims import RestsOn, rests_on
 from .errors import AdrError
 from .graph import Graph, Link, graph_of
@@ -44,6 +45,8 @@ EXIT_FINDINGS = 2
 # wrapped in ``rests-on``. Both sit inside 80 columns with their indent.
 _LABEL_WIDTH = 16
 _CLAIM_WIDTH = 74
+# A verdict's summary, indented four, inside the same 80.
+_SUMMARY_WIDTH = 76
 
 __all__ = [
     "EXIT_ERROR",
@@ -70,6 +73,7 @@ def add_group(groups) -> None:
     _add_rests_on_command(commands)
     _add_check_command(commands)
     _add_list_command(commands)
+    _add_audit_command(commands)
 
 
 def _load(arguments) -> Corpus:
@@ -269,6 +273,94 @@ def _print_findings(findings: tuple[checking.Finding, ...]) -> None:
           f"changing one are doc/adr/00-RULES.md.", file=sys.stderr)
 
 
+def _run_audit(arguments) -> int:
+    corpus = _load(arguments)
+    ledger = load_ledger(arguments.configuration.adr_audit_ledger)
+    answer = auditing.audit(corpus, ledger)
+    if arguments.json:
+        print(json.dumps(_audit_payload(arguments, answer), indent=2))
+    else:
+        _print_lines(_audit_lines(arguments, answer))
+    _report_unreadable(corpus)
+    return EXIT_OK
+
+
+def _audit_lines(arguments, answer: Audit) -> list[str]:
+    """The summary, then each list that has anything in it.
+
+    Counts first and always, including the zeroes: they are what says
+    whether a pass has run at all, and a reader cannot tell an empty
+    section from an absent one.
+    """
+    ledger = arguments.configuration.relative(answer.ledger.path)
+    held = "" if answer.ledger.exists else " (no ledger yet)"
+    lines = [
+        f"{_counted(len(answer.records), 'record')}, "
+        f"scope {answer.scope}",
+        f"{len(answer.judged)} verdicts: {len(answer.current)} current, "
+        f"{len(answer.stale)} stale; "
+        f"{_counted(len(answer.unread), 'record')} no pass has read",
+        f"ledger: {ledger}{held}",
+    ]
+    lines.extend(_verdict_block("current", answer.current))
+    lines.extend(_verdict_block("stale", answer.stale, reason=True))
+    if answer.unread:
+        lines.append("")
+        lines.append("never read")
+        lines.extend(f"  {record.id:<10}{record.title}"
+                     for record in answer.unread)
+    return lines
+
+
+def _verdict_block(heading: str, entries: tuple[Judged, ...],
+                   reason: bool = False) -> list[str]:
+    """One heading and one pair of lines per verdict, or nothing."""
+    if not entries:
+        return []
+    lines = ["", heading]
+    for entry in entries:
+        verdict = entry.verdict
+        names = " ".join(verdict.records)
+        trailer = f"  {entry.reason}" if reason else ""
+        lines.append(f"  {verdict.kind:<15}{names}{trailer}")
+        if verdict.summary:
+            lines.append(textwrap.fill(verdict.summary,
+                                       width=_SUMMARY_WIDTH,
+                                       initial_indent="    ",
+                                       subsequent_indent="    "))
+    return lines
+
+
+def _counted(number: int, noun: str) -> str:
+    """``3 records``, and ``1 record``."""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _audit_payload(arguments, answer: Audit) -> dict:
+    configuration = arguments.configuration
+    unread = {record.id for record in answer.unread}
+    return {
+        "scope": answer.scope,
+        "ledger": configuration.relative(answer.ledger.path),
+        "records": [{**_record_payload(record),
+                     "hash": answer.hashes[record.id],
+                     "read": record.id not in unread}
+                    for record in answer.records],
+        "verdicts": [_judged_payload(entry) for entry in answer.judged],
+        "unread": [record.id for record in answer.unread],
+    }
+
+
+def _judged_payload(entry: Judged) -> dict:
+    verdict = entry.verdict
+    return {"id": verdict.id, "kind": verdict.kind,
+            "records": list(verdict.records),
+            "claims": list(verdict.claims),
+            "summary": verdict.summary, "judged": verdict.judged,
+            "current": entry.is_current, "moved": list(entry.moved),
+            "missing": list(entry.missing)}
+
+
 def _run_list(arguments) -> int:
     corpus = _load(arguments)
     if arguments.json:
@@ -407,6 +499,20 @@ def _add_check_command(commands) -> None:
     )
     _add_json_option(parser)
     parser.set_defaults(run=_run_check)
+
+
+def _add_audit_command(commands) -> None:
+    parser = commands.add_parser(
+        "audit",
+        help="what a semantic pass would judge, and what it already has",
+        description="Report every record the audit hands over, which "
+                    "recorded verdicts still describe the records they "
+                    "were made about, and which records no pass has "
+                    "read. Judging is skills/adr-audit.md's; this "
+                    "writes nothing, the ledger included.",
+    )
+    _add_json_option(parser)
+    parser.set_defaults(run=_run_audit)
 
 
 def _add_list_command(commands) -> None:

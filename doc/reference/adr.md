@@ -1,8 +1,8 @@
 # cairn adr
 
 Queries over the decisions in `doc/adr/` and the principles in
-`doc/principles/`. The group derives its answers and writes nothing —
-not a record, not the index, not a cache. Installation and the shape of
+`doc/principles/`. **No command here writes** — not a record, not the
+index, and not the audit ledger it reads. Installation and the shape of
 the tool are in [`../../README.md`](../../README.md).
 The overview above this reference is [the toolbox](../toolbox.md).
 
@@ -13,6 +13,7 @@ The overview above this reference is [the toolbox](../toolbox.md).
 | `cairn adr rests-on`    | "What is built on this claim?"                 |
 | `cairn adr check`       | "Is the graph still well-formed?"              |
 | `cairn adr list`        | "What is there?" (a line each, or the index table) |
+| `cairn adr audit`       | "What still has to be judged for meaning?"     |
 
 ```sh
 bin/cairn adr --help
@@ -24,7 +25,7 @@ git tracks here, and the conventions being enforced are this
 repository's own — the same reason roady's writing commands take no
 `--roadmap`.
 
-All five read one corpus through the same loader, so they agree on what
+All six read one corpus through the same loader, so they agree on what
 a record is, which fields it has, and which of them are edges. The edge
 kinds, the enums, the claim shape and the `area` vocabulary come from
 [`doc/adr/schema.yml`](../../doc/adr/schema.yml) and
@@ -224,8 +225,8 @@ edge is for.
 
 ### The hook
 
-`.githooks/pre-commit` runs `task check` and then this, so a broken
-graph cannot reach a commit unnoticed. Turning the hook on is once per
+`.githooks/pre-commit` runs this, so a broken graph cannot reach a
+commit unnoticed. Turning the hook on is once per
 clone and is `bin/roady task check --install-hook`; both checks come
 with it.
 
@@ -275,6 +276,93 @@ and is computed.
 `--json` prints every record's whole frontmatter, claims and edges
 included. `--table` and `--json` are mutually exclusive.
 
+## adr audit
+
+```sh
+bin/cairn adr audit
+bin/cairn adr audit --json
+```
+
+Which records a semantic pass would be handed, which recorded verdicts
+still describe the records they were made about, and which records
+nothing has read:
+
+```text
+31 records, scope all
+3 verdicts: 2 current, 1 stale; 4 records no pass has read
+ledger: doc/adr/audit-ledger.yml
+
+current
+  dismissed      ADR-0004 ADR-0011
+    different layers of the same stack, not a conflict
+
+stale
+  tension        ADR-0014 ADR-0017  ADR-0014 changed
+    the sync window and the retry budget disagree
+
+never read
+  ADR-0031  The notes list computes its own layout
+```
+
+Exit `0` always. "Nothing has been judged" is a state to report, not a
+finding — `2` stays `check`'s.
+
+**This command does not judge.** Whether two decisions contradict each
+other needs meaning, and that is
+[`skills/adr-audit.md`](../../skills/adr-audit.md)'s
+([P001](../../doc/principles/P001-tool-narrows-agent-argues.md)). What
+is deterministic is the bookkeeping around it, and that is all of this.
+
+### The ledger
+
+`audit-ledger.yml`, beside the records. Its shape is written once, in
+[`doc/adr/00-RULES.md`](../adr/00-RULES.md) — the format belongs beside
+the record format, not in a reference page for the command that reads
+it. An absent file is an empty ledger, not an error: a corpus nobody has
+audited is the normal first case.
+
+**The skill writes it; this command reads it.** That is what keeps the
+group's `No command here writes` true while still giving the pass a
+memory, and `test_adr.py` carries it as a backstop over every module in
+the group.
+
+### What "stale" means
+
+A verdict carries the hash each record it names had when it was judged.
+It is **current** while all of them still match and **stale** as soon as
+one differs — or the record is gone, which is reported apart because it
+means something different to a reader.
+
+This holds for a dismissal as much as for a finding. A pass that ruled
+two records only *look* contradictory does not have to rule it again
+next time, and does have to the moment either record is edited.
+
+A record is **never read** when no pass has read it at the content it
+has now. A record edited since the pass that read it comes back.
+
+### Why there is no candidate heuristic
+
+The first sketch had the command narrow to *suspect pairs* — records
+sharing a `binds` glob or an `area` with no edge between them — so that
+only those were judged. Measured over a real 31-record corpus:
+
+```yaml
+pairs_total:            465
+same_area_no_edge:      178      # 18 of 31 records are one area
+binds_overlap_no_edge:   81
+full_prose:        ~55k tokens   # the whole corpus is one read
+```
+
+`area` narrows nothing at that distribution, and `binds` and the edges
+are routinely added *after* the records were written — so a filter over
+them narrows by the least trustworthy field in the corpus, and the gaps
+in it are part of what the pass is looking for.
+
+So `scope` is `all`, and the ledger records that. The field exists so a
+narrower selection has somewhere to say what it did, and because the
+unit of a verdict is the set of records it names — a pair being a set of
+two — a heuristic can arrive later without a migration.
+
 ## Structure
 
 ```text
@@ -286,6 +374,7 @@ bin/cairn_lib/adr/
 ├── claims.py     rests-on: typed edges, and the prose scan
 ├── checking.py   the rules, each naming the file and what is wrong
 ├── listing.py    one line per record, and the index table
+├── auditing.py   the ledger, and which verdicts still hold
 ├── errors.py     AdrError, so the top level reports it like any group
 └── cli.py        add_group(), the handlers, and both renderings
 ```

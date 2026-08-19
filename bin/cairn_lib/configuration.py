@@ -83,6 +83,7 @@ DEFAULTS = {
 # of its own: one directory is what a project points at, and the file
 # it holds is the format's business.
 ADR_SCHEMA_FILE = "schema.yml"
+ADR_AUDIT_LEDGER_FILE = "audit-ledger.yml"
 
 
 class ConfigurationError(CairnError):
@@ -113,6 +114,18 @@ class Configuration:
     def adr_schema(self) -> Path:
         """The record format, which the corpus directory carries."""
         return self.adr / ADR_SCHEMA_FILE
+
+    @property
+    def adr_audit_ledger(self) -> Path:
+        """Where the decision audit's verdicts are remembered.
+
+        Beside the records, and tracked: a verdict about decisions is a
+        record about them, and it has to reach a clone rather than be
+        re-argued there. cairn reads it; the skill writes it. The path
+        is not a configuration key for the same reason the schema's is
+        not — the corpus directory carries its own furniture.
+        """
+        return self.adr / ADR_AUDIT_LEDGER_FILE
 
     def relative(self, path: Path) -> str:
         """``path`` as this repository names it: POSIX, without a root.

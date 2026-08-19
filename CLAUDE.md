@@ -135,6 +135,10 @@ records by.
 - **`doc/adr/schema.yml` is the record format**, and `doc/areas.yml` the
   `area` vocabulary both directories and the design notes share.
 - **`bin/cairn adr for <path>` says which decisions bind a path.**
+- **`bin/cairn adr audit` says what still has to be judged for
+  meaning**, and `skills/adr-audit.md` is the pass that judges it.
+  `check` proves the graph is well-formed and never reads what a
+  record says.
 
 ## Roadmap
 

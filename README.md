@@ -18,6 +18,7 @@ wants cairn's decision and slice checks and no task lifecycle at all.
 bin/cairn --help
 bin/cairn adr for frontend/lib/notes
 bin/cairn adr graph ADR-0012
+bin/cairn adr audit
 bin/cairn arch check
 bin/cairn context frontend/lib/notes/presentation/notes_list.dart
 ```
@@ -188,9 +189,9 @@ cairn friction list | store
 cairn context  <path>
 ```
 
-Everything but `adr audit` exists today. The planned half is recorded
-here and nowhere else — no stub parsers, no placeholder modules — so
-that the tasks adding those commands do not each invent a shape.
+Every one of those exists. The tree is where a planned command would
+be recorded — here and nowhere else, no stub parsers and no placeholder
+modules — so that the task adding it does not have to invent a shape.
 `doc/toolbox.md` carries only what ships, so a command without a row
 there reads as unshipped.
 

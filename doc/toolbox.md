@@ -193,6 +193,22 @@ bin/cairn adr list | grep ' none '   # settled, and nothing implements it
 bin/cairn adr list --table
 ```
 
+### `bin/cairn adr audit`
+
+**Who** both · **Reference**
+[`doc/adr.md`](reference/adr.md#adr-audit)
+
+Whether the decisions still *agree* with each other, which `check`
+cannot answer: it proves the graph is well-formed and never reads what a
+record says. This command does the deterministic half — which records a
+pass would be handed, which recorded verdicts still describe the records
+they were made about, and which records nothing has read. The judging is
+[`skills/adr-audit.md`](../skills/adr-audit.md)'s.
+
+```sh
+bin/cairn adr audit
+```
+
 ---
 
 ---

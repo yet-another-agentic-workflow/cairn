@@ -169,6 +169,54 @@ against a number nobody re-took.
 fitting value takes the closest, says so in its result, and proposes the
 one it wanted.
 
+## The audit ledger remembers what was judged for meaning
+
+`bin/cairn adr check` proves the graph is well-formed. Whether two
+records that never reference each other in fact **contradict** each
+other needs meaning, and that pass is `skills/adr-audit.md`. What it
+leaves behind is `audit-ledger.yml`, beside the records:
+
+```yaml
+passes:
+  - date:  2026-08-19
+    scope: all                # which selection this pass read
+    read:                     # every record, and its hash at read time
+      ADR-0009: 3f9a1c2b7d40
+    cost:
+      records:    31
+      wall_clock: 4m10s
+
+verdicts:
+  - id:      V001
+    kind:    contradiction    # contradiction | tension | metadata | dismissed
+    records: [ADR-0009, ADR-0023]
+    claims:  [ADR-0009#r2, ADR-0023#r1]
+    summary: one forbids plaintext on disk, the other requires an index
+    judged:  2026-08-19
+    at:                       # the hash each record had when judged
+      ADR-0009: 3f9a1c2b7d40
+      ADR-0023: 88e0d1447aac
+```
+
+**`at:` is the whole mechanism.** A verdict is current while every hash
+in it still matches, and stale the moment one differs — which holds for
+a **dismissal** as much as for a finding, so a settled false alarm is
+not re-argued every pass and a record somebody edited is. The hash is
+over the file's bytes: a reformat re-opens its verdicts, which is the
+cheap direction to be wrong in.
+
+**The unit is the set of records a verdict names**, never a pair. A pair
+is a set of two, so a narrower selection than `all` fits the same file
+without a migration.
+
+**A verdict names claims, not records.** `ADR-0009#r2` is a finding
+somebody can check; "these two records disagree" is an opinion.
+
+**cairn reads this file and never writes it.** `bin/cairn adr audit`
+reports what is current, what is stale and what nothing has read; the
+skill writes the verdicts. That is what keeps "no command in the `adr`
+group writes" true.
+
 ## What goes here, and what does not
 
 ```yaml

@@ -21,6 +21,7 @@ Usage:
     bin/cairn adr rests-on <ID>#<claim> [--json]
     bin/cairn adr check [--json]
     bin/cairn adr list [--table | --json]
+    bin/cairn adr audit [--json]
     bin/cairn arch check [--json]
     bin/cairn context <path>... [--json]
     bin/cairn guard bash < payload.json

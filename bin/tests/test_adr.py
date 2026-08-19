@@ -25,7 +25,11 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cairn_lib.adr import checking  # noqa: E402
+from cairn_lib.adr import auditing, checking  # noqa: E402
+from cairn_lib.adr.auditing import (  # noqa: E402
+    load_ledger,
+    record_hash,
+)
 from cairn_lib.adr.claims import rests_on  # noqa: E402
 from cairn_lib.adr.cli import EXIT_FINDINGS  # noqa: E402
 from cairn_lib.adr.errors import AdrError  # noqa: E402
@@ -949,6 +953,271 @@ class CommandTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_command("adr", "list", "--table", "--json")
 
+    def test_audit_counts_the_records_and_the_verdicts(self):
+        code, output = self.run_command("adr", "audit")
+
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("3 records, scope all", output)
+        self.assertIn("2 verdicts: 1 current, 1 stale", output)
+
+    def test_audit_names_the_record_that_made_a_verdict_stale(self):
+        _, output = self.run_command("adr", "audit")
+
+        self.assertIn("stale", output)
+        self.assertIn("P001 changed", output)
+
+    def test_audit_lists_a_record_no_pass_has_read(self):
+        _, output = self.run_command("adr", "audit")
+
+        self.assertIn("never read", output)
+        self.assertIn("P001      Say it once", output)
+
+    def test_audit_names_the_ledger_it_read(self):
+        _, output = self.run_command("adr", "audit")
+
+        self.assertIn("ledger: doc/adr/audit-ledger.yml", output)
+
+    def test_audit_stays_inside_eighty_columns(self):
+        """A verdict's summary is prose of any length, so it wraps."""
+        _, output = self.run_command("adr", "audit")
+
+        for line in output.splitlines():
+            with self.subTest(line=line):
+                self.assertLessEqual(len(line), 80)
+
+    def test_audit_json_carries_the_records_verdicts_and_unread(self):
+        _, output = self.run_command("adr", "audit", "--json")
+        payload = json.loads(output)
+
+        self.assertEqual("all", payload["scope"])
+        self.assertEqual(3, len(payload["records"]))
+        self.assertEqual(["P001"], payload["unread"])
+        self.assertEqual([True, False],
+                         [entry["current"]
+                          for entry in payload["verdicts"]])
+
+    def test_audit_json_says_which_record_each_hash_is(self):
+        _, output = self.run_command("adr", "audit", "--json")
+        first = json.loads(output)["records"][0]
+
+        self.assertEqual("ADR-0001", first["id"])
+        self.assertEqual(12, len(first["hash"]))
+        self.assertTrue(first["read"])
+
+    def test_audit_is_an_answer_and_never_a_finding(self):
+        """Nothing judged yet is a state to report, not a failure: the
+        exit code stays ``check``'s alone."""
+        code, _ = self.run_command("adr", "audit")
+
+        self.assertEqual(EXIT_OK, code)
+
+
+def _ledger(read: dict | None = None,
+            verdicts: list[str] | None = None) -> str:
+    """A ledger file: one pass, and the verdicts given."""
+    lines = ["passes:", "  - date: 2026-01-01", "    scope: all"]
+    if read:
+        lines.append("    read:")
+        lines.extend(f"      {name}: {digest}"
+                     for name, digest in read.items())
+    if verdicts:
+        lines.append("verdicts:")
+        lines.extend(verdicts)
+    return "\n".join(lines) + "\n"
+
+
+def _verdict(kind: str = "contradiction",
+             records: list[str] | None = None,
+             at: dict | None = None) -> str:
+    """One verdict entry, indented as a list item of ``verdicts``."""
+    named = records or ["ADR-0001", "ADR-0002"]
+    lines = [f"  - id: V001",
+             f"    kind: {kind}",
+             f"    records: [{', '.join(named)}]",
+             f"    summary: They disagree.",
+             f"    judged: 2026-01-01",
+             f"    at:"]
+    lines.extend(f"      {name}: {digest}"
+                 for name, digest in (at or {}).items())
+    return "\n".join(lines)
+
+
+def _hashes(corpus, *ids: str) -> dict:
+    return {record_id: record_hash(corpus.root, corpus.record(record_id))
+            for record_id in ids}
+
+
+class AuditTest(unittest.TestCase):
+    """The bookkeeping around a judgement, which is cairn's whole share.
+
+    Whether two records contradict each other is never asked here. What
+    is asked is which records a pass would be handed, and whether the
+    verdicts it left still describe the records they were made about.
+    """
+
+    def audit(self, ledger: str | None = None, **files):
+        """A corpus of one or more records, with an optional ledger."""
+        root = write_corpus(files)
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        if ledger is not None:
+            (root / DECISIONS / "audit-ledger.yml").write_text(
+                ledger, encoding="utf-8")
+        configuration = Configuration.defaults(root)
+        corpus = load_corpus(configuration)
+        return corpus, auditing.audit(
+            corpus, load_ledger(configuration.adr_audit_ledger))
+
+    def one_record(self, ledger: str | None = None):
+        return self.audit(ledger, **{
+            f"{DECISIONS}/0001-a.md": record_text(),
+        })
+
+    def two_records(self, ledger: str | None = None):
+        return self.audit(ledger, **{
+            f"{DECISIONS}/0001-a.md": record_text(),
+            f"{DECISIONS}/0002-b.md": record_text(
+                id="ADR-0002", title="Another decision"),
+        })
+
+    def test_a_corpus_no_pass_has_read_reports_every_record(self):
+        _, answer = self.two_records()
+
+        self.assertEqual(("ADR-0001", "ADR-0002"),
+                         tuple(record.id for record in answer.unread))
+
+    def test_a_ledger_that_is_not_there_is_empty_rather_than_an_error(self):
+        corpus, answer = self.one_record()
+
+        self.assertFalse(answer.ledger.exists)
+        self.assertEqual((), answer.ledger.passes)
+        self.assertEqual((), answer.judged)
+
+    def test_a_record_a_pass_read_at_its_current_content_is_read(self):
+        corpus, _ = self.one_record()
+        digest = record_hash(corpus.root, corpus.record("ADR-0001"))
+
+        _, answer = self.one_record(_ledger(read={"ADR-0001": digest}))
+
+        self.assertEqual((), answer.unread)
+
+    def test_a_record_edited_since_the_pass_that_read_it_is_unread(self):
+        _, answer = self.one_record(
+            _ledger(read={"ADR-0001": "0000deadbeef"}))
+
+        self.assertEqual(("ADR-0001",),
+                         tuple(record.id for record in answer.unread))
+
+    def test_a_verdict_whose_records_are_unchanged_is_current(self):
+        corpus, _ = self.two_records()
+        at = _hashes(corpus, "ADR-0001", "ADR-0002")
+
+        _, answer = self.two_records(
+            _ledger(verdicts=[_verdict(at=at)]))
+
+        self.assertEqual(1, len(answer.current))
+        self.assertEqual((), answer.stale)
+
+    def test_a_verdict_goes_stale_when_one_named_record_moves(self):
+        corpus, _ = self.two_records()
+        at = _hashes(corpus, "ADR-0001", "ADR-0002")
+        at["ADR-0002"] = "0000deadbeef"
+
+        _, answer = self.two_records(
+            _ledger(verdicts=[_verdict(at=at)]))
+
+        self.assertEqual((), answer.current)
+        self.assertEqual(("ADR-0002",), answer.stale[0].moved)
+        self.assertEqual("ADR-0002 changed", answer.stale[0].reason)
+
+    def test_a_verdict_naming_a_record_the_corpus_lost_says_it_is_gone(self):
+        corpus, _ = self.one_record()
+        at = _hashes(corpus, "ADR-0001")
+        at["ADR-0099"] = "0000deadbeef"
+
+        _, answer = self.one_record(_ledger(verdicts=[
+            _verdict(records=["ADR-0001", "ADR-0099"], at=at)]))
+
+        self.assertEqual(("ADR-0099",), answer.stale[0].missing)
+        self.assertEqual("ADR-0099 gone", answer.stale[0].reason)
+
+    def test_a_dismissal_expires_the_same_way_a_finding_does(self):
+        """The point of the ledger: a settled false alarm is not
+        re-argued, until the records it was about actually change."""
+        _, answer = self.two_records(_ledger(verdicts=[
+            _verdict(kind="dismissed",
+                     at={"ADR-0001": "0000deadbeef",
+                         "ADR-0002": "0000deadbeef"})]))
+
+        self.assertEqual("dismissed", answer.stale[0].verdict.kind)
+
+    def test_a_hash_is_over_the_file_so_a_whitespace_edit_moves_it(self):
+        corpus, _ = self.one_record()
+        record = corpus.record("ADR-0001")
+        before = record_hash(corpus.root, record)
+        path = corpus.root / record.path
+        path.write_text(path.read_text(encoding="utf-8") + "\n",
+                        encoding="utf-8")
+
+        self.assertNotEqual(before, record_hash(corpus.root, record))
+
+    def test_a_principle_is_audited_beside_the_decisions(self):
+        """A decision contradicting a principle is the find this is
+        for, so the corpus handed over is both directories."""
+        _, answer = self.audit(None, **{
+            f"{DECISIONS}/0001-a.md": record_text(),
+            f"{PRINCIPLES}/P001-a-principle.md": record_text(
+                id="P001", kind="principle", title="A principle",
+                area="process", built=DROP),
+        })
+
+        self.assertEqual(("ADR-0001", "P001"),
+                         tuple(record.id for record in answer.records))
+
+    def test_the_hash_of_every_record_is_reported_beside_it(self):
+        corpus, answer = self.two_records()
+
+        self.assertEqual(
+            {record.id: record_hash(corpus.root, record)
+             for record in corpus.ordered},
+            dict(answer.hashes))
+
+    def test_a_ledger_that_will_not_parse_is_an_error_naming_it(self):
+        with self.assertRaises(AdrError) as raised:
+            self.one_record("passes: [oh: no: yes\n")
+
+        self.assertIn("audit-ledger.yml", str(raised.exception))
+
+    def test_a_ledger_whose_verdicts_are_not_a_list_is_refused(self):
+        with self.assertRaises(AdrError) as raised:
+            self.one_record("verdicts: a string\n")
+
+        self.assertIn("verdicts is not a list", str(raised.exception))
+
+    def test_a_verdict_that_is_not_a_mapping_is_refused(self):
+        with self.assertRaises(AdrError) as raised:
+            self.one_record("verdicts:\n  - just a string\n")
+
+        self.assertIn("not a mapping", str(raised.exception))
+
+    def test_a_record_read_by_any_earlier_pass_counts_as_read(self):
+        """A record reverted to what it said two passes ago has been
+        judged at that content, so the union is what is asked."""
+        corpus, _ = self.one_record()
+        digest = record_hash(corpus.root, corpus.record("ADR-0001"))
+        ledger = (f"passes:\n"
+                  f"  - date: 2026-01-01\n"
+                  f"    scope: all\n"
+                  f"    read:\n"
+                  f"      ADR-0001: {digest}\n"
+                  f"  - date: 2026-02-01\n"
+                  f"    scope: all\n"
+                  f"    read:\n"
+                  f"      ADR-0001: 0000deadbeef\n")
+
+        _, answer = self.one_record(ledger)
+
+        self.assertEqual((), answer.unread)
+
 
 class TheFixtureProjectTest(unittest.TestCase):
     """The rules run over a whole corpus rather than over one record.
@@ -998,6 +1267,20 @@ class TheFixtureProjectTest(unittest.TestCase):
                 self.assertTrue(overlaps(glob, found[0]))
                 self.assertTrue(overlaps(
                     glob, PurePosixPath(found[0]).parent.as_posix()))
+
+    def test_no_module_in_the_group_writes_anything(self):
+        """The property the group is worth having, and the one the
+        audit's ledger could have cost it. cairn reads that file; the
+        skill writes it."""
+        group = Path(__file__).resolve().parents[1] / "cairn_lib" / "adr"
+        forbidden = ("write_text(", "write_bytes(", ".mkdir(",
+                     ".touch(", ".unlink(", "shutil.")
+
+        for module in sorted(group.glob("*.py")):
+            source = module.read_text(encoding="utf-8")
+            for call in forbidden:
+                with self.subTest(module=module.name, call=call):
+                    self.assertNotIn(call, source)
 
     def test_every_record_says_its_reverse_edges_are_derived(self):
         for record in load_corpus(HERE).ordered:
