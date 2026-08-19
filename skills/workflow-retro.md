@@ -1,6 +1,14 @@
+---
+name: workflow-retro
+description: >
+  Judge the friction reports that have accumulated across several tasks
+  and turn what recurs into a guard, a tool or a correction. Use when
+  asked to run a retro, or to judge the friction inbox.
+---
+
 # Workflow Retro Skill
 
-Version: **1.0**
+Version: **1.1**
 
 Judge the friction that has accumulated across several tasks, and turn
 what recurs into a guard, a tool or a correction. The agent that hit the
@@ -10,6 +18,15 @@ opposite, plus a memory of what was already dismissed.
 ```text
 collect → count origins → decide by the ladder → propose
         → apply what is approved → write the memory
+```
+
+---
+
+## Input
+
+```yaml
+scope: none                 # the whole inbox; 'cairn friction list'
+                            # prints what no pass has judged yet
 ```
 
 ---
@@ -32,11 +49,11 @@ business, and the note names the id rather than a diff.
 
 ## What to read
 
-* `bin/cairn friction list` — the pass starts here. It prints what the
+* `cairn friction list` — the pass starts here. It prints what the
   ledger has not judged, verbatim and oldest first, and clusters
   nothing. `--paths` says how many are waiting.
 * `<store>/ledger.yml` — what was decided before, and why. Find the
-  store with `bin/cairn friction store`.
+  store with `cairn friction store`.
 * `doc/friction/00-RULES.md` — the shape of a report and of the ledger.
   Do not restate it here or in a report; it is one page on purpose.
 * `doc/principles/P003-repeated-violation-becomes-a-guard.md` — the

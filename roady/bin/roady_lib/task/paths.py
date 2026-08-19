@@ -16,6 +16,7 @@ allocates one; this one only has to recognise it in a path.
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,11 +103,20 @@ def repository_relative(root: Path, path: Path) -> str:
 
     A path outside the repository keeps its absolute form, because a
     shortened one would resolve somewhere else.
+
+    Normalised first, because ``relative_to`` is lexical. A store
+    declared ``../roadmap`` arrives as ``<root>/../roadmap``, whose
+    prefix *is* the root, so the unnormalised form is stripped down to
+    ``../roadmap/...`` — a path that reads like the repository's own and
+    resolves only from the root, which is not where anyone stands.
+    Symlinks are left alone: ``normpath`` and not ``resolve``, so a
+    worktree keeps the name it was reached by.
     """
+    absolute = Path(os.path.normpath(path))
     try:
-        return path.relative_to(root).as_posix()
+        return absolute.relative_to(root).as_posix()
     except ValueError:
-        return path.as_posix()
+        return absolute.as_posix()
 
 
 def _is_scanned(name: str, prefix: str) -> bool:

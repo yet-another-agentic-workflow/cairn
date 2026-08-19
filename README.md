@@ -30,8 +30,9 @@ bin/cairn context frontend/lib/notes/presentation/notes_list.dart
 | `context` | the two above, and roady over the seam    | [doc/reference/context.md](doc/reference/context.md) |
 | `friction`| the inbox of what got in the way          | [doc/reference/friction.md](doc/reference/friction.md) |
 | `guard`   | the hook payload on its stdin             | [doc/reference/guard.md](doc/reference/guard.md) |
+| `skills`  | the procedures this installation ships    | [doc/reference/skills.md](doc/reference/skills.md) |
 
-Those five are the reference. The overview above them is
+Those six are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), which answers "which command answers
 which question".
 
@@ -117,7 +118,7 @@ indistinguishable from an empty inbox.
 
 **This repository has one too.** cairn keeps records of its own — three
 principles, the two schemas it reads them against, and its work in
-[`../cairn-roadmap`](#the-work-records). It declares no slice registry:
+[a sibling store](#the-work-records). It declares no slice registry:
 `arch check` is a query cairn answers *for a project*, and
 `bin/tests/project/` is the project it is exercised against.
 
@@ -145,11 +146,12 @@ warns on stderr. The other four sections are printed either way.
 
 ## The work records
 
-cairn's own roadmap is a sibling directory, `../cairn-roadmap`, read by
+cairn's own roadmap is a sibling directory, named by `store:` in
+`.cairn/roady.yml` and printed by `roady/bin/roady roadmap store`, read by
 roady. A store is single and shared and never a branch of the thing it
 describes: branching one is what produced cross-worktree id collisions
 and a status stuck on a branch until merge. Every working tree of this
-repository is a sibling of that store, so `../cairn-roadmap` resolves
+repository is a sibling of that store, so the declared path resolves
 identically from each one.
 
 ## The commit hook
@@ -186,6 +188,7 @@ cairn guard    bash
 cairn adr      for | graph | rests-on | check | list | audit
 cairn arch     check | usage
 cairn friction list | store
+cairn skills   list | path | install
 cairn context  <path>
 ```
 
@@ -224,7 +227,8 @@ bin/
 │   ├── arch/             the registries and the traps; doc/reference/arch.md
 │   ├── context/          the join, over three groups and the seam
 │   ├── friction/         the inbox; see doc/reference/friction.md
-│   └── guard/            the tool hook; see doc/reference/guard.md
+│   ├── guard/            the tool hook; see doc/reference/guard.md
+│   └── skills/           what ships beside the commands; doc/reference/skills.md
 └── tests/
     ├── project/          the fixture project this suite is run against
     └── test_*.py         unittest, no third-party test dependency

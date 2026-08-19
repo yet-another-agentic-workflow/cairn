@@ -26,10 +26,12 @@ bin/roady task new --type F --slug a-slug --title "A title" --dry-run
 | --------- | ------------------------------------------- | --------- |
 | `roadmap` | the store                                    | [doc/reference/roadmap.md](doc/reference/roadmap.md) |
 | `task`    | one task, and every branch, tree and file    | [doc/reference/task.md](doc/reference/task.md) |
+| `skills`  | the task procedures this installation ships  | [doc/reference/skills.md](doc/reference/skills.md) |
 
 Those two are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), and the skills that use them are in
-[`skills/`](skills/).
+[`skills/`](skills/) — listed by `bin/roady skills list`, which is how a
+project reaches one, by name rather than by a path into this checkout.
 
 ## Installation
 
@@ -133,9 +135,10 @@ Worktrees sharing one `.git` are turned on together.
 > Every command sits under the noun it is about.
 
 ```text
-roady roadmap  status | next | overview | friction
+roady roadmap  status | next | overview | store | friction
 roady task     new | path | touching | deriving | organize | check |
                place | accept
+roady skills   list | path | install
 ```
 
 Everything but `roadmap friction` exists today. The planned half is
@@ -161,6 +164,7 @@ bin/
 │   ├── globs.py          could this glob and this path share a file
 │   ├── repository.py     what git holds, and the writes
 │   ├── roadmap/          the roadmap group; see doc/reference/roadmap.md
+│   ├── skills/           what ships beside the commands; doc/reference/skills.md
 │   └── task/             the task group; see doc/reference/task.md
 └── tests/
     ├── project/          the fixture store this suite is run against

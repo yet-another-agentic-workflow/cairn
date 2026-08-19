@@ -40,7 +40,9 @@ agent keeps breaking becomes a guard
 - `doc/friction/` — what a friction report is, who writes one and who
   judges it. The inbox itself is outside the checkout
 - `skills/` — one file per activity upstream of a task; `roady/skills/`
-  has the task activities themselves
+  has the task activities themselves. `bin/cairn skills list` and
+  `bin/roady skills list` are what a consumer reads them by, and a
+  skill is referred to by its **name**, never by a path
 
 ## Commands
 
@@ -136,18 +138,20 @@ records by.
   `area` vocabulary both directories and the design notes share.
 - **`bin/cairn adr for <path>` says which decisions bind a path.**
 - **`bin/cairn adr audit` says what still has to be judged for
-  meaning**, and `skills/adr-audit.md` is the pass that judges it.
+  meaning**, and the `adr-audit` skill is the pass that judges it.
   `check` proves the graph is well-formed and never reads what a
   record says.
 
 ## Roadmap
 
-The board is not in this repository. `../cairn-roadmap` is the store,
-read and written by roady:
+The board is not in this repository. A sibling directory is the store,
+named by `store:` in `.cairn/roady.yml` and printed by
+`roady/bin/roady roadmap store`; it is read and written by roady:
 
 ```bash
 roady/bin/roady roadmap status
 roady/bin/roady roadmap next
+roady/bin/roady roadmap store
 roady/bin/roady task path T024
 ```
 
@@ -156,11 +160,16 @@ roady/bin/roady task path T024
   `roady task organize` moves the directory in the same commit as the
   status edit. Reference a task by its id, never by its path.
 - **The store carries its own rules.** `00-RULES.md` and
-  `instructions.md` are in `../cairn-roadmap`, beside the schema every
-  record there is read against.
-- **Follow the skill that matches the activity.** `roady/skills/` has
-  one file per task activity — create, prepare, execute, split, update —
-  and `skills/design-sparring.md` is the session upstream of them.
+  `instructions.md` are in the store, beside the schema every record
+  there is read against. `roady/bin/roady roadmap store` says where
+  that is; do not write the path down, which is how four skills came
+  to carry four stale versions of it.
+- **Follow the skill that matches the activity.** `roady/bin/roady
+  skills list` has one per task activity — `task-create`,
+  `task-prepare`, `task-execute`, `task-split`, `task-update` — and
+  `bin/cairn skills list` the sessions upstream of them, of which
+  `design-sparring` is the one a task usually comes out of. Each is
+  reached by name: `skills path <name>` prints its file.
 - **Long-term knowledge leaves the task.** Records, documentation and
   this file hold what outlives the work.
 - **A change spanning two repositories is one commit in each.** The one
@@ -173,8 +182,7 @@ roady/bin/roady task path T024
 Where the workflow, the tooling or the instructions got in the way.
 Record it; never judge it. You are deep in one task, you cannot see
 whether this recurs, and you have an interest in moving on — it is
-judged later, across several tasks, by
-`skills/workflow-retro.md`.
+judged later, across several tasks, by the `workflow-retro` skill.
 
 ```bash
 bin/cairn friction store    # where a report goes

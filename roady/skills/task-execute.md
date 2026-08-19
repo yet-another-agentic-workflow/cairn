@@ -1,6 +1,15 @@
+---
+name: task-execute
+description: >
+  Turn a prepared task into a reviewable change: follow its plan, stay
+  inside its boundaries, run its done gate, write the log and the
+  result. Use when asked to execute, implement, work or do a task by its
+  id.
+---
+
 # Execute Task Skill
 
-Version: **2.0**
+Version: **2.1**
 
 Turn a prepared task into a reviewable change.
 
@@ -10,10 +19,20 @@ ready → in-progress → review
 
 ---
 
+## Input
+
+```yaml
+task:    <task-id>          # required; 'F048' — an id, never a path
+where:   roady task path <task-id>
+expects: status is 'ready' or 'in-progress'
+```
+
+---
+
 ## What to read
 
 ```sh
-bin/cairn context <path>...
+cairn context <path>...
 ```
 
 **First, for every path the plan names.** One command for the slice the
@@ -24,7 +43,7 @@ have to exist, which is the case that matters: the file you are about to
 add is a valid question. It names what to open next rather than inlining
 it, so the pages below and the ones it prints are the reading.
 
-`bin/roady task path <ID>` prints the task's directory. A `ready` task
+`roady task path <ID>` prints the task's directory. A `ready` task
 sits in the working set, at the top of `tasks/`; do not assume the tier,
 and never write the path into a file.
 
@@ -78,16 +97,16 @@ A `ready` task is already in the working set, so it does not move. A
 `backlog` task executed without a separate prepare pass does:
 
 ```sh
-bin/roady task organize <ID>     # backlog/ -> the top level
+roady task organize <ID>     # backlog/ -> the top level
 ```
 
-That move and the status edit belong in one commit — `bin/roady task
+That move and the status edit belong in one commit — `roady task
 check`, which the pre-commit hook runs, refuses a tree where the two
 disagree.
 
 The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write
-`doc/roadmap/tasks/<id>-<slug>/`, or name the task by its id.
+`<store>/tasks/<id>-<slug>/`, or name the task by its id.
 
 If the plan turns out to be wrong, correct the plan and say in the log what
 changed and why. A plan that no longer describes the work is worse than no
@@ -109,17 +128,18 @@ them quietly.
 The done gate is in `30-plan.md`, and it names only the checks this task's
 scope can affect. Run those, not everything.
 
+Its commands are the project's own: `doc/toolbox.md` is the list, and a
+check with no row there is one nobody else can run. What a gate looks like
+in a two-stack project — yours will not be these:
+
 ```sh
-cd frontend && fvm dart run build_runner build --delete-conflicting-outputs
-cd frontend && fvm dart format .
 cd frontend && fvm flutter analyze     # must be clean
 cd frontend && fvm flutter test
 cd backend  && ./gradlew test          # needs a Docker daemon
 ```
 
-`fvm` only ever runs from inside `frontend/`. `backend/tool/smoke_test.py`
-and `frontend/tool/golden_path_check.py` run by hand against a running
-stack and belong to no task's gate unless the plan names them.
+A check that runs by hand against a running stack belongs to no task's
+gate unless the plan names it.
 
 **Start the long checks in the background and write `50-result.md` while
 they run**, then collect the results. The suite and the write-up are
@@ -141,7 +161,7 @@ architecture_doc:
           heading stating the claim, a `trap:` block carrying the code
           paths it is about, then the prose. There is no global file to
           fall back on; doc/architecture/traps/schema.yml is the format
-          and `bin/cairn context` is what reads it."
+          and `cairn context` is what reads it."
 
 adr:
   what: "a decision whose reach outlives this task"
@@ -192,7 +212,7 @@ three edits it makes are one command — so name it rather than leaving
 "and merges" to be worked out:
 
 ```sh
-bin/roady task accept <ID>
+roady task accept <ID>
 ```
 
 It sets `done`, moves the directory into `tasks/archive/` and folds both

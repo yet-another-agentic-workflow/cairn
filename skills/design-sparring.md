@@ -1,6 +1,15 @@
+---
+name: design-sparring
+description: >
+  Think a design question through with the maintainer, from a picture of
+  what is there now to the records and tasks that outlive the session.
+  Use when asked to spar on, think through, explore or design something
+  before any task exists.
+---
+
 # Design Sparring Skill
 
-Version: **1.0**
+Version: **1.1**
 
 Think a design question through with the maintainer, from a picture of
 what is there now to the records that outlive the session. Sparring is
@@ -9,6 +18,15 @@ implies, never a commit.
 
 ```text
 an idea → a diagram → options → records
+```
+
+---
+
+## Input
+
+```yaml
+question: <free text>       # the design question, and the paths it touches
+output:   records and tasks; never a commit, never a saved diagram
 ```
 
 ---
@@ -25,12 +43,12 @@ must_not: [implement, modify source code, write a record the user has not
 
 ## What to read
 
-* `bin/cairn context <path>` — for every path the question touches, before
+* `cairn context <path>` — for every path the question touches, before
   drawing anything. The path does not have to exist, which is the case
   that matters here.
-* `frontend/doc/slices/*/meta.yml`, `backend/doc/slices/*/meta.yml` — the
-  substrate step 1 draws from; `bin/cairn arch usage` says how heavily each
-  port is really used, which is what a structural cost is measured in.
+* the slice registries `.cairn/cairn.yml` declares — the substrate step 1
+  draws from; `cairn arch usage` says how heavily each port is really
+  used, which is what a structural cost is measured in.
 * `doc/principles/README.md`, `doc/adr/README.md` — the frames, and what is
   settled. Re-deciding a settled question without naming it is what this
   reading prevents.
@@ -104,7 +122,7 @@ level there is no substrate: read the code, and say so.
 Two to four, each a variant of the same diagram so the difference is
 visible rather than described, and each carrying its cost in terms the
 substrate can measure: which boundary moves, which port gains the traffic
-(`bin/cairn arch usage`), which record it contradicts (`bin/cairn adr for
+(`cairn arch usage`), which record it contradicts (`cairn adr for
 <path>`). End in a recommendation — options without one are a survey, and
 a survey hands the decision back unargued.
 
@@ -118,8 +136,8 @@ crossing. Name it in the option that makes it.
 Read what the answer would touch before settling anything:
 
 ```sh
-bin/cairn adr for <path>     # which decisions and principles bind this scope
-bin/cairn adr graph <id>     # what rests on the record you would change
+cairn adr for <path>     # which decisions and principles bind this scope
+cairn adr graph <id>     # what rests on the record you would change
 ```
 
 What may be settled here follows from the `rationale[].kind` of those
@@ -142,7 +160,7 @@ everything it earned — not one artefact and a promise:
 | --- | --- | --- |
 | `doc/principles/` | the frame other decisions fall out of | `doc/adr/00-RULES.md` |
 | `doc/adr/` | a question settled at a stated cost | `doc/adr/00-RULES.md` |
-| the roadmap | the work it implies | `task-create`; the id comes from `bin/roady task new` and is never chosen |
+| the roadmap | the work it implies | `task-create`; the id comes from `roady task new` and is never chosen |
 | `doc/design-notes/` | the frame, where the session produced one | `doc/design-notes/00-RULES.md` |
 
 Where the session produced only work, the tasks are the whole output and

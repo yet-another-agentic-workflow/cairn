@@ -53,7 +53,7 @@ bin/roady task new --type F --slug allocate-ids --title "Allocate ids" \
 F073: next free F; 4 branches and 4 working trees claim 129 ids
   doc/roadmap/tasks/backlog/<id>-<slug>/00-meta.yml        13 fields empty
   doc/roadmap/tasks/backlog/<id>-<slug>/10-description.md  5 sections
-next: fill them; doc/roadmap/skills/task-create.md says what each means
+next: fill them; the task-create skill says what each means: roady skills path task-create
 ```
 
 `--type` is a kind letter as `schema.yml` declares it — `F` feature, `T`
@@ -175,12 +175,17 @@ The real answer spells out the tier and the slug; this page prints the
 shape, because `check` below would find a real one here — and this file
 is not the exempt one.
 
-The directory relative to the repository root, one line, and nothing
-else on stdout, so it composes:
+The directory, one line, and nothing else on stdout, so it composes:
 
 ```sh
 cat "$(bin/roady task path F048)"/10-description.md
 ```
+
+Relative to the repository root where the store is inside it, absolute
+where it is not — which is the usual arrangement, a store being a
+sibling. The distinction matters because of where the caller stands: a
+relative answer composes only from the root, and an agent working in
+`frontend/` is not at the root.
 
 The id is matched in upper case, so `f048` resolves. An unknown id is an
 error rather than an empty line:
@@ -193,7 +198,11 @@ error: no task with id 'F999' in doc/roadmap
 
 `--roadmap` points at another roadmap directory, as on every `roadmap`
 command. A roadmap outside this repository answers with an absolute
-path, because a shortened one would resolve somewhere else.
+path, because a shortened one would resolve somewhere else. The
+comparison is made on a normalised path: a store declared `../roadmap`
+arrives with the checkout still in it, and stripping the root off that
+lexically would produce `../roadmap/...` — which reads like the
+repository's own and resolves from nowhere but the root.
 
 The lookup goes through the roadmap loader, which finds a task by its
 `00-meta.yml` wherever it sits. So the answer follows the task through

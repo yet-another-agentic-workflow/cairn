@@ -1,6 +1,15 @@
+---
+name: task-update
+description: >
+  Keep a task honest when the understanding of it changes — its scope,
+  dependencies, milestone placement and score, and the same in the tasks
+  around it. Use when asked to update, re-scope, re-score, re-place or
+  block a task by its id.
+---
+
 # Update Task Skill
 
-Version: **2.0**
+Version: **2.1**
 
 Keep a task honest when the understanding of it changes — and keep the
 tasks around it consistent with that change.
@@ -8,6 +17,16 @@ tasks around it consistent with that change.
 ```text
 existing task → updated task
              (+ related non-final tasks, + milestone order)
+```
+
+---
+
+## Input
+
+```yaml
+task:    <task-id>          # required; 'F048' — an id, never a path
+where:   roady task path <task-id>
+expects: any status that is not final
 ```
 
 ---
@@ -25,7 +44,7 @@ must_not: [implement, modify source code, write an execution result,
 
 ## What to read
 
-* `doc/roadmap/instructions.md` — the scoring rules
+* `instructions.md` in the store (`roady roadmap store`) — the scoring rules
 * the task's files, its epic, its milestone, its dependencies
 * the tasks that reference it, and the ADRs it touches
 * `doc/toolbox.md` — which command answers which question, for anything
@@ -57,14 +76,14 @@ the `depends_on` column on every line, so one grep answers "who is waiting
 on this?" — the task's own line matches too:
 
 ```sh
-bin/roady roadmap status -d | grep F014
+roady roadmap status -d | grep F014
 ```
 
 A task can assume another without depending on it, and that shows up as
 prose rather than as a field:
 
 ```sh
-grep -rl F014 doc/roadmap/tasks/
+grep -rl F014 "$(roady roadmap store)/tasks"
 ```
 
 Both are cheap and neither is complete on its own. What you do with the
@@ -103,7 +122,7 @@ A status change that crosses a tier takes the directory with it, in the
 same commit:
 
 ```sh
-bin/roady task organize <ID>     # the top level -> backlog/
+roady task organize <ID>     # the top level -> backlog/
 ```
 
 `ready → backlog` and `in-progress → backlog` both cross. The other
@@ -112,9 +131,9 @@ updates here — a score, a milestone, a sharper description — do not.
 A milestone is two files, so it is one command rather than an edit:
 
 ```sh
-bin/roady task place <ID> --milestone v2 --after F026
-bin/roady task place <ID> --first          # reorder where it already is
-bin/roady task place <ID> --milestone none # out of the plan
+roady task place <ID> --milestone v2 --after F026
+roady task place <ID> --first          # reorder where it already is
+roady task place <ID> --milestone none # out of the plan
 ```
 
 Moving a task between milestones takes its id out of the old order in

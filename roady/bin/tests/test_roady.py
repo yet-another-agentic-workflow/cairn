@@ -10,7 +10,10 @@ holds.
 from __future__ import annotations
 
 import io
+import os
+import shutil
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -83,6 +86,57 @@ class NoGroupTest(unittest.TestCase):
 
         self.assertNotEqual(0, exit.exception.code)
         self.assertNotIn("Traceback", errors.getvalue())
+
+
+class WhereTheStoreIsTest(unittest.TestCase):
+    """``roadmap store`` is how a document stops naming the path.
+
+    Four skills used to spell it out and each carried a different stale
+    version, so what is checked here is the two properties a reader
+    builds a path on: it is absolute, and the checkout is not in it.
+    """
+
+    def run_command(self, *argv) -> tuple[int, str]:
+        out = io.StringIO()
+        here = os.getcwd()
+        os.chdir(PROJECT)
+        try:
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
+        return code, out.getvalue().strip()
+
+    def test_it_prints_the_store_the_configuration_names(self):
+        code, printed = self.run_command("roadmap", "store")
+
+        self.assertEqual(0, code)
+        self.assertEqual(str(STORE.resolve()), printed)
+
+    def test_the_printed_path_has_no_checkout_left_in_it(self):
+        """'../roadmap' resolves; every path built from it hangs off."""
+        _, printed = self.run_command("roadmap", "store")
+
+        self.assertNotIn("..", printed)
+        self.assertTrue(Path(printed).is_absolute())
+
+    def test_naming_another_store_prints_that_one(self):
+        elsewhere = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, elsewhere, ignore_errors=True)
+
+        _, printed = self.run_command("roadmap", "store",
+                                      "--roadmap", str(elsewhere))
+
+        self.assertEqual(str(elsewhere.resolve()), printed)
+
+    def test_printing_a_store_does_not_create_it(self):
+        missing = Path(tempfile.mkdtemp()) / "nowhere"
+
+        code, printed = self.run_command("roadmap", "store",
+                                         "--roadmap", str(missing))
+
+        self.assertEqual(0, code)
+        self.assertFalse(Path(printed).exists())
 
 
 class ConfiguredStoreTest(unittest.TestCase):

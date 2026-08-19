@@ -44,8 +44,10 @@ from .errors import CairnError
 from .exits import EXIT_ERROR
 from .friction import cli as friction_cli
 from .guard import cli as guard_cli
+from .skills import cli as skills_cli
 
-GROUPS = (adr_cli, arch_cli, context_cli, friction_cli, guard_cli)
+GROUPS = (adr_cli, arch_cli, context_cli, friction_cli, guard_cli,
+          skills_cli)
 
 
 def main(argv: list[str]) -> int:

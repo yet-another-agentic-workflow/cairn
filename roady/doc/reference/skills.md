@@ -1,0 +1,116 @@
+# roady skills
+
+The task procedures this installation ships, and where they are. A skill
+is one markdown file per task activity — create, prepare, execute,
+split, update: frontmatter naming it and saying when to reach for it,
+prose saying how. Installation and the shape of the tool
+are in [`../../README.md`](../../README.md); the overview above this
+reference is [the toolbox](../toolbox.md).
+
+| Command                        | Answers                             |
+| ------------------------------ | ----------------------------------- |
+| `roady skills list`            | "Which procedures exist here?"      |
+| `roady skills path <name>`     | "Where is that one written?"        |
+| `roady skills install <dir>`   | "Put them where my harness reads."  |
+
+```sh
+bin/roady skills --help
+```
+
+The skills ship inside the tool rather than inside the project being
+worked on, and this is the reason: a skill names commands. One that says
+`roady task organize` is only true of an installation that has `task organize`,
+so versioning it with the project would let the two drift apart silently
+— which is exactly what happened while they lived in a store under a
+path four documents also spelled out by hand.
+
+That is also why nothing here takes the configuration. `list` and `path`
+answer from the installation, and a project refers to a skill **by
+name**. A path into a sibling checkout is the form that breaks the first
+time a checkout moves; a name resolves from anywhere the tool is on the
+`PATH`.
+
+## skills list
+
+```sh
+bin/roady skills list
+bin/roady skills list --paths
+```
+
+One line per skill: its name, then the `description` its frontmatter
+carries.
+
+```text
+task-create       Turn an idea, a finding, a bug report or the tail ...
+task-execute      Turn a prepared task into a reviewable change ...
+task-prepare      Take a roadmap task from backlog to ready ...
+task-split        Break one roadmap task into smaller tasks ...
+task-update       Keep a task honest when the understanding of it ...
+```
+
+These are the names `roadmap next` reports as the action to take, so a
+skill renamed here without its status entry renamed with it leaves the
+board pointing at nothing.
+
+The name is the file's stem, and the frontmatter has to agree with it.
+A file declaring a different `name` is refused rather than listed under
+one of the two: the name is what every document and every other command
+refers to, and a skill reachable under two of them is a skill somebody
+will link wrongly.
+
+| Flag      | What it changes                                       |
+| --------- | ----------------------------------------------------- |
+| `--paths` | one path per line and nothing else, for a shell loop  |
+
+## skills path
+
+```sh
+bin/roady skills path task-prepare
+cat "$(bin/roady skills path task-execute)"
+```
+
+The file that skill is written in, absolute. Naming one that does not
+ship prints what does, because a near miss is the common case:
+
+```text
+error: no skill named 'task-prepair'; this one ships task-create,
+task-execute, task-prepare, task-split, task-update
+```
+
+## skills install
+
+```sh
+bin/roady skills install ~/.claude/skills
+```
+
+Writes one `<name>/SKILL.md` link per skill into the given directory,
+creating it if it is not there. A harness that discovers procedures by
+reading a directory then finds them all, under the names `list` prints.
+
+```text
+task-create       ~/.claude/skills/task-create
+task-execute      ~/.claude/skills/task-execute
+task-prepare      ~/.claude/skills/task-prepare
+task-split        ~/.claude/skills/task-split
+task-update       ~/.claude/skills/task-update
+5 linked into ~/.claude/skills
+```
+
+**A link, not a copy.** Editing a skill here changes what every
+directory that linked it reads, with nothing to re-run and no version to
+reconcile — which is the whole point of installing rather than copying.
+Only adding or removing a skill needs this command again.
+
+The link is relative where the two directories share an ancestor, so
+moving both together survives it, and absolute where the only shared
+ancestor is the root, where a chain of `..` would be longer and no more
+durable.
+
+It refuses to replace a regular file, and replaces a link without
+asking: the first is something a person put there, the second is this
+command's own from a previous run.
+
+This is the only thing in this group that writes outside the records, and it
+writes only what the caller named. It knows nothing about who reads that
+directory — `~/.claude/skills` above is an example, not a default, and
+there is deliberately no default at all.

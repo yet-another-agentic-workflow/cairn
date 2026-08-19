@@ -607,8 +607,20 @@ class CheckDerivedRuleTest(CorpusTestCase):
         })
 
         self.assertEqual(rules(findings), ["derived"])
-        self.assertIn("bin/cairn adr graph ADR-0001",
+        self.assertIn("cairn adr graph ADR-0001",
                       messages(findings)[0])
+
+    def test_the_prefix_a_reader_invokes_it_by_is_not_the_rule(self):
+        """'bin/cairn' is how cairn is run inside its own checkout and
+        resolves to nothing in a project that installed it; obliging
+        every consuming project to write that form would oblige it to
+        write a path that does not work there."""
+        text = record_text().replace("bin/cairn adr graph",
+                                     "cairn adr graph")
+
+        findings = self.check({f"{DECISIONS}/0001-a.md": text})
+
+        self.assertNotIn("derived", rules(findings))
 
     def test_a_comment_naming_another_record_does_not_count(self):
         text = record_text(derived=False).replace(

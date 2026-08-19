@@ -1,12 +1,30 @@
+---
+name: task-split
+description: >
+  Break one roadmap task into smaller tasks that can each be prepared,
+  executed and reviewed on their own. Use when asked to split, break up
+  or divide a task by its id.
+---
+
 # Split Task Skill
 
-Version: **2.0**
+Version: **2.1**
 
 Break a task into smaller ones that can be prepared, executed and reviewed
 on their own.
 
 ```text
 one task → several focused tasks
+```
+
+---
+
+## Input
+
+```yaml
+task:    <task-id>          # required; 'F048' — an id, never a path
+where:   roady task path <task-id>
+expects: any status that is not final
 ```
 
 ---
@@ -24,7 +42,7 @@ must_not: [implement, write execution plans, modify source code,
 
 ## What to read
 
-* `doc/roadmap/instructions.md`
+* `instructions.md` in the store (`roady roadmap store`)
 * the task's files, its epic, its milestone, its dependencies
 * `doc/toolbox.md` — which command answers which question, for anything
   this skill does not name
@@ -68,8 +86,8 @@ most: several tasks are created in one pass, and three worktrees share one
 next door and stay invisible until the branches meet.
 
 ```sh
-bin/roady task new --type F --slug <slug> --title "<title>" --dry-run
-bin/roady task new --type F --slug <slug> --title "<title>"
+roady task new --type F --slug <slug> --title "<title>" --dry-run
+roady task new --type F --slug <slug> --title "<title>"
 ```
 
 `--dry-run` prints the id the next task will get without writing anything,
@@ -88,7 +106,7 @@ Put each new task in its milestone and in the order it should run, which
 is one command per task:
 
 ```sh
-bin/roady task place <ID> --milestone v2 --after F026
+roady task place <ID> --milestone v2 --after F026
 ```
 
 ---
@@ -113,7 +131,7 @@ information was lost. The first of those is a command rather than a read
 on its own:
 
 ```sh
-bin/roady task check
+roady task check
 ```
 
 If the task cannot be meaningfully split, say why and leave it alone — an

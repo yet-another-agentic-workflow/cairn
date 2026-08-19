@@ -56,7 +56,8 @@ REFERENCE_PAGES = ("reference/adr.md",
                    "reference/arch.md",
                    "reference/context.md",
                    "reference/friction.md",
-                   "reference/guard.md")
+                   "reference/guard.md",
+                   "reference/skills.md")
 
 # ``bin/cairn <group> <command>``, both bare words, on one line. The scan
 # stops at the first flag, pipe or placeholder, so

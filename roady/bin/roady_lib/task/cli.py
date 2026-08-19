@@ -97,11 +97,12 @@ UNFINISHED_TRANSITION = (
     "Finish it in the store with: git commit"
 )
 
-# Where the fields a new task arrives empty are explained.
-# Printed, not
-# linked from a comment: filling them in is the next step, and the skill
-# is the only place that says what each one means.
-CREATE_SKILL = "doc/roadmap/skills/task-create.md"
+# The skill that explains the fields a new task arrives empty. Named,
+# not pathed: it ships with roady rather than with the project, so a
+# path here would be this installation's and wrong in every checkout
+# that reads the line. Printed at all because filling them in is the
+# next step, and the skill is the only place saying what each one means.
+CREATE_SKILL = "task-create"
 
 __all__ = [
     "EXIT_FINDINGS",
@@ -562,7 +563,8 @@ def report_allocation(configuration: Configuration,
     if dry_run:
         print("next: drop --dry-run to create it")
     else:
-        print(f"next: fill them; {CREATE_SKILL} says what each means")
+        print(f"next: fill them; the {CREATE_SKILL} skill says what "
+              f"each means: roady skills path {CREATE_SKILL}")
 
 
 def _report_new_files(configuration: Configuration,

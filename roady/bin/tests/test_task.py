@@ -282,6 +282,60 @@ class TaskPathTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(str(self.task), output.strip())
 
+    def test_a_sibling_store_answers_with_a_path_that_resolves(self):
+        """The declared '../roadmap' arrives with the checkout still in
+        it, and stripping the root off that lexically would produce
+        '../roadmap/...' — which reads like the repository's own and
+        resolves from nowhere but the root, where nobody stands."""
+        parent = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        store = parent / "roadmap"
+        store.mkdir()
+        written = write_task(store, "T002")
+        repository = parent / "checkout"
+        (repository / ".cairn").mkdir(parents=True)
+        (repository / ".cairn" / "roady.yml").write_text(
+            "store: ../roadmap\n", encoding="utf-8")
+
+        code, output, _ = self.run_in(repository, "task", "path", "T002")
+
+        self.assertEqual(0, code)
+        printed = Path(output.strip())
+        self.assertTrue(printed.is_absolute(), output)
+        self.assertNotIn("..", output)
+        self.assertEqual(written.resolve(), printed.resolve())
+
+    def test_it_answers_the_same_from_a_subdirectory(self):
+        """Where an agent actually stands is rarely the root."""
+        parent = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        (parent / "roadmap").mkdir()
+        write_task(parent / "roadmap", "T003")
+        repository = parent / "checkout"
+        (repository / ".cairn").mkdir(parents=True)
+        (repository / ".cairn" / "roady.yml").write_text(
+            "store: ../roadmap\n", encoding="utf-8")
+        inside = repository / "frontend" / "lib"
+        inside.mkdir(parents=True)
+
+        _, from_root, _ = self.run_in(repository, "task", "path", "T003")
+        _, from_inside, _ = self.run_in(inside, "task", "path", "T003")
+
+        self.assertEqual(from_root, from_inside)
+        self.assertTrue(Path(from_inside.strip()).is_dir())
+
+    def run_in(self, where: Path, *argv) -> tuple[int, str, str]:
+        """The real entry point, run from a directory of the test's own."""
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(where)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
     def test_an_id_in_lower_case_finds_the_same_task(self):
         _, upper_case, _ = self.path_of("T001")
         _, lower_case, _ = self.path_of("t001")
@@ -331,7 +385,7 @@ class PathReferenceScanTest(unittest.TestCase):
         self.assertEqual("F048", found[0].task_id)
 
     def test_a_placeholder_for_any_task_is_not_a_finding(self):
-        self.write("doc/roadmap/skills/task-create.md",
+        self.write("doc/reference/task.md",
                    f"{TASKS_PREFIX}/<id>-<slug>/",
                    f"{TASKS_PREFIX}/<task>/00-meta.yml")
 
@@ -1827,9 +1881,14 @@ class ReportAllocationTest(unittest.TestCase):
         self.assertIn("5 sections", description)
 
     def test_it_says_where_the_empty_fields_are_explained(self):
+        """By name and by the command that resolves it, never by a
+        path: the skill ships with roady, so a path would be this
+        installation's and wrong in the checkout reading the line."""
         output, _ = self.report(self.full_sweep())
 
-        self.assertIn("task-create.md", output.splitlines()[-1])
+        last = output.splitlines()[-1]
+        self.assertIn("task-create", last)
+        self.assertIn("roady skills path", last)
 
     def test_a_dry_run_says_it_would_create_and_names_no_next_step(self):
         output, _ = self.report(self.full_sweep(), dry_run=True)

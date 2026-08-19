@@ -11,12 +11,13 @@ actually type.
 
 So no row enumerates a flag. Parameters appear only inside an example
 you could paste, and a reader who needs to know what a flag does follows
-that row's reference. The five reference pages are
+that row's reference. The six reference pages are
 [`doc/reference/adr.md`](reference/adr.md),
 [`doc/reference/arch.md`](reference/arch.md),
 [`doc/reference/context.md`](reference/context.md),
-[`doc/reference/friction.md`](reference/friction.md) and
-[`doc/reference/guard.md`](reference/guard.md);
+[`doc/reference/friction.md`](reference/friction.md),
+[`doc/reference/guard.md`](reference/guard.md) and
+[`doc/reference/skills.md`](reference/skills.md);
 [`../README.md`](../README.md) covers the tool itself — what to install,
 the command tree, the exit codes.
 
@@ -46,6 +47,7 @@ the repository holds.
 | [What governs this file, and what does this decision rest on?](#what-governs-this-file-and-what-does-this-decision-rest-on) |
 | [Which slice is this, and what may it reach?](#which-slice-is-this-and-what-may-it-reach) |
 | [What got in the way, and has nobody judged it yet?](#what-got-in-the-way-and-has-nobody-judged-it-yet) |
+| [Which procedure do I follow, and where is it?](#which-procedure-do-i-follow-and-where-is-it) |
 
 ---
 
@@ -301,6 +303,60 @@ does not create it.
 
 ```sh
 bin/cairn friction store
+```
+
+---
+
+---
+
+## Which procedure do I follow, and where is it?
+
+### `bin/cairn skills list`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/skills.md`](reference/skills.md#skills-list)
+
+Which procedures this installation ships, and the one line each carries
+about when to reach for it. A skill ships with the tool rather than with
+the project because it names commands, and a skill naming a command the
+installed version does not have is the drift shipping them together
+prevents. The name it prints is how every document and every other
+command refers to it — never a path.
+
+```sh
+bin/cairn skills list
+bin/cairn skills list --paths
+```
+
+### `bin/cairn skills path <name>`
+
+**Who** agent · **Reference**
+[`doc/skills.md`](reference/skills.md#skills-path)
+
+The file one skill is written in. The skills are inside the
+installation, not inside the project being worked on, so a project that
+has `cairn` on its `PATH` can read one without knowing where the tool
+was installed — which is the form that survives a checkout moving.
+
+```sh
+bin/cairn skills path design-sparring
+cat "$(bin/cairn skills path adr-audit)"
+```
+
+### `bin/cairn skills install <directory>`
+
+**Who** maintainer · **Reference**
+[`doc/skills.md`](reference/skills.md#skills-install)
+
+Writes one `<name>/SKILL.md` link per skill into a directory the caller
+names, for a harness that discovers procedures by reading one. A link,
+not a copy: editing a skill here changes what every project that linked
+it reads, with nothing to re-run, and only adding or removing a skill
+needs this command again. It knows nothing about who reads the
+directory.
+
+```sh
+bin/cairn skills install ~/.claude/skills
 ```
 
 ---

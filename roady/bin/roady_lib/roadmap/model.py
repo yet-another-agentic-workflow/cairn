@@ -47,9 +47,9 @@ LIFECYCLE_ORDER = (
     "done",
 )
 
-# What moves the task on, per status. These names are the files in
-# ``doc/roadmap/skills/``, except ``human-review``: accepting a task is the
-# maintainer's step and deliberately has no skill.
+# What moves the task on, per status. These are skill names, as
+# ``roady skills list`` prints them, except ``human-review``: accepting a
+# task is the maintainer's step and deliberately has no skill.
 SUGGESTED_ACTIONS = {
     "ready": "task-execute",
     "in-progress": "task-execute",

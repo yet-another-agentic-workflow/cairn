@@ -1,6 +1,6 @@
 # roady roadmap
 
-Questions about the backlog in `doc/roadmap/`. The group derives its
+Questions about the backlog the store holds. The group derives its
 answers and never writes a roadmap file; `overview` writes only to
 `gen/`. Installation and the shape of the tool are in
 [`../../README.md`](../../README.md).
@@ -11,6 +11,7 @@ The overview above this reference is [the toolbox](../toolbox.md).
 | `roady roadmap next`     | "What should I work on next?"               |
 | `roady roadmap status`   | "Where does every task stand?" (a line each)|
 | `roady roadmap overview` | "What is on the board?" (`gen/tasks.csv`)   |
+| `roady roadmap store`    | "Where are the records?"                    |
 
 ```sh
 bin/roady roadmap --help
@@ -127,8 +128,8 @@ sequence.
 
 ### Suggested actions
 
-The action names the skill in `doc/roadmap/skills/` that moves the task
-on: `backlog` → `task-prepare`, `ready` and `in-progress` →
+The action names the skill that moves the task on, as
+`roady skills list` prints it: `backlog` → `task-prepare`, `ready` and `in-progress` →
 `task-execute`, `blocked` → `task-update`. A task in `review` reports
 `human-review`: accepting a task is the maintainer's step and
 deliberately has no skill.
@@ -347,6 +348,34 @@ them.
 
 This command was `bin/task-overview.py` until it moved under `roadmap`.
 `roady roadmap task-overview` is kept as an alias for the old name.
+
+## roadmap store
+
+```sh
+bin/roady roadmap store
+cat "$(bin/roady roadmap store)/instructions.md"
+```
+
+The directory `store:` in `.cairn/roady.yml` names, absolute:
+
+```text
+{cairn}/roadmap
+```
+
+Resolved, because this one points out of the repository: the declared
+`../roadmap` would otherwise be printed with the checkout still in it,
+and every path a reader built from it too.
+
+The store is a sibling directory rather than a folder in the checkout —
+single and shared, so several worktrees of one project see one board.
+That is what makes the path unguessable from inside a checkout, and this
+command is the answer. The workflow (`instructions.md`), the board's own
+rules (`00-RULES.md`) and the schema every record is read against all
+live there, so a document that needs one of them says which file, and
+this says where.
+
+`--roadmap` overrides which store, as everywhere else in the group;
+printing the one you just named is how a script checks it resolves.
 
 ## Structure
 

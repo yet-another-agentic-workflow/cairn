@@ -52,7 +52,8 @@ TOOLBOX = Path(__file__).resolve().parents[2] / "doc" / "toolbox.md"
 TOOL = "bin/roady"
 
 REFERENCE_PAGES = ("reference/roadmap.md",
-                   "reference/task.md")
+                   "reference/task.md",
+                   "reference/skills.md")
 
 # ``bin/roady <group> <command>``, both bare words, on one line. The scan
 # stops at the first flag, pipe or placeholder, so

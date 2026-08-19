@@ -8,7 +8,10 @@ a group is one ``add_parser`` call plus a handler inside that group.
 Where the store is, and who roady commits as, is answered here once:
 discovery walks up from the working directory for ``.cairn/roady.yml``,
 and the resulting configuration is handed to the command as an argument
-rather than left in a module variable.
+rather than left in a module variable. A command that reads no record
+says so with ``reads_records=False`` and is not handed one — the skills
+ship with the tool, so asking for them outside a repository is a fair
+question rather than a missing configuration.
 
 roady is one half of a pair and shares no code with the other. cairn asks
 it one question — which unfinished tasks touch a path — by running
@@ -26,16 +29,18 @@ from .configuration import Configuration, ConfigurationError, for_directory
 from .errors import RoadyError
 from .exits import EXIT_ERROR
 from .roadmap import cli as roadmap_cli
+from .skills import cli as skills_cli
 from .task import cli as task_cli
 
-GROUPS = (roadmap_cli, task_cli)
+GROUPS = (roadmap_cli, skills_cli, task_cli)
 
 
 def main(argv: list[str]) -> int:
     """Run one command. Returns the process exit code."""
     arguments = _parse_arguments(argv)
     try:
-        arguments.configuration = _configuration(arguments)
+        if getattr(arguments, "reads_records", True):
+            arguments.configuration = _configuration(arguments)
         return arguments.run(arguments)
     except (RoadyError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)

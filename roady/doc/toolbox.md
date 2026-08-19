@@ -10,9 +10,10 @@ two invocations you would actually type.
 
 So no row enumerates a flag. Parameters appear only inside an example
 you could paste, and a reader who needs to know what a flag does follows
-that row's reference. The two reference pages are
-[`doc/reference/roadmap.md`](reference/roadmap.md) and
-[`doc/reference/task.md`](reference/task.md);
+that row's reference. The three reference pages are
+[`doc/reference/roadmap.md`](reference/roadmap.md),
+[`doc/reference/task.md`](reference/task.md) and
+[`doc/reference/skills.md`](reference/skills.md);
 [`../README.md`](../README.md) covers the tool itself — what to install,
 the command tree, the exit codes.
 
@@ -40,6 +41,7 @@ the repository holds.
 | [Where is that task, and how do I make or move one?](#where-is-that-task-and-how-do-i-make-or-move-one) |
 | [Is the board still honest?](#is-the-board-still-honest) |
 | [This task is reviewed: finish it](#this-task-is-reviewed-finish-it) |
+| [Where is the board, and which procedure do I follow?](#where-is-the-board-and-which-procedure-do-i-follow) |
 
 ---
 
@@ -276,6 +278,74 @@ in `review`.
 ```sh
 bin/roady task accept F060 --sha keepclone=d6c4c3d
 bin/roady task accept F060 --dry-run
+```
+
+---
+
+---
+
+## Where is the board, and which procedure do I follow?
+
+### `bin/roady roadmap store`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/roadmap.md`](reference/roadmap.md#roadmap-store)
+
+Where the work records are. The store is a sibling of the checkout
+rather than a folder in it, so an agent told to read the workflow cannot
+find it by looking around — and the four skills that used to name the
+path each carried a different stale version of it. Printing it does not
+create it.
+
+```sh
+bin/roady roadmap store
+cat "$(bin/roady roadmap store)/instructions.md"
+```
+
+### `bin/roady skills list`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/skills.md`](reference/skills.md#skills-list)
+
+Which task procedures this installation ships, and the one line each
+carries about when to reach for it. A skill ships with roady rather than
+with the store because it names commands, and one naming a command the
+installed version does not have is the drift shipping them together
+prevents. The name it prints is what `roadmap next` reports as the
+action, and what every document refers to — never a path.
+
+```sh
+bin/roady skills list
+bin/roady skills list --paths
+```
+
+### `bin/roady skills path <name>`
+
+**Who** agent · **Reference**
+[`doc/skills.md`](reference/skills.md#skills-path)
+
+The file one skill is written in. The skills are inside the
+installation, not inside the store or the project, so anywhere `roady`
+is on the `PATH` can read one without knowing where it was installed.
+
+```sh
+bin/roady skills path task-prepare
+cat "$(bin/roady skills path task-execute)"
+```
+
+### `bin/roady skills install <directory>`
+
+**Who** maintainer · **Reference**
+[`doc/skills.md`](reference/skills.md#skills-install)
+
+Writes one `<name>/SKILL.md` link per skill into a directory the caller
+names, for a harness that discovers procedures by reading one. A link,
+not a copy: editing a skill here changes what every project that linked
+it reads, with nothing to re-run, and only adding or removing a skill
+needs this command again.
+
+```sh
+bin/roady skills install ~/.claude/skills
 ```
 
 ---

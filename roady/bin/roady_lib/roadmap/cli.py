@@ -49,7 +49,7 @@ def add_group(groups) -> None:
     """Register this group and its commands on the top-level parser."""
     parser = groups.add_parser(
         "roadmap",
-        help="questions about the backlog in doc/roadmap/",
+        help="questions about the backlog the store holds",
         description="Read-only roadmap tools. No roadmap file is "
                     "ever written.",
     )
@@ -57,6 +57,7 @@ def add_group(groups) -> None:
     _add_next_command(commands)
     _add_status_command(commands)
     _add_overview_command(commands)
+    _add_store_command(commands)
 
 
 def _load(arguments) -> Roadmap:
@@ -98,6 +99,23 @@ def _run_status(arguments) -> int:
         print(line)
     _report_warnings(roadmap, arguments.quiet,
                      (*order.warnings, *holders.warnings))
+    return EXIT_OK
+
+
+def _run_store(arguments) -> int:
+    """Where the store is, whether or not it has been created.
+
+    The store is a sibling directory rather than a folder in the
+    checkout, so an agent told to read the workflow cannot find it by
+    looking around. One command beats naming the path in the skills and
+    in every project's own instructions, which is where it drifted from
+    before.
+
+    Resolved, because this one points out of the repository: the
+    declared '../roadmap' would otherwise be printed with the checkout
+    still in it, and every path a reader built from it too.
+    """
+    print(_roadmap_root(arguments).resolve())
     return EXIT_OK
 
 
@@ -188,6 +206,20 @@ def _add_overview_command(commands) -> None:
     )
     _add_roadmap_option(parser)
     parser.set_defaults(run=_run_overview)
+
+
+def _add_store_command(commands) -> None:
+    parser = commands.add_parser(
+        "store",
+        help="where this repository's work records are",
+        description="Print the directory named by store in "
+                    ".cairn/roady.yml, absolute. It is a sibling of "
+                    "the checkout rather than a folder in it, so this "
+                    "is how the workflow and the rules beside it are "
+                    "found. Printing it does not create it.",
+    )
+    _add_roadmap_option(parser)
+    parser.set_defaults(run=_run_store)
 
 
 def _sort_specification(text: str) -> tuple[str, ...]:

@@ -1,6 +1,15 @@
+---
+name: adr-audit
+description: >
+  Read the decisions a project has settled and judge whether each still
+  holds, then write the verdicts into the audit ledger. Use when asked
+  to audit, re-judge or review the ADRs — the half of the check that
+  needs meaning rather than a well-formed graph.
+---
+
 # Decision Audit Skill
 
-Version: **1.0**
+Version: **1.1**
 
 Read the decisions a project has settled and say whether they still
 agree with each other. `adr check` proves the graph is well-formed; this
@@ -14,6 +23,15 @@ cairn adr audit → read → judge → propose → apply what is approved
 An occasional deep pass, not a hook. It costs a model's attention over
 every record, and the ledger is what stops the next pass paying it
 again.
+
+---
+
+## Input
+
+```yaml
+scope:  none                # the whole corpus; 'cairn adr audit' says
+                            # what is unjudged and what a pass already did
+```
 
 ---
 
@@ -39,8 +57,8 @@ task.
 ## What to read
 
 ```sh
-bin/cairn adr audit          # what to judge, and what is already judged
-bin/cairn adr audit --json   # the same, with each record's path
+cairn adr audit          # what to judge, and what is already judged
+cairn adr audit --json   # the same, with each record's path
 ```
 
 * every record the pass is handed, **end to end** — the prose, not the
@@ -116,7 +134,7 @@ this file".
 Metadata only, and only where the maintainer said yes. Then:
 
 ```sh
-bin/cairn adr check          # a glob matching no tracked file is refused here
+cairn adr check          # a glob matching no tracked file is refused here
 ```
 
 A contradiction is never fixed here. It becomes a record edit the
@@ -141,7 +159,7 @@ rather than rewritten:
 Then confirm:
 
 ```sh
-bin/cairn adr audit          # the verdicts read back as current
+cairn adr audit          # the verdicts read back as current
 ```
 
 A verdict that comes back stale immediately means a hash was copied
@@ -155,4 +173,4 @@ Say what was found, what was applied, and what is waiting on the
 maintainer. Propose the commit message; do not commit.
 
 Then say in chat which friction this ran into — `friction: none`, or the
-path it wrote (`bin/cairn friction store`).
+path it wrote (`cairn friction store`).

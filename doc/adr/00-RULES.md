@@ -126,7 +126,11 @@ instead of asking does not conclude that nothing points at it:
 #   bin/cairn adr graph ADR-0018
 ```
 
-`bin/cairn adr check` reports a record that lost them.
+`bin/cairn adr check` reports a record that lost them. It matches the
+command, not the prefix in front of it: `bin/cairn` is how cairn is run
+inside its own checkout, and a project that has it installed writes
+`cairn adr graph ADR-0018` instead. Either satisfies the rule — a
+project should write the form its readers can actually paste.
 
 This is why a principle no longer lists the tasks it produced. The task
 carries `derives_from: [P00N]` in its `00-meta.yml`, which is the end that

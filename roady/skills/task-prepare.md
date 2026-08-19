@@ -1,6 +1,15 @@
+---
+name: task-prepare
+description: >
+  Take a roadmap task from backlog to ready: close the open questions,
+  sharpen the description, write the execution plan and its boundaries,
+  re-score. Use when asked to prepare, plan out or ready a task by its
+  id.
+---
+
 # Prepare Task Skill
 
-Version: **2.0**
+Version: **2.1**
 
 Take a task from `backlog` to `ready`: enough context that an execution
 agent can start without rediscovering the intent, and tight enough that it
@@ -8,6 +17,16 @@ cannot drift.
 
 ```text
 backlog → ready
+```
+
+---
+
+## Input
+
+```yaml
+task:    <task-id>          # required; 'F048' — an id, never a path
+where:   roady task path <task-id>
+expects: status is 'backlog'
 ```
 
 ---
@@ -23,14 +42,15 @@ must_not: [modify source code, implement the task, decide architecture alone]
 
 ## What to read
 
-* `doc/roadmap/instructions.md` — the workflow and the scoring rules
+* `instructions.md` in the store (`roady roadmap store`) — the workflow
+  and the scoring rules
 * the task's `00-meta.yml` and `10-description.md`
 * its epic, its milestone, and every `depends_on` target
 * the ADRs and architecture docs the work would touch
 * `doc/toolbox.md` — which command answers which question, for anything
   this skill does not name
 
-`bin/roady task path <ID>` finds the directory. A task waiting to be
+`roady task path <ID>` finds the directory. A task waiting to be
 prepared sits in `backlog/`; do not assume a tier, and never write the
 path into a file.
 
@@ -83,12 +103,14 @@ behaviour that must not change.
 **Definition of done** is a gate, not a wish. Name only the checks this
 task's scope can affect: a frontend card refactor does not need the backend
 suite. Where a check is mechanical, write it as a command whose output
-settles the question.
+settles the question. Take it from the project's `doc/toolbox.md`; a gate
+naming a command that project does not ship is one nobody can run. One
+project's, as an illustration of the shape:
 
 ```sh
-cd frontend && fvm flutter analyze     # no issues
-cd frontend && fvm flutter test        # all green
-grep -n "NoteService" lib/notes/presentation/trash/widgets/trashed_note_card.dart   # returns nothing
+cd frontend && fvm flutter analyze          # no issues
+cd frontend && fvm flutter test             # all green
+grep -rn "NoteService" lib/notes/trash/     # returns nothing
 ```
 
 ---
@@ -103,11 +125,11 @@ Then set `status: ready` in `00-meta.yml` and move the task into the
 working set:
 
 ```sh
-bin/roady task organize <ID>     # backlog/ -> the top level
+roady task organize <ID>     # backlog/ -> the top level
 ```
 
 Both belong in one commit: a tree whose status and location disagree is
-what `bin/roady task check` refuses, and the pre-commit hook runs it.
+what `roady task check` refuses, and the pre-commit hook runs it.
 
 If preparation is incomplete, leave the status alone — and with it the
 tier — and say what is missing. A task moved to `ready` with an open

@@ -50,7 +50,14 @@ PREFERENCE = "preference"
 SUPERSEDES = "supersedes"
 
 # What every record's frontmatter says about its own reverse edges.
-DERIVED_COMMENT = "bin/cairn adr graph"
+#
+# The command, without the prefix a reader happens to invoke it by.
+# ``bin/cairn`` is how cairn is run inside its own checkout and resolves
+# to nothing in a project that has it installed, so requiring that form
+# would oblige every consuming project to write a path that does not
+# work there. Any prefix satisfies the rule; naming the command is what
+# it is about.
+DERIVED_COMMENT = "cairn adr graph"
 
 _WHITE, _GREY, _BLACK = 0, 1, 2
 

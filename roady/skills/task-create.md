@@ -1,6 +1,15 @@
+---
+name: task-create
+description: >
+  Turn an idea, a finding, a bug report or the tail of a design session
+  into a structured roadmap task in the backlog, scored and placed. Use
+  when asked to create, capture, file or add a task — there is no id
+  yet; roady mints it.
+---
+
 # Create Task Skill
 
-Version: **2.0**
+Version: **2.1**
 
 Turn an idea, a finding, a bug report or the tail of a design session into
 a structured task.
@@ -10,6 +19,15 @@ new work → backlog
 ```
 
 Creating captures work. It does not plan it and does not solve it.
+
+---
+
+## Input
+
+```yaml
+subject: <free text>        # the idea, finding, report or session outcome
+id:      minted by 'roady task new'; never chosen, never guessed
+```
 
 ---
 
@@ -24,7 +42,7 @@ must_not: [implement, write a plan, set status to ready, modify source code]
 
 ## What to read
 
-* `doc/roadmap/instructions.md` — the scoring rules
+* `instructions.md` in the store (`roady roadmap store`) — the scoring rules
 * existing epics and milestones
 * related tasks, and the ADRs the work would touch
 * `doc/toolbox.md` — which command answers which question, for anything
@@ -42,16 +60,16 @@ The board answers the first of those in one line each — the titles are on
 stdout, so the search is `grep`:
 
 ```sh
-bin/roady roadmap status | grep -i trash
+roady roadmap status | grep -i trash
 ```
 
 A title is not the whole task, and an idea already captured is often
-captured under a different word. `bin/roady roadmap overview` writes every
+captured under a different word. `roady roadmap overview` writes every
 task's metadata *and* its whole description to `gen/tasks.csv`, which is
 the one place the abstracts can be searched at once:
 
 ```sh
-bin/roady roadmap overview && grep -i trash gen/tasks.csv
+roady roadmap overview && grep -i trash gen/tasks.csv
 ```
 
 ---
@@ -89,7 +107,7 @@ an id picked by listing the directory you are standing in collides with
 one picked next door:
 
 ```sh
-bin/roady task new --type F --slug <slug> --title "<title>"
+roady task new --type F --slug <slug> --title "<title>"
 ```
 
 It allocates against every branch and every working tree, and writes the
@@ -112,7 +130,7 @@ files — and the position outranks every score, so it is not the half to
 leave to a default:
 
 ```sh
-bin/roady task place <ID> --milestone v2 --after F026
+roady task place <ID> --milestone v2 --after F026
 ```
 
 `--before <ID>`, `--first` and `--last` say it the other ways. A
@@ -131,7 +149,7 @@ exist), a knowledge dependency (this needs that decision), and a sequential
 one (this must land after that, or the migration breaks).
 
 A false dependency is expensive: it silently removes a task from
-`bin/roady roadmap next` for as long as it stands.
+`roady roadmap next` for as long as it stands.
 
 ---
 
@@ -156,16 +174,16 @@ task look ready defeats the only purpose the field has.
 ## Output
 
 ```text
-bin/roady task new --type <F|T|B|D|U> --slug <slug> --title "<title>"
+roady task new --type <F|T|B|D|U> --slug <slug> --title "<title>"
 
-doc/roadmap/tasks/backlog/<task-id>-<slug>/
+<store>/tasks/backlog/<task-id>-<slug>/
   00-meta.yml         status: backlog; four fields filled, the rest yours
   10-description.md   the title and the five headings, all empty
 ```
 
 The command writes the directory straight into `backlog/`, because that is
-the tier its status implies. `bin/roady task check` reports it if it ends
-up anywhere else, and `bin/roady task organize <ID>` moves it there.
+the tier its status implies. `roady task check` reports it if it ends
+up anywhere else, and `roady task organize <ID>` moves it there.
 
 It stages nothing, and it writes no `milestone:` — placing a task means
 writing the milestone's `tasks:` order in the same breath, which is step 3
