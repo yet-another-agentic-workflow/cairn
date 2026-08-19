@@ -5,7 +5,7 @@
 # answers for cairn and for roady nested inside it. One .cairn/ per
 # repository, one file per tool.
 
-store: ../cairn-roadmap
+store: ../roadmap
 
 identity:
   name:  roady
