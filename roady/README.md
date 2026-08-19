@@ -22,6 +22,10 @@ bin/roady task path F048
 bin/roady task new --type F --slug a-slug --title "A title" --dry-run
 ```
 
+**[`WORKFLOW.md`](WORKFLOW.md) is one task from idea to merged**, as a
+table of what to run and where. Start there; the pages below are the
+detail behind it.
+
 | Group     | Reads                                       | Reference |
 | --------- | ------------------------------------------- | --------- |
 | `roadmap` | the store                                    | [doc/reference/roadmap.md](doc/reference/roadmap.md) |

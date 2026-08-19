@@ -70,10 +70,13 @@ during:
   status: in-progress
   log: append to 40-log.md
 after:
-  status: review
+  status: review          # roady task review <ID> — never by hand
   result: 50-result.md exists
 never:
-  - commit on the user's behalf, or push
+  - commit the worked repository on the user's behalf, or push. The
+    store is the exception, and only through roady, which commits it as
+    itself and only ever this task's own directory
+  - run `roady task accept` — that is the maintainer's judgement
   - modify another task, unless this task's plan names the file and the
     field it may add — a declarative field on a finished task is not a
     rewrite of its history, and nothing else qualifies
@@ -90,19 +93,13 @@ git switch -c <type>/<TaskID>-<slug> main    # <type> from the commit vocabulary
 ```
 
 The branch is cut from `main`, never from the worktree's own branch and
-never from `origin/main`. Then set `status: in-progress` in `00-meta.yml`
-and open `40-log.md`.
+never from `origin/main`. **`main` has to be the one this worktree can
+reach** — accepting fast-forwards or refuses, so a branch cut from a
+stale `main` is one the maintainer cannot land. Then set
+`status: in-progress` in `00-meta.yml` and open `40-log.md`.
 
-A `ready` task is already in the working set, so it does not move. A
-`backlog` task executed without a separate prepare pass does:
-
-```sh
-roady task organize <ID>     # backlog/ -> the top level
-```
-
-That move and the status edit belong in one commit — `roady task
-check`, which the pre-commit hook runs, refuses a tree where the two
-disagree.
+That status is a working note and is not committed on its own: the
+transition at the end commits `review`, and the tier follows from it.
 
 The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write
@@ -204,24 +201,42 @@ Follow-up:     work this uncovered and did not do
 
 ## 6. Finish
 
-Set `status: review` in `00-meta.yml` and propose the commit message. The
-maintainer reviews, accepts, and merges.
+**Put the task up for review yourself, as the last thing you do:**
 
-Accepting has no skill because it is the maintainer's judgement, but the
-three edits it makes are one command — so name it rather than leaving
-"and merges" to be worked out:
+```sh
+roady task review <ID>
+```
+
+One command, and never a hand-edited status: it sets `review`, moves the
+directory into the tier that status implies, and commits the log, the
+result and the metadata together — limited to this task's own directory,
+because the store is one repository shared by every worktree.
+
+**Do not wait for the maintainer to commit the code first.** The two are
+independent — that commit is in the worked repository and this one is in
+the store — and the board is how the maintainer finds out there is
+anything to review at all. A task left in `in-progress` after the work
+is done is a task nobody knows to look at.
+
+Then propose the commit message for the worked repository, and stop. The
+maintainer commits it; accepting later refuses a tree that still has
+uncommitted changes in it, which is where that gets caught.
+
+The maintainer then reviews and accepts:
 
 ```sh
 roady task accept <ID>
 ```
 
-It sets `done`, moves the directory into `tasks/archive/` and folds both
-onto the commit that did the work, then prints the merge line rather than
-running it. **Do not run it yourself.** A task you have just set to
-`review` has not been reviewed.
+That merges the branch into `main`, records `done` and the archive in
+the store, puts the worktree back on the branch it lives on and deletes
+the merged branch. **Do not run it yourself.** A task you have just put
+up for review has not been reviewed.
 
-If the task cannot be finished, set `blocked` or `in-progress`, say why in
-the log, and stop. Do not hide a blocker behind partial work.
+If the task cannot be finished, set `blocked` or `in-progress` in
+`00-meta.yml`, say why in the log, and stop — without `roady task
+review`, which would claim work that is not there. Do not hide a blocker
+behind partial work.
 
 ---
 

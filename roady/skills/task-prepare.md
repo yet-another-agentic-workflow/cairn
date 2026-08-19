@@ -121,17 +121,23 @@ Verify the metadata is consistent, dependencies are understood, and the
 plan matches the goal. Re-score `ai_confidence` against the rubric in
 `instructions.md`, with `ai_confidence_reason` whenever it is below 5.
 
-Then set `status: ready` in `00-meta.yml` and move the task into the
-working set:
+**Leave the files uncommitted, and do not set `ready` yourself.** What
+preparation produces is a plan somebody is about to be held to, and the
+maintainer reads it before it becomes the thing execution follows. So
+the skill stops here and hands over the one command that finishes it:
 
 ```sh
-roady task organize <ID>     # backlog/ -> the top level
+roady task ready <ID>
 ```
 
-Both belong in one commit: a tree whose status and location disagree is
-what `roady task check` refuses, and the pre-commit hook runs it.
+It sets the status, moves the directory into the tier that status
+implies, and commits both — limited to this task's own directory,
+because the store is one repository shared by every worktree and
+another agent may be preparing its own task in the same second. Running
+it again after a round of edits is ordinary; it reports `nothing to
+commit` when there is nothing new.
 
-If preparation is incomplete, leave the status alone — and with it the
-tier — and say what is missing. A task moved to `ready` with an open
-question is a defect that surfaces during execution, when it is
-expensive.
+Say in chat what was decided and what is still open, and name that
+command as the next step. If preparation is incomplete, say what is
+missing instead — a task moved to `ready` with an open question is a
+defect that surfaces during execution, when it is expensive.
