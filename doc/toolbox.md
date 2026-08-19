@@ -2,7 +2,7 @@
 
 Which command answers which question about the **records a project
 keeps**: its decisions, its principles, its slice registries, its traps,
-and what governs one path. Every command cairn ships has a row here:
+what governs one path, and what got in the way of working on it. Every command cairn ships has a row here:
 what it is for, who reaches for it, and one or two invocations you would
 actually type.
 
@@ -11,10 +11,11 @@ actually type.
 
 So no row enumerates a flag. Parameters appear only inside an example
 you could paste, and a reader who needs to know what a flag does follows
-that row's reference. The four reference pages are
+that row's reference. The five reference pages are
 [`doc/reference/adr.md`](reference/adr.md),
 [`doc/reference/arch.md`](reference/arch.md),
-[`doc/reference/context.md`](reference/context.md) and
+[`doc/reference/context.md`](reference/context.md),
+[`doc/reference/friction.md`](reference/friction.md) and
 [`doc/reference/guard.md`](reference/guard.md);
 [`../README.md`](../README.md) covers the tool itself — what to install,
 the command tree, the exit codes.
@@ -44,6 +45,7 @@ the repository holds.
 | [What governs this path, and who else is in it?](#what-governs-this-path-and-who-else-is-in-it) |
 | [What governs this file, and what does this decision rest on?](#what-governs-this-file-and-what-does-this-decision-rest-on) |
 | [Which slice is this, and what may it reach?](#which-slice-is-this-and-what-may-it-reach) |
+| [What got in the way, and has nobody judged it yet?](#what-got-in-the-way-and-has-nobody-judged-it-yet) |
 
 ---
 
@@ -237,6 +239,52 @@ it, because a count is not a finding.
 ```sh
 bin/cairn arch usage
 bin/cairn arch usage --json
+```
+
+---
+
+---
+
+## What got in the way, and has nobody judged it yet?
+
+Friction is recorded by whoever hit it and judged later, across several
+tasks, by somebody with no stake in any of them
+([P003](principles/P003-repeated-violation-becomes-a-guard.md)). The
+inbox both commands read is a directory outside every checkout, named by
+`friction.store` in `.cairn/cairn.yml`, and its format is
+[`doc/friction/00-RULES.md`](friction/00-RULES.md). Neither command
+writes: a report is written by the agent that hit the friction and the
+ledger by the pass that judged it.
+
+### `bin/cairn friction list`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/friction.md`](reference/friction.md#friction-list)
+
+The reports the ledger has not judged, verbatim and oldest first, and
+how many are waiting. It is what `skills/workflow-retro.md` starts from.
+It clusters nothing and hides nothing beyond what has been judged —
+recognising that two reports say the same thing is semantic, and per
+[P001](principles/P001-tool-narrows-agent-argues.md) that half is the
+agent's. Nothing pending is an answer: the exit code stays 0.
+
+```sh
+bin/cairn friction list
+bin/cairn friction list --paths | wc -l   # how many are waiting
+```
+
+### `bin/cairn friction store`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/friction.md`](reference/friction.md#friction-store)
+
+Where a report goes. The store is outside the checkout, so an agent
+about to write one cannot find it by looking around, and naming the path
+in every skill that might need it is four copies that drift. Printing it
+does not create it.
+
+```sh
+bin/cairn friction store
 ```
 
 ---

@@ -2,7 +2,7 @@
 
 Every command is a subcommand of this group's parser, sharing the loader
 and the ``--roadmap`` option, so a future ``roadmap validate`` or
-``roadmap friction`` is a new ``add_parser`` call plus a handler.
+``roadmap burndown`` is a new ``add_parser`` call plus a handler.
 
 Each handler loads the roadmap through ``_load``, so no command can
 invent its own idea of what a task is. Loading happens per command rather

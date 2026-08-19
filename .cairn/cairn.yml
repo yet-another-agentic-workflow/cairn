@@ -23,3 +23,9 @@ architecture:
 roadmap:
   provider: roady
   store:    ../cairn-roadmap
+
+# Where friction reports go while working on the tools themselves.
+# Same shape as the roadmap store — a sibling, shared by every
+# worktree — but not a git repository: see doc/friction/00-RULES.md.
+friction:
+  store: ../cairn-friction

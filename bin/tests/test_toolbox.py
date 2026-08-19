@@ -55,6 +55,7 @@ TOOL = "bin/cairn"
 REFERENCE_PAGES = ("reference/adr.md",
                    "reference/arch.md",
                    "reference/context.md",
+                   "reference/friction.md",
                    "reference/guard.md")
 
 # ``bin/cairn <group> <command>``, both bare words, on one line. The scan

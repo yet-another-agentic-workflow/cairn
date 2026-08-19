@@ -34,9 +34,10 @@ bin/cairn context frontend/lib/notes/presentation/notes_list.dart
 | `adr`     | the decisions and the principles          | [doc/reference/adr.md](doc/reference/adr.md) |
 | `arch`    | the slice registries, and the traps       | [doc/reference/arch.md](doc/reference/arch.md) |
 | `context` | the two above, and roady over the seam    | [doc/reference/context.md](doc/reference/context.md) |
+| `friction`| the inbox of what got in the way          | [doc/reference/friction.md](doc/reference/friction.md) |
 | `guard`   | the hook payload on its stdin             | [doc/reference/guard.md](doc/reference/guard.md) |
 
-Those four are the reference. The overview above them is
+Those five are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), which answers "which command answers
 which question".
 
@@ -63,6 +64,9 @@ architecture:
 roadmap:
   provider: roady
   store:    doc/roadmap
+
+friction:
+  store:                  # no default: unset means this project keeps none
 ```
 
 A path is relative to the repository root unless it is absolute, and `~`
@@ -74,6 +78,12 @@ The file says where a corpus *starts*, never what it holds. The slice
 registries name their own directories inside the architecture schema and
 the record file names are globs in `adr/loading.py`; neither is a key
 here.
+
+`friction.store` is the one path that points **outside** the repository
+by design: several worktrees share one project's inbox, so a store in
+the tree would either silo per worktree or have to be tracked. It is the
+one key with no default, because a directory nobody created would be
+indistinguishable from an empty inbox.
 
 **This repository has one too.** cairn keeps records of its own — three
 principles, the two schemas it reads them against, and its work in
@@ -145,6 +155,7 @@ other before a tool call over one string.
 cairn guard    bash
 cairn adr      for | graph | rests-on | check | list | audit
 cairn arch     check | usage
+cairn friction list | store
 cairn context  <path>
 ```
 
@@ -181,6 +192,7 @@ bin/
 │   ├── adr/              the decision graph; see doc/reference/adr.md
 │   ├── arch/             the registries and the traps; doc/reference/arch.md
 │   ├── context/          the join, over three groups and the seam
+│   ├── friction/         the inbox; see doc/reference/friction.md
 │   └── guard/            the tool hook; see doc/reference/guard.md
 └── tests/
     ├── project/          the fixture project this suite is run against

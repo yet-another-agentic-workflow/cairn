@@ -125,6 +125,19 @@ class DefaultsTest(ConfigurationTestCase):
         self.assertEqual("roady", found.roadmap_provider)
         self.assertEqual(found.root / "plan", found.roadmap_store)
 
+    def test_a_project_that_records_no_friction_has_no_store(self):
+        """The one path with no default: absent means unset, not
+        a directory nobody created."""
+        found = self.configuration()
+
+        self.assertIsNone(found.friction_store)
+
+    def test_a_declared_friction_store_is_resolved_like_the_rest(self):
+        found = self.configuration("friction:\n  store: ../inbox\n")
+
+        self.assertEqual(found.root / ".." / "inbox",
+                         found.friction_store)
+
 
 class PathTest(ConfigurationTestCase):
     """How a declared path is resolved."""
@@ -168,9 +181,9 @@ class RefusalTest(ConfigurationTestCase):
 
     def test_an_unknown_section_is_refused_by_name(self):
         with self.assertRaises(ConfigurationError) as raised:
-            self.configuration("friction:\n  store: doc/friction\n")
+            self.configuration("worklog:\n  store: doc/worklog\n")
 
-        self.assertIn("friction", str(raised.exception))
+        self.assertIn("worklog", str(raised.exception))
 
     def test_an_unknown_roadmap_provider_is_refused(self):
         with self.assertRaises(ConfigurationError) as raised:

@@ -28,6 +28,13 @@ neither becomes a key here.
 ask it about. cairn does not read that store — it runs the provider,
 passing the store — so the key is what makes a project's declaration
 the one its questions are answered from.
+
+``friction.store`` is the one path that points outside the repository
+by design: several worktrees share one project's inbox, so a store
+inside the tree would either silo per worktree or have to be tracked.
+It has no default. A project that records no friction leaves it unset
+and the friction commands say so, rather than inventing a directory
+whose absence would look like an empty inbox.
 """
 
 from __future__ import annotations
@@ -74,6 +81,9 @@ DEFAULTS = {
         "provider": ROADY,
         "store": "doc/roadmap",
     },
+    "friction": {
+        "store": None,
+    },
 }
 
 # The schema of the corpus, read from the corpus directory. Not a key
@@ -104,6 +114,7 @@ class Configuration:
     traps: Path
     roadmap_provider: str
     roadmap_store: Path
+    friction_store: Path | None
 
     @property
     def adr_schema(self) -> Path:
@@ -145,6 +156,12 @@ class Configuration:
             return _resolve(root, _value(document, section, key),
                             f"{section}.{key}")
 
+        def optional(section: str, key: str) -> Path | None:
+            value = _value(document, section, key)
+            if value is None:
+                return None
+            return _resolve(root, value, f"{section}.{key}")
+
         provider = _value(document, "roadmap", "provider")
         if provider != ROADY:
             raise ConfigurationError(
@@ -160,6 +177,7 @@ class Configuration:
             traps=resolved("architecture", "traps"),
             roadmap_provider=provider,
             roadmap_store=resolved("roadmap", "store"),
+            friction_store=optional("friction", "store"),
         )
 
 

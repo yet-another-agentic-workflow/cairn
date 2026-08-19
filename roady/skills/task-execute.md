@@ -178,13 +178,7 @@ Changes:       the files and what each one now does
 Tests:         what ran, what passed, what was checked by hand or on a device
 Documentation: what was updated, and what was deliberately left alone
 Follow-up:     work this uncovered and did not do
-Friction:      where the workflow, the tooling or the instructions got in the way
 ```
-
-**Friction** is observation, not proposal. Record what happened — a rule
-that was easy to miss, a command that failed the obvious way, a document
-that pointed somewhere wrong. Whether it is worth changing is decided
-later, across several tasks, by `workflow-retro`.
 
 ---
 

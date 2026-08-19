@@ -38,7 +38,8 @@ class HelpNamesTheTreeTest(unittest.TestCase):
     def test_the_top_level_help_names_every_group_cairn_ships(self):
         text = help_for()
 
-        for group in ("adr", "arch", "context", "guard"):
+        for group in ("adr", "arch", "context", "friction",
+                      "guard"):
             self.assertIn(group, text)
 
     def test_the_group_help_names_every_command_it_owns(self):

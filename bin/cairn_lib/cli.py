@@ -24,6 +24,10 @@ say so loudly in front of every call.
 ``context`` owns no data at all: it asks the other groups' loaders one
 question each and joins the answers, which is why it is the one group
 that is a bare verb rather than a noun.
+
+``friction`` is the one group whose data is outside the repository: the
+inbox is shared by every worktree of a project, so the configuration
+names it and the group reads it there.
 """
 
 from __future__ import annotations
@@ -38,9 +42,10 @@ from .configuration import for_directory
 from .context import cli as context_cli
 from .errors import CairnError
 from .exits import EXIT_ERROR
+from .friction import cli as friction_cli
 from .guard import cli as guard_cli
 
-GROUPS = (adr_cli, arch_cli, context_cli, guard_cli)
+GROUPS = (adr_cli, arch_cli, context_cli, friction_cli, guard_cli)
 
 
 def main(argv: list[str]) -> int:

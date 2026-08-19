@@ -31,6 +31,9 @@ alternatives:
 #   bin/cairn adr graph P003
 binds:
   - bin/cairn_lib/guard/**
+  - bin/cairn_lib/friction/**
+  - doc/friction/**
+  - skills/workflow-retro.md
   - .githooks/**
   - CLAUDE.md
 ---
@@ -60,9 +63,15 @@ that cannot be expressed does not need catching.
 A guard can only be built if the violation was noticed, and the agent that
 tripped is the one with the evidence — but it is also the one with the
 wrong context and an interest in moving on. So the two halves are split:
-the executing agent **records** friction in `50-result.md`, and
-`workflow-retro` **judges** it across several tasks, with its own memory of
-what has already been dismissed.
+whoever hit the friction **records** it in the project's friction inbox,
+and [`workflow-retro`](../../skills/workflow-retro.md) **judges** it across
+several tasks, with its own memory of what has already been dismissed.
+
+The inbox is one directory per project, outside every checkout, and it is
+where the recording half lands whatever activity was running — preparing a
+task has no result file to write into. Its shape is
+[`doc/friction/00-RULES.md`](../friction/00-RULES.md) and
+`cairn friction list` is what a pass starts from.
 
 That is what keeps this principle from turning every local annoyance into
 a rule. Most friction is local. The point is to find the twice.
