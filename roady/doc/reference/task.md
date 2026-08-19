@@ -18,6 +18,8 @@ The overview above this reference is [the toolbox](../toolbox.md).
 | `roady task organize`     | "Put every task in the tier its status implies." |
 | `roady task place <ID>`   | "Which milestone, and where in its order?"  |
 | `roady task check`        | "Does anything break any of the rules?"     |
+| `roady task ready <ID>`   | "This task is prepared: record it."          |
+| `roady task review <ID>`  | "This task is worked: put it up for review." |
 | `roady task accept <ID>`  | "This task is reviewed: finish it."         |
 
 ## The four rules
@@ -558,6 +560,85 @@ alone is missing from one list and still in another — and that is two
 files to repair. There is no exception for a terminal status: `milestone:
 v1` on a deprecated task claims a plan that does not contain it, and git
 history keeps the record of where it once sat.
+
+## The transition commands
+
+```sh
+bin/roady task ready F060    # what task-prepare ends in
+bin/roady task review F060   # what task-execute ends in
+```
+
+Every skill ends in a status change, and all of them are the same three
+steps: the status in `00-meta.yml`, the directory into the tier that
+status implies, and both committed in the store. `task new` commits what
+it has just written, `ready` and `review` move a task on, and `accept`
+is the same transition with preconditions and a richer message. One
+function, with the status varying.
+
+Before this, only accepting was a command and the rest were prose in a
+skill — and prose does not stage a directory. A task arrived in the
+store untracked, so the next `task organize` failed with `fatal: source
+directory is empty`, and the log and the result an execution wrote
+reached the archive in no commit at all.
+
+### The commit is limited to one task, and that is load-bearing
+
+One store is worked by every worktree at once. Staging a task's own
+directory is not enough, because `git commit` writes **the index**, not
+what you staged:
+
+```text
+agent A          store index          agent B
+git add T001 ──▶ [T001]
+                 [T001,T002] ◀─────── git add T002
+git commit ────▶ commits BOTH
+                                      git commit → "nothing to commit"
+```
+
+T002 lands under a message about T001, and B is told it wrote nothing.
+So every step is limited by pathspec — `git add -- <paths>` then `git
+commit -- <paths>` — and what another agent has staged stays staged.
+
+Two details that took a working tree to find:
+
+- **The staging step is for untracked files only.** A pathspec commit
+  ignores them, and an execution's log and result are untracked until
+  this runs. It stages only paths that are *on disk*, because `git add`
+  refuses a pathspec matching nothing — which is what the source of a
+  move is, once `git mv` has happened.
+- **The commit names both sides of a move.** Naming only the
+  destination leaves the deletion behind, and the task is then in two
+  tiers at once — which `task check` reports as an id two directories
+  claim.
+
+### Nothing to commit is an answer
+
+```text
+$ bin/roady task ready F060
+nothing to commit; F060 is already ready and its files are unchanged
+```
+
+Exit zero, nothing written. Re-running a transition after the
+maintainer has asked for a round of edits is ordinary, and so is running
+one twice. The check is whether *these paths* have anything to commit,
+not whether the status already reads the target — a task can be `review`
+already and still have uncommitted records beside it.
+
+### It says what git it runs
+
+These write a repository the maintainer is not standing in, so the
+command that does it is printed:
+
+```text
+$ bin/roady task ready F060
+F060: backlog -> ready
+  tasks/backlog/<id>-<slug> -> tasks/<id>-<slug>
+  git -C ../keepclone-roadmap commit -- tasks/backlog/… tasks/…
+../keepclone-roadmap: committed 9f21ab0
+```
+
+A tool that edits somebody else's checkout without saying so is one
+nobody can check.
 
 ## task accept
 

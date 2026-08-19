@@ -1165,6 +1165,159 @@ class AcceptTransitionTest(unittest.TestCase):
         self.git("config", "--local", "core.hooksPath", str(hooks))
 
 
+class TransitionCommandTest(unittest.TestCase):
+    """The commands every skill ends in, against a store of its own.
+
+    One store is worked by every worktree at once, so what these must
+    not do matters as much as what they do: a commit of everything
+    staged would carry whatever another agent had staged in the same
+    second, under a message about this task.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        (self.root / ".cairn").mkdir()
+        (self.root / ".cairn" / "roady.yml").write_text(
+            "store: doc/roadmap\n", encoding="utf-8")
+        self.store = self.root / "doc" / "roadmap"
+        self.store.mkdir(parents=True)
+        write_task(self.store, "T001", "backlog", tier=BACKLOG_TIER)
+        write_task(self.store, "T002", "backlog", tier=BACKLOG_TIER)
+        self.git("init", "--quiet")
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "two tasks")
+
+    def git(self, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def run_command(self, *argv) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def in_store(self, *parts: str) -> str:
+        """A path under the store, as this repository spells it.
+
+        Assembled rather than written out, so that this file does not
+        trip the check it exercises.
+        """
+        prefix = self.store.relative_to(self.root).as_posix()
+        return "/".join((prefix, *parts))
+
+    def committed(self) -> list[str]:
+        """The files in the tip commit, as the store names them."""
+        prefix = self.store.relative_to(self.root).as_posix() + "/"
+        return [name.removeprefix(prefix) for name in
+                self.git("show", "--name-only", "--format=",
+                         "HEAD").split()]
+
+    def test_readying_a_task_moves_it_and_commits_it(self):
+        code, output, _ = self.run_command("task", "ready", "T001")
+
+        self.assertEqual(0, code)
+        self.assertIn("T001: backlog -> ready", output)
+        self.assertIn("committed", output)
+        self.assertIn("tasks/T001-slug/00-meta.yml", self.committed())
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_the_commit_carries_only_this_task(self):
+        """The property the whole shape exists for: another agent is
+        preparing its own task in the same store at the same moment."""
+        other = self.store / "tasks" / BACKLOG_TIER / "T002-slug"
+        (other / "30-plan.md").write_text("someone else's plan\n",
+                                          encoding="utf-8")
+        staged = self.in_store("tasks", BACKLOG_TIER, "T002-slug")
+        self.git("add", "--", staged)
+
+        self.run_command("task", "ready", "T001")
+
+        self.assertNotIn("T002", " ".join(self.committed()))
+        self.assertIn(f"A  {staged}/30-plan.md",
+                      self.git("status", "--porcelain"))
+
+    def test_running_it_again_says_so_and_writes_nothing(self):
+        self.run_command("task", "ready", "T001")
+        before = self.git("rev-parse", "HEAD")
+
+        code, output, _ = self.run_command("task", "ready", "T001")
+
+        self.assertEqual(0, code)
+        self.assertIn("nothing to commit", output)
+        self.assertIn("already ready", output)
+        self.assertEqual(before, self.git("rev-parse", "HEAD"))
+
+    def test_review_commits_the_records_the_execution_wrote(self):
+        self.run_command("task", "ready", "T001")
+        directory = self.store / "tasks" / "T001-slug"
+        (directory / "40-log.md").write_text("the log\n",
+                                             encoding="utf-8")
+        (directory / "50-result.md").write_text("the result\n",
+                                                encoding="utf-8")
+
+        code, output, _ = self.run_command("task", "review", "T001")
+
+        self.assertEqual(0, code)
+        self.assertIn("T001: ready -> review", output)
+        self.assertIn("tasks/T001-slug/40-log.md", self.committed())
+        self.assertIn("tasks/T001-slug/50-result.md", self.committed())
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def test_it_prints_the_git_command_it_runs(self):
+        """These write a repository the maintainer is not standing in,
+        and a tool that edits somebody else's checkout without saying so
+        is one nobody can check."""
+        _, output, _ = self.run_command("task", "ready", "T001")
+
+        self.assertIn("git -C doc/roadmap commit --", output)
+        # The pathspec belongs to the command's own -C directory. Named
+        # from this repository it would be a line that cannot be pasted.
+        printed = [line for line in output.splitlines()
+                   if "commit --" in line][0]
+        self.assertIn(" tasks/", printed)
+        self.assertNotIn("doc/roadmap/tasks", printed)
+
+    def test_a_move_names_both_sides_so_the_old_path_is_not_left(self):
+        """A commit naming only the destination leaves the deletion
+        behind, and the task is then in two tiers at once — which is
+        what ``task check`` reports as an id two directories claim."""
+        self.run_command("task", "ready", "T001")
+
+        self.assertFalse(
+            (self.store / "tasks" / BACKLOG_TIER / "T001-slug").exists())
+        self.assertNotIn(f"{BACKLOG_TIER}/T001-slug",
+                         self.git("ls-files", "--",
+                                  self.in_store("tasks")))
+
+    def test_creating_a_task_commits_it(self):
+        """A task arriving untracked is one the next ``task organize``
+        cannot move: it failed with "source directory is empty"."""
+        shutil.copy(PROJECT / "doc" / "roadmap" / "schema.yml",
+                    self.store / "schema.yml")
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "the schema")
+
+        code, output, _ = self.run_command(
+            "task", "new", "--type", "T", "--slug", "a-new-task",
+            "--title", "A new task")
+
+        self.assertEqual(0, code)
+        self.assertIn("committed", output)
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+
 class AcceptCommandTest(unittest.TestCase):
     """The command itself, from argv through to the store's commit.
 

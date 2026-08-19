@@ -34,19 +34,16 @@ from typing import Sequence
 from ..configuration import Identity
 from ..repository import (
     Commit,
-    commit,
     commits_ahead,
     commits_behind,
     current_branch,
-    stage,
     uncommitted,
     worktree_holding,
 )
-from ..roadmap.loading import TASK_META_FILE, load_roadmap
 from ..roadmap.model import FINISHED_STATUS, Roadmap, Task
-from .fields import set_status
+from . import transition
 from .refusal import Refusal
-from .tiers import TASKS_DIRECTORY, organize, tier_for_status
+from .tiers import TASKS_DIRECTORY, tier_for_status
 
 # The status a task is accepted from. Reaching it is the reviewer's
 # judgement, and this command asks for nothing beyond it: whether the
@@ -219,22 +216,10 @@ def perform(roadmap: Roadmap, acceptance: Acceptance,
             identity: Identity, work: Sequence[str] = ()) -> str:
     """Make the transition, and commit it in the store.
 
-    The order is forced, not preferred. ``organize`` derives a task's
-    destination from the status **as loaded**, so a roadmap read before
-    the edit still sees ``review``, concludes the task is in its tier
-    and moves nothing: the status has to be on disk and the roadmap
-    re-read before the move. And ``git mv`` stages the rename of an
-    index entry that still holds the old content, so the edit needs its
-    own staging afterwards.
-
-    **The whole task directory is staged, not the status file.** What an
-    execution leaves behind — the log, the result, a plan it corrected —
-    is uncommitted or untracked at exactly this moment, and ``git mv``
-    carries an untracked file on disk while leaving it out of the index.
-    Staging the metadata alone archived a task whose plan was the one it
-    started with and whose log and result were in no commit at all. It
-    is one ``git add`` of the destination, and it is what lets accepting
-    be the only command the maintainer runs.
+    **The steps themselves are ``transition.perform``'s**, because
+    accepting is the same status change every other skill ends in. What
+    is accepting's own is the preconditions above it and the message it
+    writes.
 
     **It commits rather than amends.** The store is a repository of its
     own, and the commit that did the work is in another one — there is
@@ -248,22 +233,36 @@ def perform(roadmap: Roadmap, acceptance: Acceptance,
         work: the commits that did the work, as ``<repo>@<sha>``.
 
     Returns:
-        The hash of the commit written in the store.
+        The hash of the commit written in the store, or None when the
+        task was already done and archived and there was nothing left
+        to write.
 
     Raises:
         TaskError: the metadata file does not hold one status line.
-        RoadyError: git refused the move, the staging or the commit.
-            The edit and the rename are left staged where they are: the
-            partial state is the one the maintainer finishes by hand,
-            and code running after something already went wrong is code
-            nobody has run.
+        RoadyError: git refused the move or the commit. What was
+            written is left where it is: the partial state is the one
+            the maintainer finishes by hand, and code running after
+            something already went wrong is code nobody has run.
     """
-    set_status(roadmap.root / acceptance.source / TASK_META_FILE,
-               acceptance.status)
-    organize(load_roadmap(roadmap.root), (acceptance.task_id,))
-    stage(roadmap.root, roadmap.root / acceptance.destination)
-    return commit(roadmap.root, store_message(acceptance, work),
-                  identity.name, identity.email)
+    return transition.perform(
+        roadmap, _transition_of(acceptance), identity,
+        store_message(acceptance, work))
+
+
+def _transition_of(acceptance: Acceptance) -> transition.Transition:
+    """The general transition this acceptance is a case of.
+
+    Accepting is the same three steps as every other status change,
+    with the preconditions and the message being what is its own.
+    """
+    return transition.Transition(
+        task_id=acceptance.task_id,
+        title=acceptance.title,
+        previous_status=acceptance.previous_status,
+        status=acceptance.status,
+        source=acceptance.source,
+        destination=acceptance.destination,
+    )
 
 
 def store_message(acceptance: Acceptance,

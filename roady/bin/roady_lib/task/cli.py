@@ -47,7 +47,7 @@ from ..roadmap.loading import load_roadmap
 from ..roadmap.model import Roadmap, Task
 from ..roadmap.schema import id_prefixes, load_schema
 from ..roadmap.touching import mentions, touching
-from . import accept, placement
+from . import accept, placement, transition
 from .accept import (
     CLOSES_FOOTER,
     MAIN_BRANCH,
@@ -80,6 +80,7 @@ from .paths import (
 from .placement import UNPLACED, Disagreement, Placement, disagreements
 from .refusal import Refusal
 from .tiers import Misplacement, misplaced, organize
+from .transition import READY_STATUS, REVIEW_STATUS
 
 # Findings are an answer, not a failure: 1 stays "could not do the work".
 EXIT_FINDINGS = 2
@@ -139,6 +140,8 @@ def add_group(groups) -> None:
     _add_organize_command(commands)
     _add_place_command(commands)
     _add_check_command(commands)
+    _add_ready_command(commands)
+    _add_review_command(commands)
     _add_accept_command(commands)
 
 
@@ -187,10 +190,15 @@ def _run_new(arguments) -> int:
     today = date.today().isoformat()
     allocation = allocate(swept, schema, prefix, slug, arguments.title,
                           today)
-    if not arguments.dry_run:
-        create(store, allocation, configuration.root)
+    if arguments.dry_run:
+        report_allocation(configuration, allocation, arguments.dry_run)
+        return EXIT_OK
+    create(store, allocation, configuration.root)
     report_allocation(configuration, allocation, arguments.dry_run)
-    return EXIT_OK
+    # Committed here rather than left for the maintainer: a task
+    # arriving untracked is one the next `task organize` cannot move,
+    # which failed as "source directory is empty".
+    return _run_transition(configuration, allocation.task_id, "create")
 
 
 def _validated_type(text: str, schema: dict) -> str:
@@ -323,6 +331,80 @@ def _run_check(arguments) -> int:
     return report_findings(configuration, references,
                            misplaced(roadmap), duplicates,
                            disagreements(roadmap))
+
+
+def _run_ready(arguments) -> int:
+    return _run_transition(arguments.configuration, arguments.id,
+                           "ready", READY_STATUS)
+
+
+def _run_review(arguments) -> int:
+    return _run_transition(arguments.configuration, arguments.id,
+                           "review", REVIEW_STATUS)
+
+
+def _run_transition(configuration: Configuration, task_id: str,
+                    verb: str, status: str | None = None) -> int:
+    """Move one task to [status] and commit it, or say why it did not.
+
+    Shared by every command that ends a skill. ``status`` is None for
+    `create`, which has just written a task and is committing it where
+    it stands rather than moving it anywhere.
+    """
+    roadmap = load_roadmap(configuration.store)
+    change = transition.plan(roadmap, _task(roadmap, task_id), status)
+    report_status_change(configuration, change)
+    written = transition.perform(roadmap, change,
+                                 configuration.identity,
+                                 transition.message(verb, change))
+    report_commit(configuration, change, written)
+    return EXIT_OK
+
+
+def report_status_change(configuration: Configuration,
+                         change: transition.Transition) -> None:
+    """What this transition does, and the git it does it with.
+
+    Printed before the writing, as ``report_transition`` is: the block
+    stands whether the commit lands or not. The git command is printed
+    because these write a repository the maintainer is not standing in,
+    and a tool that edits somebody else's checkout silently is one
+    nobody can check.
+
+    Args:
+        configuration: the repository the paths print relative to.
+        change: what :func:`transition.plan` decided.
+    """
+    if change.changes_status:
+        print(f"{change.task_id}: {change.previous_status} -> "
+              f"{change.status}")
+    else:
+        print(f"{change.task_id}: {change.status}")
+    if change.moves:
+        print(f"  {_named(configuration, change.source)} -> "
+              f"{_named(configuration, change.destination)}")
+    # The paths print as the store spells them, not as this repository
+    # does: they are the pathspec of a command run *in* the store, so a
+    # line naming them from here would be a line that cannot be pasted.
+    print(f"  git -C {configuration.relative(configuration.store)} "
+          f"commit -- {' '.join(change.paths)}")
+
+
+def report_commit(configuration: Configuration,
+                  change: transition.Transition,
+                  written: str | None) -> None:
+    """The commit that was written, or why there was none.
+
+    Nothing to commit is an answer rather than a failure, so it goes to
+    stdout with an exit code of zero: re-running a transition after the
+    maintainer asked for edits is ordinary.
+    """
+    if written is None:
+        print(f"nothing to commit; {change.task_id} is already "
+              f"{change.status} and its files are unchanged")
+        return
+    print(f"{configuration.relative(configuration.store)}: "
+          f"committed {written[:ABBREVIATED_HASH]}")
 
 
 def _run_accept(arguments) -> int:
@@ -864,6 +946,37 @@ def _add_place_command(commands) -> None:
         help="put it at the end of the order",
     )
     parser.set_defaults(run=_run_place)
+
+
+def _add_ready_command(commands) -> None:
+    parser = commands.add_parser(
+        "ready",
+        help="set a prepared task ready and commit it in the store",
+        description="What task-prepare ends in. The plan and the "
+                    "description were written for the maintainer to "
+                    "read uncommitted; this is the step that says they "
+                    "have been read.",
+    )
+    parser.add_argument(
+        "id", help="the task id, in any case: F060 and f060 both work",
+    )
+    parser.set_defaults(run=_run_ready)
+
+
+def _add_review_command(commands) -> None:
+    parser = commands.add_parser(
+        "review",
+        help="set a worked task ready for review and commit it in the "
+             "store",
+        description="What task-execute ends in. The log and the result "
+                    "the execution wrote are committed with the "
+                    "status, so the branch and the board say the same "
+                    "thing.",
+    )
+    parser.add_argument(
+        "id", help="the task id, in any case: F060 and f060 both work",
+    )
+    parser.set_defaults(run=_run_review)
 
 
 def _add_accept_command(commands) -> None:

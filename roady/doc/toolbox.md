@@ -253,6 +253,53 @@ bin/roady task check --install-hook
 
 ---
 
+## This task is prepared: hand it to the maintainer
+
+### `bin/roady task ready <ID>`
+
+**Who** agent (`task-prepare`) · **Reference**
+[`doc/task.md`](reference/task.md#the-transition-commands)
+
+Sets `ready` in `00-meta.yml`, moves the directory into the tier that
+status implies, and commits both in the store, as roady. Preparing
+writes the description and the plan and leaves them uncommitted, so the
+maintainer reads them before anything is recorded; this is the step
+that says they have been read.
+
+The commit is limited to this task's directory. One store is worked by
+every worktree at once, so a commit of everything staged would carry
+whatever another agent was preparing at the same moment, under a
+message about this task. Nothing to commit is reported and is not a
+failure — re-running it after a round of edits is ordinary.
+
+```sh
+bin/roady task ready F060
+```
+
+---
+
+---
+
+## This task is worked: put it up for review
+
+### `bin/roady task review <ID>`
+
+**Who** agent (`task-execute`) · **Reference**
+[`doc/task.md`](reference/task.md#the-transition-commands)
+
+The same transition, to `review`. It commits the log and the result the
+execution wrote along with the status, so the branch and the board stop
+disagreeing about whether the work is finished. The work itself is a
+commit on the task's own branch and is nothing to do with this.
+
+```sh
+bin/roady task review F060
+```
+
+---
+
+---
+
 ## This task is reviewed: finish it
 
 ### `bin/roady task accept <ID>`

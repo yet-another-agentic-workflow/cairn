@@ -16,11 +16,16 @@ about all of them. ``branch_checkouts`` answers the narrower half of the
 same question from the refs' side — which local branches exist, and
 which directory has each of them checked out.
 
-The writers are ``move_tracked``, ``stage`` and ``amend_head``, and all
-three write through git rather than around it — a rename git has staged
-is a rename in ``git status`` and follows the file in ``git log
---follow``, and an amend runs the hooks a commit runs. What they write
-is decided by the caller; nothing here has an opinion about when.
+The writers are ``move_tracked`` and ``commit_paths``, and both write
+through git rather than around it — a rename git has staged is a rename
+in ``git status`` and follows the file in ``git log --follow``, and a
+commit runs the hooks a commit runs. What they write is decided by the
+caller; nothing here has an opinion about when.
+
+``commit_paths`` is limited to a pathspec, and that is not a
+convenience. One store is worked by every worktree at once, so a plain
+commit would write whatever another agent had staged a second earlier,
+under a message about somebody else's task.
 
 Every command runs through ``_git_output``, which fails when git fails.
 An exit code is never an answer here — ``task/hook.py`` is the one place
@@ -33,6 +38,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
 
 from .errors import RoadyError
 
@@ -385,74 +391,57 @@ def branch_checkouts(root: Path) -> tuple[Checkout, ...]:
                  if line.strip())
 
 
-def stage(root: Path, *paths: Path) -> None:
-    """Stage what is at these paths, tracked or not.
+def commit_paths(root: Path, message: str, name: str, email: str,
+                 paths: Sequence[str]) -> str | None:
+    """Commit what is at these paths, and nothing else.
 
-    ``move_tracked`` stages a rename with the content the index held, so
-    a file that was edited before it moved needs this afterwards.
+    **The store is shared.** One board is worked by every worktree at
+    once, so between one agent staging its task and committing it
+    another agent's task can enter the same index — and a plain
+    ``git commit`` writes the whole index, landing somebody else's work
+    under a message about this one. Every step here is limited by
+    pathspec, so what another agent has staged stays staged and goes
+    out in its own commit.
 
-    A directory stages everything under it, including files git has
-    never seen. That is the case a task directory is: the records an
-    execution wrote are routinely untracked, and staging only the file
-    that was edited would archive the rest as it was — or not at all.
-
-    Args:
-        root: a directory inside the git working tree.
-        paths: the files or directories to stage.
-
-    Raises:
-        RoadyError: git is not installed, ``root`` is not a working
-            tree, or a path is not in it.
-    """
-    _git_output(root, "add", "--", *(str(path) for path in paths))
-
-
-def commit(root: Path, message: str, name: str, email: str) -> str:
-    """Commit what is staged, as somebody the repository names.
-
-    The identity is passed per call rather than configured, because the
-    tool writes one repository's history and the maintainer writes
-    another's: a store's commits are roady's, and nothing else here is.
+    The staging step exists for untracked files alone: a pathspec
+    commit ignores them, and the records an execution writes are
+    untracked until this runs. It stages only the paths that are on
+    disk, because ``git add`` refuses a pathspec matching nothing —
+    which is what the *source* of a move is, once the move has happened.
+    The commit names both sides, because a commit naming only the
+    destination leaves the deletion behind and the task is then in two
+    tiers at once.
 
     Args:
         root: the working tree to commit in.
         message: the whole message, subject and body.
         name: who the commit is authored and committed by.
         email: the address that goes with the name.
+        paths: repository-relative paths. A directory takes everything
+            under it. Name both sides of a move.
 
     Returns:
-        The hash of the commit written.
+        The hash of the commit, or None when these paths had nothing to
+        commit — which is an answer, not a failure: a transition run
+        twice is a no-op the second time.
 
     Raises:
-        RoadyError: git refused the commit. What was staged is left
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or git refused the commit. What was staged is left
             staged.
     """
+    if not _git_output(root, "status", "--porcelain", "--",
+                       *paths).strip():
+        return None
+    on_disk = [path for path in paths if (root / path).exists()]
+    if on_disk:
+        _git_output(root, "add", "--", *on_disk)
     _git_output(root, "commit", "--quiet", "--message", message,
+                "--", *paths,
                 environment={"GIT_AUTHOR_NAME": name,
                              "GIT_AUTHOR_EMAIL": email,
                              "GIT_COMMITTER_NAME": name,
                              "GIT_COMMITTER_EMAIL": email})
-    return _git_output(root, "rev-parse", "HEAD").strip()
-
-
-def amend_head(root: Path) -> str:
-    """Fold what is staged into the tip commit, keeping its message.
-
-    The hooks run, as they do for any commit: a guard that the amended
-    commit would fail is a guard worth hearing from.
-
-    Args:
-        root: a directory inside the git working tree.
-
-    Returns:
-        The hash of the amended commit, which is a new one.
-
-    Raises:
-        RoadyError: git is not installed, ``root`` is not a working
-            tree, there is no commit to amend, a hook refused, or git
-            has no identity configured.
-    """
-    _git_output(root, "commit", "--amend", "--no-edit")
     return _git_output(root, "rev-parse", "HEAD").strip()
 
 
