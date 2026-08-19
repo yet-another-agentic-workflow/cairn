@@ -1,18 +1,22 @@
 """Accepting a reviewed task: done, archived, and onto its own commit.
 
-Accepting is three edits in two places — the status in ``00-meta.yml``,
-the directory into the archive tier, and both onto the commit the work
-already made. The status edit is the one that gets forgotten, and by the
-time it is noticed the branch has usually been merged, which costs an
-interactive rebase plus a reset across the other worktrees.
+Accepting is three edits in two repositories — the status in
+``00-meta.yml``, the directory into the archive tier, and both onto a
+commit in the store, which names the commit that did the work. The
+status edit is the one that gets forgotten, and by the time it is
+noticed the branch has usually been merged, which costs an interactive
+rebase plus a reset across the other worktrees.
 
-Two constraints shape the answer, and they meet in the amend. Status
-stays in ``00-meta.yml``: one source of truth, and deriving it from
-commit footers was rejected because ``git log`` is an event store while a
-status is state. And a status-only commit must not reach the history,
-because it makes the log unreadable. Both hold at once because the commit
-being changed **has not reached ``main`` yet** — amending it is exactly
-what the maintainer does by hand today, only deterministic.
+Status stays in ``00-meta.yml``: one source of truth, and deriving it
+from commit footers was rejected because ``git log`` is an event store
+while a status is state. A footer can still be the *trigger* — that is a
+separate question, and this command is what a trigger would run.
+
+**The work is in another repository's history, so nothing here is
+amended.** An earlier design folded the transition onto the work's own
+commit, which only holds while the store sits inside the repository
+being worked on. It usually does not, so the store gets a commit of its
+own and records the work's shas instead.
 
 The split is the one ``tiers.py`` established. ``branch_state`` is the
 only git reader here; ``refusals``, ``plan`` and ``next_commands`` are
@@ -223,6 +227,15 @@ def perform(roadmap: Roadmap, acceptance: Acceptance,
     index entry that still holds the old content, so the edit needs its
     own staging afterwards.
 
+    **The whole task directory is staged, not the status file.** What an
+    execution leaves behind — the log, the result, a plan it corrected —
+    is uncommitted or untracked at exactly this moment, and ``git mv``
+    carries an untracked file on disk while leaving it out of the index.
+    Staging the metadata alone archived a task whose plan was the one it
+    started with and whose log and result were in no commit at all. It
+    is one ``git add`` of the destination, and it is what lets accepting
+    be the only command the maintainer runs.
+
     **It commits rather than amends.** The store is a repository of its
     own, and the commit that did the work is in another one — there is
     nothing here to fold the transition into. What joins them is what
@@ -248,8 +261,7 @@ def perform(roadmap: Roadmap, acceptance: Acceptance,
     set_status(roadmap.root / acceptance.source / TASK_META_FILE,
                acceptance.status)
     organize(load_roadmap(roadmap.root), (acceptance.task_id,))
-    stage(roadmap.root,
-          roadmap.root / acceptance.destination / TASK_META_FILE)
+    stage(roadmap.root, roadmap.root / acceptance.destination)
     return commit(roadmap.root, store_message(acceptance, work),
                   identity.name, identity.email)
 

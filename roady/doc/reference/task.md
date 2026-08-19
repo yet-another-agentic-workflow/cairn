@@ -562,8 +562,8 @@ history keeps the record of where it once sat.
 ## task accept
 
 ```sh
-bin/roady task accept F060 --sha keepclone=d6c4c3d   # done, archived, committed
-bin/roady task accept F060 --dry-run                 # the same plan, nothing written
+bin/roady task accept F060           # done, archived, committed
+bin/roady task accept F060 --dry-run # the same plan, nothing written
 ```
 
 Accepting a reviewed task is two edits and a commit: the status in
@@ -574,7 +574,7 @@ interactive rebase plus a `git reset --hard` across the other worktrees,
 with the care not to lose work that implies.
 
 ```text
-$ bin/roady task accept F060 --sha keepclone=d6c4c3d
+$ bin/roady task accept F060
 F060: review -> done
   3 commits ahead of main; the tip is 2cce4b5 "the tip subject"
   tasks/<id>-<slug> -> tasks/archive/<id>-<slug>
@@ -587,6 +587,20 @@ next: git -C {keepclone}/keepclone merge --ff-only feat/F060-slug
 `--dry-run` prints the same block with `would commit`, no committed
 line, and nothing written. It is the honest rehearsal, because deciding
 the transition reads and the writing is one function.
+
+### The whole task directory rides the commit
+
+By the time a task is accepted it is more than its metadata. The
+execution wrote `40-log.md` and `50-result.md`, and may have corrected
+`30-plan.md`; none of that is committed yet, because the store is a
+repository the maintainer was not standing in.
+
+`git mv` renames the *index entries* it finds and carries everything
+else on disk, so a directory staged file-by-file archives the plan as
+it started and leaves the log and the result untracked in their new
+home. Accepting therefore stages the destination directory, not the
+status file. Nothing has to be committed in the store first, which is
+the point: `accept` is the only command the maintainer runs.
 
 ### Why a commit in the store, and not an amend
 
@@ -605,17 +619,23 @@ the_store_is_a_repository_of_its_own: >-
 
 So the transition is one commit in the store, made **as roady** — the
 identity in `roady.yml`, never the maintainer's, because the maintainer
-did not write it. What joins it to the work is `--sha`:
+did not write it. What joins it to the work is the sha it records.
+
+**It is taken from the branch, not typed.** The tip is on the line the
+command has already printed, and asking for it again as `--sha` made
+the maintainer copy a hash off their own screen. The repository is
+named by its git directory rather than by the working tree, so several
+worktrees of one repository record one name and not `agent1@d6c4c3d`.
+
+Naming any replaces that default entirely, which is what a change
+spanning two repositories needs:
 
 ```sh
-bin/roady task accept F060 --sha keepclone=d6c4c3d --sha cairn=50b4c5c
+bin/roady task accept F060 --sha keepclone@d6c4c3d --sha cairn@50b4c5c
 ```
 
 Each one is recorded in the store's commit message as
-`Work: keepclone@d6c4c3d, cairn@50b4c5c`. Passing none is a warning
-rather than a refusal, for the footer's reason: a cross-check that
-blocks becomes a source, and a task accepted with nothing recorded is
-recoverable by reading the other repository's log.
+`Work: keepclone@d6c4c3d, cairn@50b4c5c`.
 
 The commit runs the store's hooks. A guard the transition would fail is
 a guard worth hearing from, so there is no `--no-verify`.
@@ -630,8 +650,8 @@ the primary repository: the one carrying most of the change. It takes
                         the footer — "Closes F060"
 the others:             name the id in the body without a keyword, so a
                         footer scan finds exactly one
-the store:              roady writes it, with every sha the commits were
-                        given as --sha
+the store:              roady writes it, recording the branch tip — or
+                        every sha given as --sha, where there are two
 ```
 
 Rejected: a single "meta commit" referencing the others, which nothing

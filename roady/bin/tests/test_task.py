@@ -30,6 +30,7 @@ from roady_lib.documents import parse  # noqa: E402
 from roady_lib.errors import RoadyError  # noqa: E402
 from roady_lib.repository import (  # noqa: E402
     Commit,
+    repository_name,
     tracked_files,
     uncommitted,
     worktree_holding,
@@ -1126,14 +1127,179 @@ class AcceptTransitionTest(unittest.TestCase):
         self.assertEqual(self.root.resolve(), Path(holder).resolve())
         self.assertIsNone(worktree_holding(self.root, MAIN_BRANCH))
 
+    def test_the_records_an_execution_wrote_ride_the_commit(self):
+        """A task directory is more than its metadata by the time it is
+        accepted: the log and the result are untracked, and a plan the
+        execution corrected is unstaged. ``git mv`` carries all three on
+        disk while staging only what the index already held, so staging
+        the status file alone archived the plan as it started and left
+        the log and the result in no commit at all."""
+        directory = self.task_directory(WORKING_SET_TIER)
+        (directory / "30-plan.md").write_text("as planned\n",
+                                              encoding="utf-8")
+        self.commit("doc(meta): the plan")
+        (directory / "30-plan.md").write_text("corrected\n",
+                                              encoding="utf-8")
+        (directory / "50-result.md").write_text("the result\n",
+                                                encoding="utf-8")
+        roadmap, acceptance = self.acceptance()
+
+        perform(roadmap, acceptance, IDENTITY)
+
+        self.assertEqual("corrected", self.archived("30-plan.md"))
+        self.assertEqual("the result", self.archived("50-result.md"))
+        self.assertEqual("", self.git("status", "--porcelain"))
+
+    def archived(self, name: str) -> str:
+        """What the accept commit holds for one file of the task."""
+        relative = self.task_directory(ARCHIVE_TIER).relative_to(self.root)
+        return self.git("show", f"HEAD:{relative.as_posix()}/{name}")
+
     def refuse_every_commit(self) -> None:
-        """A hook that says no, which is what the amend has to survive."""
+        """A hook that says no, which is what the commit has to survive."""
         hooks = self.root / "hooks"
         hooks.mkdir()
         hook = hooks / "pre-commit"
         hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         hook.chmod(0o755)
         self.git("config", "--local", "core.hooksPath", str(hooks))
+
+
+class AcceptCommandTest(unittest.TestCase):
+    """The command itself, from argv through to the store's commit.
+
+    ``perform`` is covered above against a repository of its own, and
+    passed throughout a period when ``task accept`` could not run at
+    all: the module defined ``_transition`` twice, so the call meant for
+    the transition reached a formatter of the same name and every
+    invocation raised ``TypeError``. Nothing between argv and ``perform``
+    was driven by a test. This is that stretch.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        configuration = self.root / ".cairn"
+        configuration.mkdir()
+        (configuration / "roady.yml").write_text(
+            "store: doc/roadmap\n", encoding="utf-8")
+        self.roadmap_root = self.root / "doc" / "roadmap"
+        self.roadmap_root.mkdir(parents=True)
+        write_task(self.roadmap_root, "T001", ACCEPTS_FROM)
+        self.git("init", "--quiet")
+        self.commit("the task as it was")
+        self.git("branch", "-m", MAIN_BRANCH)
+        self.git("checkout", "--quiet", "-b", "feat/T001-slug")
+        (self.root / "work.txt").write_text("done\n", encoding="utf-8")
+        self.commit("feat(meta): the work\n\nCloses T001")
+        self.work_commit = self.git("rev-parse", "--short=7", "HEAD")
+
+    def git(self, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", message)
+
+    def accept(self, *argv) -> tuple[int, str, str]:
+        """The real entry point, run from inside the repository."""
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(["task", "accept", "T001", *argv])
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_accepting_a_reviewed_task_runs_and_commits_the_store(self):
+        code, output, errors = self.accept()
+
+        self.assertEqual(0, code, msg=errors)
+        self.assertIn("accept T001", self.git("log", "-1", "--format=%B"))
+        meta = (self.roadmap_root / "tasks" / ARCHIVE_TIER / "T001-slug"
+                / "00-meta.yml").read_text(encoding="utf-8")
+        self.assertIn("status: done", meta)
+        self.assertIn("committed", output)
+
+    def test_the_work_is_recorded_without_being_named(self):
+        """The tip is on the line the command already prints, so asking
+        for it again made the maintainer copy a hash off their own
+        screen."""
+        self.accept()
+
+        self.assertIn(f"Work: {self.root.name}@{self.work_commit}",
+                      self.git("log", "-1", "--format=%B"))
+
+    def test_naming_the_commits_replaces_the_default_entirely(self):
+        """A change spanning two repositories names both, and a caller
+        that says which commits did the work is not half-guessing."""
+        self.accept("--sha", "one@aaaaaaa", "--sha", "two@bbbbbbb")
+        message = self.git("log", "-1", "--format=%B")
+
+        self.assertIn("Work: one@aaaaaaa, two@bbbbbbb", message)
+        self.assertNotIn(self.work_commit, message)
+
+    def test_a_task_that_is_not_in_review_is_refused_and_writes_nothing(
+            self):
+        meta = (self.roadmap_root / "tasks" / WORKING_SET_TIER
+                / "T001-slug" / "00-meta.yml")
+        meta.write_text(
+            meta.read_text(encoding="utf-8")
+            .replace(f"status: {ACCEPTS_FROM}", "status: ready"),
+            encoding="utf-8")
+        self.commit("chore(meta): back to ready")
+        before = self.git("rev-parse", "HEAD")
+
+        code, output, errors = self.accept()
+
+        self.assertEqual(EXIT_REFUSED, code)
+        self.assertIn(f"not {ACCEPTS_FROM}", errors)
+        self.assertEqual(before, self.git("rev-parse", "HEAD"))
+        self.assertEqual("", output)
+
+
+class RepositoryNameTest(unittest.TestCase):
+    """Which repository a commit is recorded against."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.repository = self.root / "keepclone"
+        self.repository.mkdir()
+        self.git("init", "--quiet")
+        (self.repository / "file.txt").write_text("x", encoding="utf-8")
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "base")
+
+    def git(self, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(self.repository), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def test_the_working_tree_is_named_by_its_repository(self):
+        self.assertEqual("keepclone", repository_name(self.repository))
+
+    def test_a_linked_worktree_reports_the_repository_not_itself(self):
+        """Several checkouts of one repository share one history, so
+        ``agent1@abc1234`` would name where a commit happened to be made
+        rather than where it lives."""
+        worktree = self.root / "agent1"
+        self.git("worktree", "add", "--quiet", str(worktree), "-b",
+                 "agent1")
+
+        self.assertEqual("keepclone", repository_name(worktree))
 
 
 class ReportAcceptanceTest(unittest.TestCase):
@@ -1176,10 +1342,14 @@ class ReportAcceptanceTest(unittest.TestCase):
 
         self.assertIn("recording keepclone@abc1234", output)
 
-    def test_recording_nothing_is_a_warning_and_not_a_refusal(self):
+    def test_nothing_is_said_about_a_flag_that_is_no_longer_needed(self):
+        """The work used to be recorded only when it was named, so a
+        report with none warned. It is now taken from the branch the
+        report is about, and a warning about ``--sha`` would be advice
+        to type what the command already knows."""
         _, errors = self.transition()
 
-        self.assertIn("--sha", errors)
+        self.assertNotIn("--sha", errors)
 
     def test_a_branch_naming_no_task_warns_and_says_nothing_on_stdout(self):
         quiet = Commit(hash="d" * 40, message="feat(meta): no footer")

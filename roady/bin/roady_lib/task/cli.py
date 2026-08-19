@@ -9,8 +9,8 @@ and one decision. ``check`` is the guard over four rules — a task named
 by its path, a task whose location and status disagree, an id two
 directories claim, and a task and a milestone that contradict each other
 — and the pre-commit hook runs it. ``accept`` makes the one transition
-that touches several: a reviewed task set done, archived, and amended
-onto the commit that did the work.
+that touches several: a reviewed task set done, archived, and both
+committed in the store, naming the commit that did the work.
 
 No command here takes ``--roadmap``. ``check`` enforces this
 repository's own convention, and the prefix another roadmap would vary
@@ -38,6 +38,7 @@ from ..errors import RoadyError
 from ..exits import EXIT_OK
 from ..repository import (
     ABBREVIATED_HASH,
+    repository_name,
     repository_root,
     tracked_files,
 )
@@ -333,12 +334,41 @@ def _run_accept(arguments) -> int:
     if refused:
         return report_refusals(refused)
     acceptance = accept.plan(task, state)
-    work = tuple(arguments.sha or ())
+    work = tuple(arguments.sha or ()) or _recorded_work(configuration,
+                                                        acceptance)
     report_transition(configuration, acceptance, arguments.dry_run, work)
     written = (None if arguments.dry_run
                else _transition(roadmap, acceptance, configuration, work))
     report_result(configuration, acceptance, written)
     return EXIT_OK
+
+
+def _recorded_work(configuration: Configuration,
+                   acceptance: Acceptance) -> tuple[str, ...]:
+    """The commits the store records, when the maintainer named none.
+
+    The branch tip of the repository this was run in — which ``accept``
+    has already read, checked for the footer and printed. Asking for it
+    again as ``--sha`` made the maintainer copy a hash out of the line
+    directly above the prompt.
+
+    The repository is named by its git directory rather than by the
+    working tree, so several worktrees of one repository record one
+    name (:func:`repository_name`).
+
+    ``--sha`` replaces this entirely rather than adding to it: a change
+    spanning two repositories names both, and a caller that says which
+    commits did the work is not half-guessing.
+
+    Args:
+        configuration: for the root this command was run in.
+        acceptance: the transition, for the tip it already read.
+
+    Returns:
+        One ``<repo>@<sha>`` entry, for this repository.
+    """
+    return (f"{repository_name(configuration.root)}@"
+            f"{acceptance.tip.short}",)
 
 
 def _transition(roadmap, acceptance: Acceptance,
@@ -430,7 +460,6 @@ def report_transition(configuration: Configuration,
     if work:
         print(f"  recording {', '.join(work)}")
     _warn_when_no_commit_closes_it(acceptance)
-    _warn_when_no_work_is_recorded(work)
 
 
 def report_result(configuration: Configuration, acceptance: Acceptance,
@@ -466,7 +495,7 @@ def report_placement(configuration: Configuration,
             to.
         placed: what :func:`placement.plan` decided.
     """
-    print(_transition(placed))
+    print(_placement_line(placed))
     named = [configuration.relative(write.path)
              for write in placed.writes]
     width = max(len(name) for name in named)
@@ -476,7 +505,7 @@ def report_placement(configuration: Configuration,
         print(f"  {note}")
 
 
-def _transition(placed: Placement) -> str:
+def _placement_line(placed: Placement) -> str:
     """The task, where it was, where it goes, and where in the order."""
     previous = placed.previous_milestone or UNPLACED
     milestone = placed.milestone or UNPLACED
@@ -505,21 +534,6 @@ def report_refusals(refused: Sequence[Refusal]) -> int:
         for detail in refusal.details:
             print(f"  {detail}", file=sys.stderr)
     return EXIT_REFUSED
-
-
-def _warn_when_no_work_is_recorded(work: Sequence[str]) -> None:
-    """The store's commit is the only place the work is named.
-
-    A warning rather than a refusal, for the footer's reason: a
-    cross-check that blocks becomes a source, and a task accepted with
-    nothing recorded is recoverable by reading the other repository's
-    log.
-    """
-    if work:
-        return
-    print("no --sha given, so the store will not say which commits did "
-          "the work.\nPass --sha <repo>=<sha>, once per repository.",
-          file=sys.stderr)
 
 
 def _warn_when_no_commit_closes_it(acceptance: Acceptance) -> None:
@@ -855,8 +869,8 @@ def _add_place_command(commands) -> None:
 def _add_accept_command(commands) -> None:
     parser = commands.add_parser(
         "accept",
-        help="set a reviewed task done, archive it, and amend both "
-             "onto the branch's tip commit",
+        help="set a reviewed task done, archive it, and commit both "
+             "in the store",
         description="Perform the whole review -> done transition, on "
                     "a branch that has not reached main. The merge is "
                     "printed, never run.",
@@ -865,10 +879,11 @@ def _add_accept_command(commands) -> None:
         "id", help="the task id, in any case: F060 and f060 both work",
     )
     parser.add_argument(
-        "--sha", action="append", metavar="REPO=SHA",
-        help="a commit that did the work, once per repository; the "
-             "store records them, because the work is in another "
-             "repository's history",
+        "--sha", action="append", metavar="REPO@SHA",
+        help="a commit that did the work, once per repository; "
+             "defaults to this repository's branch tip, and naming any "
+             "replaces that default entirely, which is how a change "
+             "spanning two repositories records both",
     )
     parser.add_argument(
         "--dry-run", action="store_true",

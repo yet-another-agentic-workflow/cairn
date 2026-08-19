@@ -156,6 +156,30 @@ def move_tracked(root: Path, source: Path, destination: Path) -> None:
     _git_output(root, "mv", str(source), str(destination))
 
 
+def repository_name(root: Path) -> str:
+    """What the repository ``root`` sits in is called.
+
+    The directory holding the shared git directory, not the working
+    tree: a linked worktree is one of several checkouts of one
+    repository, so a commit recorded as ``agent1@abc1234`` would name
+    the checkout it happened to be made in rather than the repository
+    whose history holds it.
+
+    Args:
+        root: a directory inside some working tree.
+
+    Returns:
+        The name of the directory the repository's git directory sits
+        in.
+
+    Raises:
+        RoadyError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    common = _git_output(root, "rev-parse", "--git-common-dir").strip()
+    return (root / common).resolve().parent.name
+
+
 def current_branch(root: Path) -> str:
     """The branch checked out in ``root``.
 
@@ -362,14 +386,19 @@ def branch_checkouts(root: Path) -> tuple[Checkout, ...]:
 
 
 def stage(root: Path, *paths: Path) -> None:
-    """Stage the content of paths git already knows about.
+    """Stage what is at these paths, tracked or not.
 
     ``move_tracked`` stages a rename with the content the index held, so
     a file that was edited before it moved needs this afterwards.
 
+    A directory stages everything under it, including files git has
+    never seen. That is the case a task directory is: the records an
+    execution wrote are routinely untracked, and staging only the file
+    that was edited would archive the rest as it was — or not at all.
+
     Args:
         root: a directory inside the git working tree.
-        paths: the files to stage.
+        paths: the files or directories to stage.
 
     Raises:
         RoadyError: git is not installed, ``root`` is not a working

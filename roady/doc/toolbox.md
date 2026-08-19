@@ -265,18 +265,22 @@ in `00-meta.yml`, the directory into `tasks/archive/`, and both
 committed in the store, as roady. The status edit is the one that gets
 forgotten, and by the time it is noticed the branch has usually been
 merged — which costs an interactive rebase plus a hard reset across the
-other worktrees. `--sha <repo>=<sha>` records which commits did the
-work, because they are in another repository's history. Every reason it
-would refuse is answered before the first write, so a branch it will
-not accept is left exactly as it found it. The merge is printed rather
-than run, and nothing here pushes.
+other worktrees. The whole task directory rides that commit, so the log
+and the result an execution wrote are archived with it rather than left
+untracked. Which commits did the work is recorded too, taken from the
+branch tip; `--sha <repo>@<sha>` names them instead, which is what a
+change spanning two repositories needs. Every reason it would refuse is
+answered before the first write, so a branch it will not accept is left
+exactly as it found it. The merge is printed rather than run, and
+nothing here pushes.
 
 Accepting is the maintainer's step and deliberately has no skill, which
 is why `bin/roady roadmap next` reports `human-review` for a task sitting
 in `review`.
 
 ```sh
-bin/roady task accept F060 --sha keepclone=d6c4c3d
+bin/roady task accept F060
+bin/roady task accept F060 --sha keepclone@d6c4c3d --sha cairn@50b4c5c
 bin/roady task accept F060 --dry-run
 ```
 
