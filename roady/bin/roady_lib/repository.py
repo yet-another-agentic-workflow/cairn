@@ -340,6 +340,61 @@ def worktrees(root: Path) -> tuple[Worktree, ...]:
                  if _WORKTREE_KEY in record)
 
 
+def run_git(root: Path, *arguments: str) -> str:
+    """Run one git command that has to succeed, and return its stdout.
+
+    The public form of what every reader here uses privately. It exists
+    for the one caller that composes its own commands rather than
+    asking a question this module already has a function for:
+    ``task/landing.py`` hands the maintainer the exact line it ran, so
+    the line and the command have to be one value.
+
+    Args:
+        root: a directory inside the git working tree.
+        arguments: the command, without the leading ``git``.
+
+    Returns:
+        Whatever git printed on stdout.
+
+    Raises:
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or git refused — with git's own message.
+    """
+    return _git_output(root, *arguments)
+
+
+def is_ancestor(root: Path, earlier: str, later: str) -> bool:
+    """Whether [earlier] is reachable from [later].
+
+    The question behind every fast-forward: a merge that only moves a
+    pointer is exactly one where the branch being moved is already an
+    ancestor of what it is being moved to. Asked before anything is
+    written, so that a landing which could not fast-forward is refused
+    rather than started.
+
+    Args:
+        root: a directory inside the git working tree.
+        earlier: the revision that would be left behind.
+        later: the revision it would move to.
+
+    Returns:
+        True when [earlier] is an ancestor of [later], and when they
+        are the same commit.
+
+    Raises:
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or a revision does not resolve.
+    """
+    completed = _git_status(root, "merge-base", "--is-ancestor",
+                            earlier, later)
+    if completed not in (0, 1):
+        raise RoadyError(
+            f"git merge-base --is-ancestor {earlier} {later} failed in "
+            f"{root}; check both names resolve"
+        )
+    return completed == 0
+
+
 def worktree_holding(root: Path, branch: str) -> Path | None:
     """Where ``branch`` is checked out, if it is checked out anywhere.
 
@@ -503,6 +558,28 @@ def _commit(record: str) -> Commit:
     """One ``%H%n%B`` record: the hash, then the whole message."""
     hash_, _, message = record.partition("\n")
     return Commit(hash=hash_.strip(), message=message.strip())
+
+
+def _git_status(root: Path, *arguments: str) -> int:
+    """Run one git command whose answer *is* its exit code.
+
+    The module's rule is that an exit code is never an answer, and
+    ``merge-base --is-ancestor`` is the exception that proves it: it
+    prints nothing and says yes with 0 and no with 1. Kept beside
+    ``_git_output`` rather than folded into it, so the rule stays
+    visible and the exception stays one function.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), *arguments],
+            capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError as error:
+        raise RoadyError(
+            "git is required to read what this repository holds; "
+            "install it and try again"
+        ) from error
+    return completed.returncode
 
 
 def _git_output(root: Path, *arguments: str,

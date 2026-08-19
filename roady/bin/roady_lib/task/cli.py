@@ -35,7 +35,7 @@ from typing import Sequence
 
 from ..configuration import Configuration
 from ..errors import RoadyError
-from ..exits import EXIT_OK
+from ..exits import EXIT_ERROR, EXIT_OK
 from ..repository import (
     ABBREVIATED_HASH,
     repository_name,
@@ -47,13 +47,12 @@ from ..roadmap.loading import load_roadmap
 from ..roadmap.model import Roadmap, Task
 from ..roadmap.schema import id_prefixes, load_schema
 from ..roadmap.touching import mentions, touching
-from . import accept, placement, transition
+from . import accept, landing, placement, transition
 from .accept import (
     CLOSES_FOOTER,
     MAIN_BRANCH,
     Acceptance,
     branch_state,
-    next_commands,
 )
 from .errors import TaskError
 from .hook import install_hook
@@ -91,13 +90,6 @@ EXIT_REFUSED = EXIT_FINDINGS
 
 # What the task directory is called inside the roadmap store.
 TASKS_DIRECTORY = "tasks"
-# What is true after a failed amend, and the one command that finishes
-# it. Printed because the state is otherwise invisible: the edit and the
-# rename are staged, and nothing says so.
-UNFINISHED_TRANSITION = (
-    "the status edit and the move are staged; the commit did not run.\n"
-    "Finish it in the store with: git commit"
-)
 
 # The skill that explains the fields a new task arrives empty. Named,
 # not pathed: it ships with roady rather than with the project, so a
@@ -115,8 +107,8 @@ __all__ = [
     "report_allocation",
     "report_findings",
     "report_placement",
+    "report_landing",
     "report_refusals",
-    "report_result",
     "report_transition",
 ]
 
@@ -412,17 +404,22 @@ def _run_accept(arguments) -> int:
     roadmap = load_roadmap(configuration.store)
     task = _task(roadmap, arguments.id)
     state = branch_state(configuration.root)
-    refused = accept.refusals(task, state)
+    place = landing.read(configuration.root,
+                         configuration.store, state.branch)
+    refused = accept.refusals(task, state) + landing.refusals(place)
     if refused:
         return report_refusals(refused)
     acceptance = accept.plan(task, state)
     work = tuple(arguments.sha or ()) or _recorded_work(configuration,
                                                         acceptance)
     report_transition(configuration, acceptance, arguments.dry_run, work)
-    written = (None if arguments.dry_run
-               else _transition(roadmap, acceptance, configuration, work))
-    report_result(configuration, acceptance, written)
-    return EXIT_OK
+    if arguments.dry_run:
+        report_rehearsal(accept.rehearse(roadmap, acceptance, place,
+                                         configuration.identity, work))
+        return EXIT_OK
+    landed = accept.land(roadmap, acceptance, place,
+                         configuration.identity, work, _announce)
+    return report_landing(configuration, place, landed)
 
 
 def _recorded_work(configuration: Configuration,
@@ -453,16 +450,13 @@ def _recorded_work(configuration: Configuration,
             f"{acceptance.tip.short}",)
 
 
-def _transition(roadmap, acceptance: Acceptance,
-                configuration: Configuration,
-                work: Sequence[str]) -> str:
-    """Make the transition, and say what is left staged when it fails."""
-    try:
-        return accept.perform(roadmap, acceptance,
-                              configuration.identity, work)
-    except RoadyError:
-        print(UNFINISHED_TRANSITION, file=sys.stderr)
-        raise
+def _announce(command: str) -> None:
+    """One line per git command, printed before it runs.
+
+    Before rather than after, so a command that hangs or refuses is one
+    the reader has already seen named.
+    """
+    print(f"  {command}")
 
 
 def _run_place(arguments) -> int:
@@ -544,24 +538,44 @@ def report_transition(configuration: Configuration,
     _warn_when_no_commit_closes_it(acceptance)
 
 
-def report_result(configuration: Configuration, acceptance: Acceptance,
-                  written: str | None) -> None:
-    """Print what was written, and what the maintainer does next.
+def report_rehearsal(commands: Sequence[str]) -> None:
+    """The commands a real run would issue, and none of them run."""
+    for command in commands:
+        print(f"  {command}")
+
+
+def report_landing(configuration: Configuration,
+                   place: landing.Landing,
+                   landed: accept.Landed) -> int:
+    """What was written, or what failed and what is left to do.
+
+    A partial landing is a real state — two repositories with no
+    transaction between them — so it is reported as the commands that
+    finish it rather than as a traceback. What went wrong goes to
+    stderr; stdout stays the record of what was done.
 
     Args:
         configuration: where the store is, so the commit is named with
             the repository it was written in.
-        acceptance: the transition.
-        written: the hash of the store's commit, or None after a dry
-            run, which has no commit to name.
+        place: where the branches went, for the branch to name at the
+            end.
+        landed: what ran, what was committed, and what is left.
+
+    Returns:
+        The exit code: zero when everything landed, and "could not do
+        its work" when something is left.
     """
-    if written is not None:
+    if landed.committed is not None:
         print(f"{configuration.relative(configuration.store)}: "
-              f"committed {written[:ABBREVIATED_HASH]}")
-    commands = next_commands(acceptance)
-    print(f"next: {commands[0]}")
-    for command in commands[1:]:
-        print(f"      {command}")
+              f"committed {landed.committed[:ABBREVIATED_HASH]}")
+    if landed.finished:
+        print(f"{place.home_branch} is now level with {MAIN_BRANCH}")
+        return EXIT_OK
+    print(landed.failure, file=sys.stderr)
+    print("what is left to do:", file=sys.stderr)
+    for command in landed.remaining:
+        print(f"  {command}", file=sys.stderr)
+    return EXIT_ERROR
 
 
 def report_placement(configuration: Configuration,
@@ -985,8 +999,10 @@ def _add_accept_command(commands) -> None:
         help="set a reviewed task done, archive it, and commit both "
              "in the store",
         description="Perform the whole review -> done transition, on "
-                    "a branch that has not reached main. The merge is "
-                    "printed, never run.",
+                    "a branch that has not reached main: merge it, "
+                    "record it in the store, put the worktree back and "
+                    "drop the branch. Every move is a fast-forward, and "
+                    "every one is checked before any of them runs.",
     )
     parser.add_argument(
         "id", help="the task id, in any case: F060 and f060 both work",

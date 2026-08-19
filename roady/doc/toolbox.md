@@ -316,10 +316,16 @@ other worktrees. The whole task directory rides that commit, so the log
 and the result an execution wrote are archived with it rather than left
 untracked. Which commits did the work is recorded too, taken from the
 branch tip; `--sha <repo>@<sha>` names them instead, which is what a
-change spanning two repositories needs. Every reason it would refuse is
-answered before the first write, so a branch it will not accept is left
-exactly as it found it. The merge is printed rather than run, and
-nothing here pushes.
+change spanning two repositories needs.
+
+**It lands the branch too.** The task's branch is merged into `main`
+fast-forward only, the worktree is put back on the branch it lives on,
+and the merged branch is deleted. Every move is a pointer moving
+forward and every one is checked before anything is written, so a
+branch it will not accept is left exactly as it found it — with the
+reason, and the command that would fix it. Each git command is printed
+as it runs, because these write repositories the maintainer is not
+standing in. Nothing here pushes.
 
 Accepting is the maintainer's step and deliberately has no skill, which
 is why `bin/roady roadmap next` reports `human-review` for a task sitting

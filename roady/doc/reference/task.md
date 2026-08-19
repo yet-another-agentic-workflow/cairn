@@ -647,12 +647,12 @@ bin/roady task accept F060           # done, archived, committed
 bin/roady task accept F060 --dry-run # the same plan, nothing written
 ```
 
-Accepting a reviewed task is two edits and a commit: the status in
-`00-meta.yml`, the directory into `tasks/archive/`, and both committed
-in the store. The status edit is the one that gets forgotten, and by the
-time it is noticed the branch has usually been merged — which costs an
-interactive rebase plus a `git reset --hard` across the other worktrees,
-with the care not to lose work that implies.
+Accepting a reviewed task finishes it in both repositories: the status
+in `00-meta.yml`, the directory into `tasks/archive/`, both committed in
+the store — and the branch landed on `main`. The status edit is the one
+that gets forgotten, and by the time it is noticed the branch has
+usually been merged, which costs an interactive rebase plus a
+`git reset --hard` across the other worktrees.
 
 ```text
 $ bin/roady task accept F060
@@ -661,13 +661,82 @@ F060: review -> done
   tasks/<id>-<slug> -> tasks/archive/<id>-<slug>
   committing that in ../keepclone-roadmap, as roady
   recording keepclone@d6c4c3d
+  git -C {keepclone}/keepclone merge --ff-only fix/F060-slug
+  git -C {keepclone}/roadmap commit -- tasks/… tasks/archive/…
+  git -C {keepclone}/agent1 switch agent1
+  git -C {keepclone}/agent1 merge --ff-only main
+  git -C {keepclone}/agent1 branch --delete fix/F060-slug
 ../keepclone-roadmap: committed 9f21ab0
-next: git -C {keepclone}/keepclone merge --ff-only feat/F060-slug
+agent1 is now level with main
 ```
 
-`--dry-run` prints the same block with `would commit`, no committed
-line, and nothing written. It is the honest rehearsal, because deciding
-the transition reads and the writing is one function.
+`--dry-run` prints the same block, lists the same commands, and runs
+none of them.
+
+### Landing the branch
+
+Four moves, and every one of them is a pointer going forward:
+
+```yaml
+merge:  main fast-forwards onto the task's branch
+record: the store commits the status and the archive
+home:   the worktree returns to the branch it lives on
+drop:   the merged branch is deleted
+```
+
+**A worktree has a home branch.** Several checkouts of one repository
+each sit on a branch of their own — `agent1` in `…/agent1` — and
+`task-execute` cuts the task's branch from `main` inside one of them.
+Accepting puts that worktree back, both because it is where the
+maintainer left it and because a branch cannot be deleted while it is
+checked out. The home branch is the one named after the directory, and
+`main` where there is no such branch, which is the plain checkout.
+
+**Every move is checked before any of them runs**, and a no is a
+refusal naming the command that would fix it:
+
+```text
+F060 is ready, not review
+the branch is behind main by 2
+  it cannot fast-forward onto main, and this command only ever moves a
+  pointer forward; rebase it first: git rebase main
+'agent1' would not fast-forward onto fix/F060-slug
+  it carries commits fix/F060-slug does not; rebase or merge it
+  yourself, then accept again
+```
+
+**Not a rebase, deliberately.** A rebase can conflict, and a tool that
+stops halfway through one has left the maintainer holding a working
+tree they did not ask for. Fast-forward or refuse.
+
+**`main` is a branch like any other.** Where a worktree holds it the
+merge runs *there*; where nothing holds it, git refuses to check it out
+from here, so the ref is moved by fetching the repository into itself —
+`git fetch . <branch>:main`, which refuses a non-fast-forward exactly as
+`--ff-only` does.
+
+### The order is the recovery plan
+
+Two repositories and no transaction between them, so a failure halfway
+is a real state rather than one to pretend away:
+
+```yaml
+work on main, task still review: a stale board. Re-running accepting
+                                 fixes it.
+task done, work never merged:    a board that lies, and nothing later
+                                 notices.
+```
+
+So the merge goes first and the store follows it, and putting the
+worktree back — which changes nothing either repository records — goes
+last. Nothing is rolled back, because nothing here can be: what is left
+is printed as the commands that finish it, on stderr, and the exit code
+is 1.
+
+**One arrangement reverses that.** Where the store is a directory
+*inside* the repository being worked, its commit lands on the branch
+being merged — so it is made first, or the branch carries a commit
+`main` does not and `git branch --delete` rightly refuses it.
 
 ### The whole task directory rides the commit
 
@@ -741,10 +810,9 @@ is the event-store mistake above with more repositories to make it in.
 
 ### What it refuses
 
-Three preconditions, and the absence of a branch. Every one is answered
-before the first write, which is what makes "a refusal leaves the
-repository exactly as it found it" a property of the order rather than
-of a rollback:
+Six preconditions, answered before the first write — which is what makes
+"a refusal leaves both repositories exactly as it found them" a property
+of the order rather than of a rollback:
 
 ```text
 F060 is ready, not review
@@ -753,6 +821,10 @@ the working tree holds uncommitted changes
    M frontend/lib/notes/presentation/note_editor/note_editor_screen.dart
   ?? scratch.txt
 HEAD is detached; there is no branch to merge
+the branch is behind main by 2
+no branch 'agent1' to return agent1 to
+'agent1' is checked out in {keepclone}/agent2
+'agent1' would not fast-forward onto fix/F060-slug
 ```
 
 Every reason that applies is reported, not the first — one round trip
@@ -766,24 +838,7 @@ worked repository rather than the store: a tree with changes in it is
 one where "the tip commit is the work" cannot be checked.
 
 A detached head is a refusal rather than an error because the tree is
-otherwise fine: there is simply no branch to name in the merge line.
-
-### The merge is printed, never run
-
-`main` lives in its own worktree here, and a branch checked out in one
-worktree cannot be merged from another — so the line names the directory
-that holds `main`, read a moment earlier:
-
-```text
-next: git -C {keepclone}/keepclone merge --ff-only keepclone-agent1
-```
-
-When no worktree holds `main`, the bare `git merge --ff-only <branch>`
-is printed instead. When the branch is behind `main`, `--ff-only` would
-refuse, so the rebase that makes it work is printed above it. A printed
-command that would fail is worse than none.
-
-Nothing here pushes.
+otherwise fine: there is simply no branch to merge.
 
 ### The footer is a cross-check, never a source
 
@@ -800,14 +855,15 @@ commits with the footer on the first, and reading the tip alone would
 warn about a branch that is correct. A cross-check that blocked would be
 a second source of truth, which is the thing being avoided.
 
-### When the commit fails
+### When a step fails
 
-The status edit and the rename are left staged in the store, and the
-command says so:
+Everything that already ran stands, and everything left is printed as
+the command that does it:
 
 ```text
-the status edit and the move are staged; the commit did not run.
-Finish it in the store with: git commit
+what is left to do:
+  git -C {keepclone}/roadmap commit -- tasks/… tasks/archive/…
+  git -C {keepclone}/agent1 switch agent1
 ```
 
 Rolling back would mean untested code running after something already

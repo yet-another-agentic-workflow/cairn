@@ -28,6 +28,7 @@ from roady_lib.configuration import (  # noqa: E402
 )
 from roady_lib.documents import parse  # noqa: E402
 from roady_lib.errors import RoadyError  # noqa: E402
+from roady_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from roady_lib.repository import (  # noqa: E402
     Commit,
     repository_name,
@@ -48,11 +49,11 @@ from roady_lib.roadmap.schema import (  # noqa: E402
 )
 from roady_lib.task.accept import (  # noqa: E402
     ACCEPTS_FROM,
+    Landed,
     MAIN_BRANCH,
     BranchState,
     Refusal,
     branch_state,
-    next_commands,
     perform,
     plan,
     refusals,
@@ -62,12 +63,18 @@ from roady_lib.task.cli import (  # noqa: E402
     EXIT_REFUSED,
     report_allocation,
     report_findings,
+    report_landing,
     report_placement,
     report_refusals,
-    report_result,
     report_transition,
 )
 from roady_lib.task.errors import TaskError  # noqa: E402
+from roady_lib.task.landing import (  # noqa: E402
+    Landing,
+    merge_step,
+    tidy_steps,
+)
+from roady_lib.task.landing import refusals as landing_refusals  # noqa: E402
 from roady_lib.task.ids import (  # noqa: E402
     BRANCH,
     REMOTE,
@@ -196,6 +203,15 @@ WORK_COMMIT = Commit(
 ON_A_BRANCH = BranchState(
     branch="feat/T001-slug", commits=(WORK_COMMIT,), uncommitted=(),
     behind=0, main_worktree=Path("/elsewhere/keepclone"),
+)
+
+# A worktree named after the branch it lives on, with the task's branch
+# checked out in it — what `task-execute` leaves behind.
+IN_A_WORKTREE = Landing(
+    root=Path("/elsewhere/agent1"), branch="feat/T001-slug",
+    home_branch="agent1", home_exists=True, home_holder=None,
+    main_worktree=Path("/elsewhere/keepclone"), home_reaches_tip=True,
+    shares_repository=False,
 )
 
 
@@ -889,27 +905,87 @@ class AcceptancePlanTest(unittest.TestCase):
         self.assertFalse(plan(REVIEWED, state).closed_by_a_commit)
 
 
-class NextCommandsTest(unittest.TestCase):
-    """The merge is printed, so it has to be the command that works."""
+class LandingStepsTest(unittest.TestCase):
+    """The commands accepting runs, decided without running any."""
 
-    def commands(self, **state):
-        return next_commands(plan(REVIEWED, replace(ON_A_BRANCH, **state)))
+    def steps(self, **state):
+        place = replace(IN_A_WORKTREE, **state)
+        return ((merge_step(place).rendered,)
+                + tuple(step.rendered for step in tidy_steps(place)))
 
     def test_the_merge_is_addressed_at_the_worktree_holding_main(self):
         self.assertEqual(
-            ("git -C /elsewhere/keepclone merge --ff-only "
-             "feat/T001-slug",),
-            self.commands())
+            "git -C /elsewhere/keepclone merge --ff-only feat/T001-slug",
+            self.steps()[0])
 
-    def test_a_main_that_no_worktree_holds_gets_the_bare_form(self):
-        self.assertEqual(("git merge --ff-only feat/T001-slug",),
-                         self.commands(main_worktree=None))
+    def test_a_main_that_no_worktree_holds_is_moved_by_fetching(self):
+        """A ref nothing has checked out has no worktree to merge in,
+        and fetching this repository into itself refuses a
+        non-fast-forward exactly as --ff-only does."""
+        self.assertEqual(
+            "git -C /elsewhere/agent1 fetch . feat/T001-slug:main",
+            self.steps(main_worktree=None)[0])
 
-    def test_a_branch_behind_main_is_rebased_before_it_is_merged(self):
-        commands = self.commands(behind=2)
+    def test_the_worktree_goes_home_before_the_branch_is_dropped(self):
+        """A branch cannot be deleted while it is checked out."""
+        _, switch, forward, delete = self.steps()
 
-        self.assertEqual(2, len(commands))
-        self.assertEqual(f"git rebase {MAIN_BRANCH}", commands[0])
+        self.assertEqual("git -C /elsewhere/agent1 switch agent1", switch)
+        self.assertEqual("git -C /elsewhere/agent1 merge --ff-only main",
+                         forward)
+        self.assertEqual(
+            "git -C /elsewhere/agent1 branch --delete feat/T001-slug",
+            delete)
+
+    def test_a_plain_checkout_goes_back_to_main_and_stops(self):
+        """There is no branch named after the main checkout, so home is
+        main — which the merge has already moved."""
+        steps = self.steps(home_branch=MAIN_BRANCH)
+
+        self.assertEqual(3, len(steps))
+        self.assertNotIn("merge --ff-only main", " ".join(steps[1:]))
+
+
+class LandingRefusalTest(unittest.TestCase):
+    """What is answered before anything is written."""
+
+    def refused(self, **state):
+        return landing_refusals(replace(IN_A_WORKTREE, **state))
+
+    def test_a_home_branch_that_does_not_exist_is_refused(self):
+        found = self.refused(home_exists=False, home_reaches_tip=False)
+
+        self.assertEqual(1, len(found))
+        self.assertIn("no branch 'agent1'", found[0].reason)
+
+    def test_a_home_branch_checked_out_elsewhere_is_refused(self):
+        found = self.refused(home_holder=Path("/elsewhere/agent2"))
+
+        self.assertEqual(1, len(found))
+        self.assertIn("checked out in", found[0].reason)
+
+    def test_a_home_branch_that_would_not_fast_forward_is_refused(self):
+        """It carries commits of its own, so putting the worktree back
+        would be a merge or a rebase — and a tool that stops halfway
+        through a rebase has left a working tree nobody asked for."""
+        found = self.refused(home_reaches_tip=False)
+
+        self.assertEqual(1, len(found))
+        self.assertIn("would not fast-forward", found[0].reason)
+
+    def test_a_worktree_that_can_go_home_is_not_refused(self):
+        self.assertEqual((), self.refused())
+
+
+class BranchBehindMainTest(unittest.TestCase):
+    """A branch that cannot fast-forward is refused, not rebased."""
+
+    def test_a_branch_behind_main_is_refused_with_the_rebase_to_run(self):
+        found = refusals(REVIEWED, replace(ON_A_BRANCH, behind=2))
+
+        self.assertEqual(1, len(found))
+        self.assertIn(f"behind {MAIN_BRANCH}", found[0].reason)
+        self.assertIn(f"git rebase {MAIN_BRANCH}", found[0].details[0])
 
 
 class SetStatusTest(unittest.TestCase):
@@ -1455,6 +1531,157 @@ class RepositoryNameTest(unittest.TestCase):
         self.assertEqual("keepclone", repository_name(worktree))
 
 
+class LandingCommandTest(unittest.TestCase):
+    """Accepting as it is actually run: a sibling store, and a worktree.
+
+    The other acceptance tests keep the board inside the repository
+    being worked, which is the arrangement that hides everything
+    interesting here — the merge has a worktree to run in, the store
+    commit is in another repository entirely, and the worktree has a
+    branch of its own to go back to.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name).resolve()
+        self.work = self.home / "keepclone"
+        self.store = self.home / "store"
+        self.worktree = self.home / "agent1"
+        self._make_store()
+        self._make_work()
+
+    def git(self, root: Path, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def _make_store(self) -> None:
+        self.store.mkdir()
+        write_task(self.store, "T001", ACCEPTS_FROM)
+        self.git(self.store, "init", "--quiet")
+        self.git(self.store, "add", "-A")
+        self.git(self.store, "commit", "--quiet", "-m", "the task")
+
+    def _make_work(self) -> None:
+        self.work.mkdir()
+        (self.work / ".cairn").mkdir()
+        (self.work / ".cairn" / "roady.yml").write_text(
+            f"store: {self.store}\n", encoding="utf-8")
+        (self.work / "f.txt").write_text("a\n", encoding="utf-8")
+        self.git(self.work, "init", "--quiet")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "--quiet", "-m", "base")
+        self.git(self.work, "branch", "-m", MAIN_BRANCH)
+        # The worktree, on a branch named after it, with the task's
+        # branch cut from main inside it -- what task-execute leaves.
+        self.git(self.work, "worktree", "add", "--quiet",
+                 str(self.worktree), "-b", "agent1")
+        self.git(self.worktree, "switch", "--quiet", "-c",
+                 "fix/T001-slug", MAIN_BRANCH)
+        (self.worktree / "g.txt").write_text("b\n", encoding="utf-8")
+        self.git(self.worktree, "add", "-A")
+        self.git(self.worktree, "commit", "--quiet", "-m",
+                 "fix(meta): the work\n\nCloses T001")
+
+    def accept(self, *argv) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.worktree)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(["task", "accept", "T001", *argv])
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def branches(self) -> str:
+        return self.git(self.work, "branch", "--format=%(refname:short)")
+
+    def test_it_merges_records_and_tidies_up(self):
+        tip = self.git(self.worktree, "rev-parse", "HEAD")
+
+        code, output, errors = self.accept()
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        # merged, and main really moved
+        self.assertEqual(tip, self.git(self.work, "rev-parse",
+                                       MAIN_BRANCH))
+        # recorded, in the other repository
+        self.assertIn("accept T001",
+                      self.git(self.store, "log", "-1", "--format=%B"))
+        self.assertEqual("status: done", (
+            self.store / "tasks" / ARCHIVE_TIER / "T001-slug"
+            / "00-meta.yml").read_text(encoding="utf-8")
+            .splitlines()[2])
+        # and put back where the maintainer left it
+        self.assertEqual("agent1", self.git(self.worktree, "rev-parse",
+                                            "--abbrev-ref", "HEAD"))
+        self.assertEqual(tip, self.git(self.worktree, "rev-parse",
+                                       "HEAD"))
+        self.assertNotIn("fix/T001-slug", self.branches())
+        self.assertIn("agent1 is now level with main", output)
+
+    def test_it_names_every_git_command_it_runs(self):
+        _, output, _ = self.accept()
+
+        self.assertIn(f"git -C {self.work} merge --ff-only "
+                      f"fix/T001-slug", output)
+        self.assertIn(f"git -C {self.store} commit --", output)
+        # Resolved: a store is named relative to the repository it
+        # serves, and "…/agent1/../store" reads as a mistake.
+        self.assertNotIn("/..", output)
+        self.assertIn(f"git -C {self.worktree} switch agent1", output)
+        self.assertIn(f"git -C {self.worktree} branch --delete "
+                      f"fix/T001-slug", output)
+
+    def test_a_dry_run_names_them_and_runs_none(self):
+        tip = self.git(self.work, "rev-parse", MAIN_BRANCH)
+
+        code, output, _ = self.accept("--dry-run")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertIn("merge --ff-only fix/T001-slug", output)
+        self.assertEqual(tip, self.git(self.work, "rev-parse",
+                                       MAIN_BRANCH))
+        self.assertIn("fix/T001-slug", self.branches())
+
+    def test_a_branch_behind_main_is_refused_before_anything_moves(self):
+        self.git(self.work, "switch", "--quiet", MAIN_BRANCH)
+        (self.work / "h.txt").write_text("c\n", encoding="utf-8")
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "commit", "--quiet", "-m", "main moved on")
+        before = self.git(self.work, "rev-parse", MAIN_BRANCH)
+
+        code, output, errors = self.accept()
+
+        self.assertEqual(EXIT_REFUSED, code)
+        self.assertIn(f"behind {MAIN_BRANCH}", errors)
+        self.assertIn(f"git rebase {MAIN_BRANCH}", errors)
+        self.assertEqual(before, self.git(self.work, "rev-parse",
+                                          MAIN_BRANCH))
+        self.assertEqual("", output)
+
+    def test_a_home_branch_with_its_own_work_is_refused(self):
+        """Putting the worktree back would be a merge or a rebase, and
+        a tool that stops halfway through one has left a working tree
+        nobody asked for."""
+        self.git(self.worktree, "switch", "--quiet", "agent1")
+        (self.worktree / "stray.txt").write_text("x\n", encoding="utf-8")
+        self.git(self.worktree, "add", "-A")
+        self.git(self.worktree, "commit", "--quiet", "-m", "stray")
+        self.git(self.worktree, "switch", "--quiet", "fix/T001-slug")
+
+        code, _, errors = self.accept()
+
+        self.assertEqual(EXIT_REFUSED, code)
+        self.assertIn("would not fast-forward", errors)
+        self.assertIn("fix/T001-slug", self.branches())
+
+
 class ReportAcceptanceTest(unittest.TestCase):
     """What the command says, and on which stream it says it."""
 
@@ -1518,24 +1745,37 @@ class ReportAcceptanceTest(unittest.TestCase):
 
         self.assertNotIn("Closes T001", errors)
 
-    def test_the_store_s_commit_and_the_merge_are_one_block(self):
-        acceptance = plan(REVIEWED, ON_A_BRANCH)
+    def test_a_landing_that_finished_names_the_commit_and_the_branch(
+            self):
+        landed = Landed(ran=("git …",), committed="9f21ab0c4d",
+                        remaining=(), failure=None)
 
-        _, output, _ = self.report(report_result, HERE, acceptance,
-                                   "9f21ab0c4d")
+        code, output, errors = self.report(
+            report_landing, HERE, IN_A_WORKTREE, landed)
 
         first, second = output.strip().splitlines()
         self.assertIn("committed 9f21ab0", first)
-        self.assertEqual("next: git -C /elsewhere/keepclone merge "
-                         "--ff-only feat/T001-slug", second)
+        self.assertEqual(f"agent1 is now level with {MAIN_BRANCH}",
+                         second)
+        self.assertEqual("", errors)
+        self.assertEqual(EXIT_OK, code)
 
-    def test_a_dry_run_has_no_commit_to_name(self):
-        acceptance = plan(REVIEWED, ON_A_BRANCH)
+    def test_a_landing_that_stopped_says_what_is_left_on_stderr(self):
+        """Two repositories and no transaction between them, so a
+        partial landing is a real state and is reported as the commands
+        that finish it."""
+        landed = Landed(ran=("git merge …",), committed=None,
+                        remaining=("git -C /store commit -- tasks/x",),
+                        failure="a hook refused the commit")
 
-        _, output, _ = self.report(report_result, HERE, acceptance, None)
+        code, output, errors = self.report(
+            report_landing, HERE, IN_A_WORKTREE, landed)
 
-        self.assertEqual(1, len(output.strip().splitlines()))
-        self.assertTrue(output.startswith("next: "))
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertIn("a hook refused the commit", errors)
+        self.assertIn("what is left to do:", errors)
+        self.assertIn("git -C /store commit -- tasks/x", errors)
+        self.assertEqual("", output)
 
     def test_a_refusal_is_an_answer_rather_than_a_failure(self):
         code, output, errors = self.report(

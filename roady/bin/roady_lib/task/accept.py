@@ -19,17 +19,21 @@ being worked on. It usually does not, so the store gets a commit of its
 own and records the work's shas instead.
 
 The split is the one ``tiers.py`` established. ``branch_state`` is the
-only git reader here; ``refusals``, ``plan`` and ``next_commands`` are
-functions of the data it returns, so every rule is tested with no git
-repository at all. ``perform`` is the only writer, and the order of its
+only git reader here; ``refusals`` and ``plan`` are functions of the
+data it returns, so every rule is tested with no git repository at all.
+``perform`` and ``land`` are the writers, and the order of ``land``'s
 steps is forced rather than chosen — see the function.
+
+``next_commands`` used to hand the maintainer a merge line to paste.
+``land`` runs it, so the line is now printed as it happens rather than
+as advice.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Sequence
+from typing import Callable, Sequence
 
 from ..configuration import Identity
 from ..repository import (
@@ -41,7 +45,8 @@ from ..repository import (
     worktree_holding,
 )
 from ..roadmap.model import FINISHED_STATUS, Roadmap, Task
-from . import transition
+from . import landing, transition
+from ..errors import RoadyError
 from .refusal import Refusal
 from .tiers import TASKS_DIRECTORY, tier_for_status
 
@@ -155,6 +160,12 @@ def refusals(task: Task, state: BranchState) -> tuple[Refusal, ...]:
     if state.is_detached:
         found.append(Refusal(
             "HEAD is detached; there is no branch to merge"))
+    if state.behind:
+        found.append(Refusal(
+            f"the branch is behind {MAIN_BRANCH} by {state.behind}",
+            (f"it cannot fast-forward onto {MAIN_BRANCH}, and this "
+             f"command only ever moves a pointer forward; rebase it "
+             f"first: git rebase {MAIN_BRANCH}",)))
     return tuple(found)
 
 
@@ -185,31 +196,6 @@ def plan(task: Task, state: BranchState) -> Acceptance:
         main_worktree=state.main_worktree,
         closed_by_a_commit=_closed_by_a_commit(task.id, state.commits),
     )
-
-
-def next_commands(acceptance: Acceptance) -> tuple[str, ...]:
-    """What the maintainer runs after this, in the order they run it.
-
-    The merge is printed rather than run: this command writes one commit
-    object, on a branch that has not reached ``main``, and merging is
-    the maintainer's step. It is addressed at the worktree holding
-    ``main``, because a branch checked out elsewhere cannot be merged
-    from here.
-
-    Args:
-        acceptance: the transition that was planned or made.
-
-    Returns:
-        One command per line to print. A branch that is behind
-        ``main`` gets the rebase that a fast-forward merge needs first,
-        because a printed command that would refuse is worse than none.
-    """
-    where = ("git" if acceptance.main_worktree is None
-             else f"git -C {acceptance.main_worktree}")
-    merge = f"{where} merge --ff-only {acceptance.branch}"
-    if acceptance.behind:
-        return (f"git rebase {MAIN_BRANCH}", merge)
-    return (merge,)
 
 
 def perform(roadmap: Roadmap, acceptance: Acceptance,
@@ -291,3 +277,116 @@ def _closed_by_a_commit(task_id: str, commits: tuple[Commit, ...]) -> bool:
     """
     footer = f"{CLOSES_FOOTER} {task_id}".lower()
     return any(footer in commit.message.lower() for commit in commits)
+
+
+@dataclass(frozen=True)
+class Landed:
+    """What accepting actually did, and what it did not get to.
+
+    Two repositories and no transaction between them, so a failure
+    halfway is a real state rather than a case to pretend away. What
+    makes it recoverable is that the order is chosen for it and that
+    every step left is handed back as the command that does it.
+    """
+
+    ran: tuple[str, ...]
+    committed: str | None
+    remaining: tuple[str, ...]
+    failure: str | None
+
+    @property
+    def finished(self) -> bool:
+        return self.failure is None
+
+
+def land(roadmap: Roadmap, acceptance: Acceptance,
+         place: landing.Landing, identity: Identity,
+         work: Sequence[str], announce: Callable[[str], None]) -> Landed:
+    """Merge the branch, record the transition, then tidy up.
+
+    **The order is the recovery plan.** Work on ``main`` with a task
+    still in review is a stale board, and re-running accepting fixes
+    it. A task marked done over work that never reached ``main`` is a
+    board that lies, and nothing later notices. So the merge goes
+    first, the store follows it, and putting the worktree back — which
+    changes nothing either repository records — goes last.
+
+    Nothing is rolled back, because nothing here can be: what is left
+    is reported as the commands that finish it.
+
+    Args:
+        roadmap: the loaded roadmap, in the store to write in.
+        acceptance: the transition, already refused or not.
+        place: where the branches go, already refused or not.
+        identity: who the store's commits are made by.
+        work: the commits that did the work, as ``<repo>@<sha>``.
+        announce: told each command before it runs, so a step that
+            hangs or fails is one the reader has already seen.
+
+    Returns:
+        What ran, what was committed, and what is left.
+    """
+    steps = _steps(roadmap, acceptance, place, identity, work)
+    ran: list[str] = []
+    committed = None
+    for index, (rendered, perform_step) in enumerate(steps):
+        announce(rendered)
+        try:
+            committed = perform_step() or committed
+        except RoadyError as error:
+            return Landed(tuple(ran), committed,
+                          tuple(line for line, _ in steps[index:]),
+                          str(error))
+        ran.append(rendered)
+    return Landed(tuple(ran), committed, (), None)
+
+
+def _steps(roadmap: Roadmap, acceptance: Acceptance,
+           place: landing.Landing, identity: Identity,
+           work: Sequence[str]
+           ) -> list[tuple[str, Callable[[], str | None]]]:
+    """Everything accepting does, paired with the line that says so.
+
+    One value per step, so the command printed and the command run
+    cannot drift — the reason for printing them at all is that these
+    write repositories the maintainer is not standing in.
+    """
+    merge = landing.merge_step(place)
+    store = landing.GitStep(
+        roadmap.root,
+        ("commit", "--", *_transition_of(acceptance).paths))
+    merging = (merge.rendered, lambda: _ran(landing.run, merge))
+    recording = (store.rendered,
+                 lambda: perform(roadmap, acceptance, identity, work))
+    # Ordinarily the merge goes first: work on ``main`` with a task
+    # still in review is a stale board that re-running this fixes,
+    # where a task marked done over work that never landed is a board
+    # that lies. Where the store *is* this repository the commit lands
+    # on the branch being merged, so it has to come first or the branch
+    # carries something ``main`` does not.
+    steps: list[tuple[str, Callable[[], str | None]]] = (
+        [recording, merging] if place.shares_repository
+        else [merging, recording])
+    for step in landing.tidy_steps(place):
+        steps.append((step.rendered,
+                      lambda step=step: _ran(landing.run, step)))
+    return steps
+
+
+def rehearse(roadmap: Roadmap, acceptance: Acceptance,
+             place: landing.Landing, identity: Identity,
+             work: Sequence[str]) -> tuple[str, ...]:
+    """The commands a real run would issue, in order, running none.
+
+    What ``--dry-run`` prints. It comes from the same list ``land``
+    walks, so the rehearsal cannot describe a run that would not
+    happen.
+    """
+    return tuple(rendered for rendered, _ in
+                 _steps(roadmap, acceptance, place, identity, work))
+
+
+def _ran(run, step) -> None:
+    """Run a step and answer nothing, so only the commit reports a hash."""
+    run(step)
+    return None
