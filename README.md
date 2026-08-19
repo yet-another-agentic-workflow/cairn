@@ -14,13 +14,6 @@ other, each has its own configuration file, its own conventions and its
 own test suite, and a project may adopt either alone. A team on Jira
 wants cairn's decision and slice checks and no task lifecycle at all.
 
-It needs Python 3 and PyYAML, plus git for the commands that ask what the
-repository holds:
-
-```sh
-pip install pyyaml        # or: apt install python3-yaml
-```
-
 ```sh
 bin/cairn --help
 bin/cairn adr for frontend/lib/notes
@@ -40,6 +33,42 @@ bin/cairn context frontend/lib/notes/presentation/notes_list.dart
 Those five are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), which answers "which command answers
 which question".
+
+## Installation
+
+Python 3 and PyYAML, plus git for the commands that ask what the
+repository holds:
+
+```sh
+pip install pyyaml        # or: apt install python3-yaml
+```
+
+There is nothing to build and nothing to register. What installation
+means here is putting the two names on the `PATH`, from the checkout:
+
+```sh
+ln -s "$PWD/bin/cairn"       ~/.local/bin/cairn
+ln -s "$PWD/roady/bin/roady" ~/.local/bin/roady
+```
+
+`~/.local/bin` is already on the PATH of most distributions, nothing is
+written outside the home directory, and `rm` on the two links is the
+uninstall. A symlink follows the checkout, so `git pull` is the upgrade.
+
+**Link both, or link neither.** Two reasons, and each one alone is
+enough:
+
+* A relative `../cairn/bin/cairn` is only correct from a project's
+  root. The tool walks up from the *working* directory to find the
+  project, so it is meant to be run from wherever you are — and a
+  command run in `frontend/lib/` has no such relative path.
+* cairn runs roady [over the seam](#the-seam) by name: the PATH first,
+  and beside its own entry point second. In a checkout the two are in
+  different directories, so the second lookup finds nothing and the
+  answer degrades to a warning.
+
+An alias in `~/.bashrc` does neither of those for a git hook, a script
+or an agent session, which is where most of these commands actually run.
 
 ## The configuration
 

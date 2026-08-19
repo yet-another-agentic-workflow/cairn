@@ -155,9 +155,12 @@ def _asked(configuration: Configuration, command: str,
 def _executable(provider: str) -> str | None:
     """Where the provider is: on the path, or beside cairn itself.
 
-    Installed, the two tools sit in the same directory; in a checkout
-    they sit in the same ``bin/``. Both are "beside cairn", which is
-    why the fallback is not a configuration key.
+    The path is the answer that carries: installed, the two tools are
+    two links in one directory. The fallback covers a layout that puts
+    them side by side and is not a configuration key, because "next to
+    the tool asking" needs no declaring. It does not fire in this
+    checkout — roady is nested under ``roady/`` — which is why
+    ``README.md`` says to link both or neither.
     """
     found = shutil.which(provider)
     if found is not None:

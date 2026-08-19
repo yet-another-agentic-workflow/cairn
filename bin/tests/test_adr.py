@@ -870,11 +870,18 @@ class CommandTest(unittest.TestCase):
     def test_graph_says_so_when_the_roadmap_tool_is_not_there(self):
         """The tasks at the far end of ``derives_from`` are roady's.
 
-        In this suite no provider is on the path, which is the case
-        worth pinning: the edges cairn computed itself are printed
-        anyway, and the missing half is a warning rather than a
-        failure. ``bin/tests/test_provider.py`` drives the answer.
+        The absence is arranged rather than assumed: a developer who
+        has linked roady onto their PATH — which the README tells them
+        to do — would otherwise get the answer instead of the warning,
+        and a test that passes only on an uninstalled machine is not
+        testing the degradation. ``bin/tests/test_provider.py`` drives
+        the answer itself.
         """
+        empty = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
+        path = os.environ.get("PATH", "")
+        os.environ["PATH"] = str(empty)
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
         out, err = StringIO(), StringIO()
         here = os.getcwd()
         os.chdir(PROJECT)

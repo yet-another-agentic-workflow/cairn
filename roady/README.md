@@ -14,13 +14,6 @@ file, its own conventions and its own test suite, and a project may
 adopt either alone. A project that keeps its plan in Jira wants cairn
 and not this.
 
-It needs Python 3 and PyYAML, plus git — most of what `task` does is a
-question about branches and working trees:
-
-```sh
-pip install pyyaml        # or: apt install python3-yaml
-```
-
 ```sh
 bin/roady --help
 bin/roady roadmap next
@@ -37,6 +30,38 @@ bin/roady task new --type F --slug a-slug --title "A title" --dry-run
 Those two are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), and the skills that use them are in
 [`skills/`](skills/).
+
+## Installation
+
+Python 3 and PyYAML, plus git — most of what `task` does is a question
+about branches and working trees:
+
+```sh
+pip install pyyaml        # or: apt install python3-yaml
+```
+
+There is nothing to build and nothing to register. What installation
+means here is putting the name on the `PATH`, from the checkout:
+
+```sh
+ln -s "$PWD/bin/roady" ~/.local/bin/roady
+```
+
+`~/.local/bin` is already on the PATH of most distributions, nothing is
+written outside the home directory, and `rm` on the link is the
+uninstall. A symlink follows the checkout, so `git pull` is the upgrade.
+
+**The name on the PATH is what makes it usable from a subdirectory.**
+roady walks up from the *working* directory to find the project, so it
+is meant to be run from wherever you are — and a relative
+`../cairn/roady/bin/roady` is only correct from a project's root. An
+alias in `~/.bashrc` does the same for a terminal and not for a git
+hook, a script or an agent session, which is where most of these
+commands actually run.
+
+Where cairn is adopted too, it runs roady [over the seam](../README.md#the-seam)
+by looking for this name on the PATH — so a linked roady is also what
+makes `cairn context` report the tasks already in a path.
 
 ## The configuration
 
