@@ -136,7 +136,7 @@ from roady_lib.task.tiers import (  # noqa: E402
     tier_for_status,
     tier_of,
 )
-from roady_lib.task.cli import tasks_prefix  # noqa: E402
+from roady_lib.task.cli import store_sweep, tasks_prefix  # noqa: E402
 
 # The fixture store this suite is run against: a schema, an epic, a
 # milestone and one task in each tier. roady ships without a store of
@@ -1495,6 +1495,108 @@ class SweepTest(unittest.TestCase):
         self.assertEqual("F002", found[0].task_id)
         self.assertEqual({"F002-alpha", "F002-beta"},
                          {claim.name for claim in found[0].claims})
+
+
+class StoreSweepTest(unittest.TestCase):
+    """Which repository the sweep asks, when the store is beside it.
+
+    A store is usually a sibling repository with a git of its own, and
+    the ids are claimed by *its* branches and working trees. Asking the
+    worked repository's git about a path outside it is refused outright,
+    so this is the layout that has to be exercised rather than assumed.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.parent = Path(directory.name).resolve()
+
+    def repository(self, name: str) -> Path:
+        root = self.parent / name
+        root.mkdir()
+        self.git(root, "init", "--quiet")
+        self.git(root, "branch", "-m", MAIN_BRANCH)
+        return root
+
+    def git(self, root: Path, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def worked(self, root: Path, store: str) -> Path:
+        """A repository roady can be run in, pointed at ``store``."""
+        configuration = root / ".cairn"
+        configuration.mkdir()
+        (configuration / "roady.yml").write_text(
+            f"store: {store}\n", encoding="utf-8")
+        return root
+
+    def claim(self, store: Path, name: str) -> None:
+        directory = store / "tasks" / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "00-meta.yml").write_text("id: x\n",
+                                               encoding="utf-8")
+
+    def commit(self, root: Path, message: str) -> None:
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "--quiet", "-m", message)
+
+    def test_a_store_beside_the_repository_is_swept_from_its_own_git(self):
+        """The failure this fixes: the worked repository's git was asked
+        about a path outside it, and refused it outright.
+
+        The worked repository carries a commit and a branch no working
+        tree holds, because it is reading *those refs* that breaks: a
+        repository with no ref never reaches the call that fails, and a
+        ref its own worktree holds is read from the files instead.
+        """
+        store = self.repository("store")
+        self.claim(store, "F001-first")
+        self.commit(store, "the first task")
+        root = self.worked(self.repository("worked"), "../store")
+        self.commit(root, "the configuration")
+        self.git(root, "branch", "unheld")
+
+        swept = store_sweep(for_directory(root))
+
+        self.assertEqual(("F001",), swept.claimed_ids)
+
+    def test_a_store_inside_the_repository_is_swept_as_before(self):
+        """The other layout, and the one every other test here uses."""
+        root = self.worked(self.repository("worked"), "doc/roadmap")
+        self.claim(root / "doc" / "roadmap", "F001-first")
+        self.commit(root, "the first task")
+
+        swept = store_sweep(for_directory(root))
+
+        self.assertEqual(("F001",), swept.claimed_ids)
+
+    def test_a_branch_of_the_store_claims_an_id_the_worked_tree_lacks(self):
+        """The claim is the store's to make: nothing about the id is
+        committed to the repository being worked on."""
+        store = self.repository("store")
+        self.claim(store, "F001-first")
+        self.commit(store, "the first task")
+        self.git(store, "checkout", "--quiet", "-b", "second")
+        self.claim(store, "F002-second")
+        self.commit(store, "a second task")
+        self.git(store, "checkout", "--quiet", MAIN_BRANCH)
+        root = self.worked(self.repository("worked"), "../store")
+
+        swept = store_sweep(for_directory(root))
+
+        self.assertEqual(("F001", "F002"), swept.claimed_ids)
+
+    def test_a_store_in_no_repository_at_all_says_so(self):
+        store = self.parent / "loose-store"
+        (store / "tasks").mkdir(parents=True)
+        root = self.worked(self.repository("worked"), "../loose-store")
+
+        with self.assertRaises(RoadyError):
+            store_sweep(for_directory(root))
 
 
 class SchemaTest(unittest.TestCase):

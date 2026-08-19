@@ -1,7 +1,11 @@
-"""What the worked repository holds, asked of git.
+"""What a repository holds, asked of git.
 
-Where that repository *is* is ``configuration.py``'s question; this
-module takes the answer as an argument and asks git the rest.
+Which repository that is stays the caller's question — every function
+here takes a path and asks git about *that* tree. It matters because
+there are routinely two: the one being worked on, and the store holding
+its tasks, which is usually a sibling with a git of its own.
+``repository_root`` is how a caller holding only a path finds the top of
+the tree it is in.
 
 ``tracked_files`` is the honest answer to "what does the repository
 hold": git already knows, and its answer excludes what is generated.
@@ -88,6 +92,29 @@ class Checkout:
 
     branch: str
     worktree: Path | None
+
+
+def repository_root(path: Path) -> Path:
+    """The top of the working tree ``path`` sits in.
+
+    A store is routinely a repository of its own, beside the one being
+    worked on rather than inside it. A question about what *the store's*
+    branches claim has to be asked of the store's git, and this is how a
+    caller holding only the store's path finds it.
+
+    Args:
+        path: a directory inside some working tree.
+
+    Returns:
+        Its top level, absolute and with symlinks resolved, so that a
+        path under it can be made relative to it.
+
+    Raises:
+        RoadyError: git is not installed, or ``path`` is in no working
+            tree at all.
+    """
+    top = _git_output(path, "rev-parse", "--show-toplevel").strip()
+    return Path(top).resolve()
 
 
 def tracked_files(root: Path) -> tuple[Path, ...]:

@@ -147,12 +147,18 @@ class Conflict:
 
 
 def sweep(root: Path, tasks_prefix: str) -> Sweep:
-    """Read every task id claimed anywhere in this repository.
+    """Read every task id claimed anywhere in one repository.
+
+    The repository is the **store's**, which is where tasks are
+    committed; where the store sits inside the repository being worked
+    on the two are the same tree. ``task/cli.py``'s ``store_sweep`` is
+    what resolves that, and the reason it is not resolved here is that
+    this module knows nothing about a configuration.
 
     Args:
-        root: a directory inside any of the working trees.
+        root: a directory inside any of that repository's working trees.
         tasks_prefix: the task directory relative to a working tree's
-            root, as ``doc/roadmap/tasks``.
+            root, as ``tasks`` or ``doc/roadmap/tasks``.
 
     Returns:
         Every source that was read, and every claim they make. A

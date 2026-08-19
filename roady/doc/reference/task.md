@@ -70,12 +70,24 @@ exercises the whole sweep and prints the id the next task will get.
 Three worktrees are driven in parallel here, and they share one `.git`.
 An id chosen by listing the directory you happen to be standing in
 collides with one chosen next door, and the collision is invisible until
-the branches meet. So the sweep reads **four kinds of source**:
+the branches meet. So the sweep reads **three kinds of source**:
 
 ```text
-every working tree's doc/roadmap/tasks/**    on disk
-every local branch no worktree holds         from its commit
-every remote-tracking ref                    from its commit
+every working tree's <store>/tasks/**    on disk
+every local branch no worktree holds     from its commit
+every remote-tracking ref                from its commit
+```
+
+**Of the store's repository, never of the worked one.** An id is claimed
+by whichever repository the tasks are committed to, and a store is
+usually a sibling with a git of its own — so the branches and working
+trees swept are the store's. Where a store sits inside the repository
+being worked on the two are the same directory and nothing differs.
+Asking the worked repository's git about a path outside it is not merely
+the wrong answer, it is refused:
+
+```text
+fatal: '../roadmap/tasks': is outside repository at '.../cairn'
 ```
 
 The working-tree scan is not an optimisation, it is the only source that

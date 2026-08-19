@@ -15,9 +15,14 @@ onto the commit that did the work.
 No command here takes ``--roadmap``. ``check`` enforces this
 repository's own convention, and the prefix another roadmap would vary
 is the thing being enforced; ``new``, ``organize``, ``place`` and
-``accept`` write this repository's tree and read its refs, which a
-foreign roadmap is not part of. ``path``, which only reads, is the
-exception.
+``accept`` write this repository's tree, which a foreign roadmap is not
+part of. ``path``, which only reads, is the exception.
+
+Two prefixes are in play and they are not interchangeable.
+``tasks_prefix`` is the store as the **worked** repository spells it,
+and it is what the scan for a task named by its path looks for.
+``store_sweep`` works in the **store's** repository, because that is
+where an id is claimed.
 """
 
 from __future__ import annotations
@@ -31,7 +36,11 @@ from typing import Sequence
 from ..configuration import Configuration
 from ..errors import RoadyError
 from ..exits import EXIT_OK
-from ..repository import ABBREVIATED_HASH, tracked_files
+from ..repository import (
+    ABBREVIATED_HASH,
+    repository_root,
+    tracked_files,
+)
 from ..roadmap.deriving import deriving_tasks
 from ..roadmap.loading import load_roadmap
 from ..roadmap.model import Roadmap, Task
@@ -54,6 +63,7 @@ from .ids import (
     WORKING_TREE,
     Claim,
     Conflict,
+    Sweep,
     conflicts,
     is_slug,
     sweep,
@@ -63,6 +73,7 @@ from .new import Allocation, allocate, create
 from .paths import (
     Reference,
     path_references,
+    repository_relative,
     task_directory,
 )
 from .placement import UNPLACED, Disagreement, Placement, disagreements
@@ -130,9 +141,38 @@ def add_group(groups) -> None:
 
 
 def tasks_prefix(configuration: Configuration) -> str:
-    """The task directory as a scanned file would have to spell it."""
+    """The task directory as a scanned file would have to spell it.
+
+    Relative to the **worked** repository, because what is scanned with
+    it are that repository's own files. It is not the prefix a sweep
+    wants; see :func:`store_sweep`.
+    """
     store = configuration.store
     return configuration.relative(store / TASKS_DIRECTORY)
+
+
+def store_sweep(configuration: Configuration) -> Sweep:
+    """Every task id claimed in the repository that holds the store.
+
+    Ids are claimed by the branches and working trees of whichever
+    repository the tasks are committed to, and that is the store's. A
+    store beside the worked repository has a git of its own, and asking
+    the worked repository's git about a path outside it is refused —
+    which is what happened until this went through the store instead.
+
+    Where the store sits inside the worked repository the two roots are
+    the same directory, so this is the sweep it always was.
+
+    Args:
+        configuration: for its ``store``; the root is not consulted.
+
+    Raises:
+        RoadyError: git is not installed, or the store is in no working
+            tree.
+    """
+    store = configuration.store.resolve()
+    root = repository_root(store)
+    return sweep(root, repository_relative(root, store / TASKS_DIRECTORY))
 
 
 def _run_new(arguments) -> int:
@@ -141,7 +181,7 @@ def _run_new(arguments) -> int:
     slug = _validated_slug(arguments.slug)
     schema = load_schema(store)
     prefix = _validated_type(arguments.type, schema)
-    swept = sweep(configuration.root, tasks_prefix(configuration))
+    swept = store_sweep(configuration)
     today = date.today().isoformat()
     allocation = allocate(swept, schema, prefix, slug, arguments.title,
                           today)
@@ -276,7 +316,7 @@ def _run_check(arguments) -> int:
     prefix = tasks_prefix(configuration)
     references = path_references(root, tracked_files(root), prefix)
     roadmap = load_roadmap(configuration.store)
-    swept = sweep(root, prefix)
+    swept = store_sweep(configuration)
     duplicates = conflicts(swept.claims)
     return report_findings(configuration, references,
                            misplaced(roadmap), duplicates,
