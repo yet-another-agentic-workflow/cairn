@@ -113,6 +113,14 @@ cd frontend && fvm flutter test             # all green
 grep -rn "NoteService" lib/notes/trash/     # returns nothing
 ```
 
+**Write each mechanical line narrow enough that only this task's change
+can move it.** The executor establishes its baseline before the first
+edit, so the line does not have to be true today — it has to be *about*
+the change: the new type's name rather than the word `direction`, the
+directory the code moved to rather than the one it sits in. A line the
+whole tree answers is one whose verdict is the executor's reading, which
+is the thing the check was there to replace.
+
 ---
 
 ## 4. Finish

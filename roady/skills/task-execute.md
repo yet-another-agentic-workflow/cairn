@@ -105,6 +105,14 @@ The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write
 `<store>/tasks/<id>-<slug>/`, or name the task by its id.
 
+**Run the plan's mechanical gate lines before the first edit, and put
+their output in the log as the baseline.** It costs seconds and buys
+three things: a hit the tree already had is never yours to explain, a
+failure that predates the branch is not a symptom of your change, and a
+line whose output already contradicts its own expectation is caught now
+rather than after the work. That last one is a preparation defect —
+escalate it rather than repairing the line yourself.
+
 If the plan turns out to be wrong, correct the plan and say in the log what
 changed and why. A plan that no longer describes the work is worse than no
 plan.
@@ -148,6 +156,10 @@ cd backend  && ./gradlew test          # needs a Docker daemon
 
 A check that runs by hand against a running stack belongs to no task's
 gate unless the plan names it.
+
+Judge each mechanical line against the baseline in the log rather than
+against its wording: what it has to show is the difference the change
+made.
 
 **Start the long checks in the background and write `50-result.md` while
 they run**, then collect the results. The suite and the write-up are
