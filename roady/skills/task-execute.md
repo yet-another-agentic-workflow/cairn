@@ -113,6 +113,11 @@ line whose output already contradicts its own expectation is caught now
 rather than after the work. That last one is a preparation defect —
 escalate it rather than repairing the line yourself.
 
+Generated output the checkout ignores is not part of the change:
+regenerating it to make the branch compile crosses no boundary and
+enters no diff. A Boundary naming a code generator is about whether this
+task alters a generated shape, never about whether the tree builds.
+
 If the plan turns out to be wrong, correct the plan and say in the log what
 changed and why. A plan that no longer describes the work is worse than no
 plan.
