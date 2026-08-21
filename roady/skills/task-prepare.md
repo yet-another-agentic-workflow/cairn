@@ -121,6 +121,16 @@ Verify the metadata is consistent, dependencies are understood, and the
 plan matches the goal. Re-score `ai_confidence` against the rubric in
 `instructions.md`, with `ai_confidence_reason` whenever it is below 5.
 
+**A plan the executor cannot follow without deciding something is not
+ready.** Read the Boundaries and the Definition of done back against the
+Implementation Strategy and the Checklist, and confirm each can be
+honoured alongside the others: a step a boundary forbids, a recipe its
+own gate rejects, a step that makes a later one unreachable. Do the same
+against the task's Goal and Acceptance Criteria, and against the rules
+already documented for the paths the plan names — `cairn context <path>`
+is what lists them. What you cannot make agree comes to the maintainer
+here, where it is cheap, and not to the executor, where it is not.
+
 **Leave the files uncommitted, and do not set `ready` yourself.** What
 preparation produces is a plan somebody is about to be held to, and the
 maintainer reads it before it becomes the thing execution follows. So

@@ -109,6 +109,17 @@ If the plan turns out to be wrong, correct the plan and say in the log what
 changed and why. A plan that no longer describes the work is worse than no
 plan.
 
+**A plan that is ambivalent is not a plan that is wrong.** A fact that
+turned out false is yours to correct and log. Two parts of the plan that
+cannot both be honoured — the Strategy against the Boundaries, a recipe
+against the gate that judges it, a step that makes a later one
+unreachable — are a preparation defect, and resolving one on your own is
+how the task's shape stops being the one the maintainer agreed to. Stop
+and escalate; take the answer from the maintainer and log it as theirs.
+The same holds when the plan contradicts the task's own Goal or
+Acceptance Criteria, or a rule the repository documents for the paths the
+plan names and the plan does not mention.
+
 ---
 
 ## 2. Implement
