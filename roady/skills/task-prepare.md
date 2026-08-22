@@ -103,9 +103,9 @@ behaviour that must not change.
 **Definition of done** is a gate, not a wish. Name only the checks this
 task's scope can affect: a frontend card refactor does not need the backend
 suite. Where a check is mechanical, write it as a command whose output
-settles the question. Take it from the project's `doc/toolbox.md`; a gate
-naming a command that project does not ship is one nobody can run. One
-project's, as an illustration of the shape:
+settles the question. Take it from the project's `doc/toolbox.md`, which
+says what it covers; a gate naming a command that project does not ship
+is one nobody can run. One project's, as an illustration of the shape:
 
 ```sh
 cd frontend && fvm flutter analyze          # no issues

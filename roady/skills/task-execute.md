@@ -149,9 +149,9 @@ them quietly.
 The done gate is in `30-plan.md`, and it names only the checks this task's
 scope can affect. Run those, not everything.
 
-Its commands are the project's own: `doc/toolbox.md` is the list, and a
-check with no row there is one nobody else can run. What a gate looks like
-in a two-stack project — yours will not be these:
+Its commands are the project's own: `doc/toolbox.md` is the list, and it
+says what it covers. What a gate looks like in a two-stack project —
+yours will not be these:
 
 ```sh
 cd frontend && fvm flutter analyze     # must be clean
