@@ -16,12 +16,13 @@ holds here, and this file carries only what is roady's alone.
 - **The store is in this repository.** It is usually a sibling
   directory, and every path roady prints is relative to the repository
   it was run in, not to the store.
-- **The working directory is the checkout.** It may be the store, which
-  has no repository above it and carries a machine-local pointer at one
-  (`roadmap store --link`). Discovery takes either marker, so a command
-  answers the same from both — but only `root` moves; a path outside the
-  repository still prints absolute, which is what makes the two answers
-  identical.
+- **The working directory is the only thing that says which
+  repository.** Never a stored path, a flag's default or an inferred
+  sibling: a project is worked by several worktrees at once, and a
+  command resolving to any tree but the one it was run in would answer
+  for another agent's branch with no error to notice. Only `task check`
+  and `task accept` read a working tree at all; every other command
+  reads the store.
 - **The configuration is in one of two files.** `.cairn/roady.yml`
   naming a `store` marks a repository; the same filename naming none is
   a store's own, and carries `identity` and `overview`. Nothing is

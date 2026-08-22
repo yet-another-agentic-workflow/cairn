@@ -2,8 +2,8 @@
 
 Every other suite passes ``--roadmap`` or builds a configuration, so the
 one thing none of them can see is the step before that: the walk up from
-the working directory over two markers, and which of the two shapes one
-``roady.yml`` is.
+the working directory, and which of the two shapes one ``roady.yml`` is
+— a repository's marker, or the store's own configuration.
 """
 
 from __future__ import annotations
@@ -16,14 +16,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from roady_lib import link  # noqa: E402
 from roady_lib.configuration import (  # noqa: E402
     CONFIGURATION_DIRECTORY,
     CONFIGURATION_FILE,
     Configuration,
     ConfigurationError,
     NoConfiguration,
-    discover,
+    discover_root,
     for_directory,
     load,
 )
@@ -66,23 +65,17 @@ class DiscoveryTest(ConfigurationTestCase):
         nested = root / "frontend" / "lib"
         nested.mkdir(parents=True)
 
-        self.assertEqual(root, discover(nested).root)
-
-    def test_a_repository_found_by_walking_up_is_not_linked(self):
-        root = self.repository()
-
-        self.assertFalse(discover(root).linked)
+        self.assertEqual(root, discover_root(nested))
 
     def test_outside_a_repository_it_says_what_it_looked_for(self):
         outside = self.directory()
 
         with self.assertRaises(NoConfiguration) as raised:
-            discover(outside)
+            discover_root(outside)
 
         message = str(raised.exception)
         self.assertIn(f"{CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE}",
                       message)
-        self.assertIn(link.POINTER_FILE, message)
         self.assertIn(str(outside), message)
 
     def test_the_file_is_roady_s_own_and_not_cairn_s(self):
@@ -100,80 +93,7 @@ class NestedStoreTest(ConfigurationTestCase):
         store.mkdir(parents=True)
         self.declaring(store, "identity:\n  name: board\n")
 
-        self.assertEqual(root, discover(store).root)
-
-    def test_a_command_run_in_a_nested_store_is_not_linked(self):
-        root = self.repository()
-        store = root / "doc" / "roadmap"
-        store.mkdir(parents=True)
-        self.declaring(store, "overview:\n")
-
-        self.assertFalse(discover(store).linked)
-
-
-class PointerTest(ConfigurationTestCase):
-    """A store beside its repository, reached through the pointer."""
-
-    def linked_store(self, declared: str = "store: board\n") -> tuple:
-        """A repository whose store is a sibling, pointing back at it."""
-        root = self.repository(declared)
-        store = root.parent / "board"
-        store.mkdir(exist_ok=True)
-        link.write(store, root)
-        return root, store
-
-    def test_a_pointer_resolves_to_the_repository_it_names(self):
-        root, store = self.linked_store("store: ../board\n")
-
-        self.assertEqual(root, discover(store).root)
-
-    def test_a_repository_reached_through_a_pointer_is_linked(self):
-        _, store = self.linked_store("store: ../board\n")
-
-        self.assertTrue(discover(store).linked)
-
-    def test_the_configuration_read_through_a_pointer_carries_linked(self):
-        _, store = self.linked_store("store: ../board\n")
-
-        self.assertTrue(for_directory(store).linked)
-
-    def test_a_pointer_to_nowhere_names_the_file_and_the_repair(self):
-        store = self.directory()
-        link.write(store, Path("/nowhere/at/all"))
-
-        with self.assertRaises(ConfigurationError) as raised:
-            discover(store)
-
-        message = str(raised.exception)
-        self.assertIn(str(link.pointer(store)), message)
-        self.assertIn("/nowhere/at/all", message)
-        self.assertIn(f"{CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE}",
-                      message)
-        self.assertIn("roadmap store --link", message)
-
-    def test_a_pointer_to_a_repository_with_another_store_is_refused(self):
-        root = self.repository("store: elsewhere\n")
-        store = self.directory()
-        link.write(store, root)
-
-        with self.assertRaises(ConfigurationError) as raised:
-            discover(store)
-
-        message = str(raised.exception)
-        self.assertIn(str(root / "elsewhere"), message)
-        self.assertIn("roadmap store --link", message)
-
-    def test_a_broken_pointer_is_not_the_failure_that_falls_back(self):
-        """``--roadmap`` stands in for "nothing found", never for an
-        answer that is wrong: the file has to be named."""
-        store = self.directory()
-        link.write(store, Path("/nowhere/at/all"))
-
-        with self.assertRaises(ConfigurationError) as raised:
-            discover(store)
-
-        self.assertNotIsInstance(raised.exception, NoConfiguration)
-
+        self.assertEqual(root, discover_root(store))
 
 class DefaultsTest(ConfigurationTestCase):
     """What a repository gets when its files say nothing."""
@@ -242,7 +162,7 @@ class ShapeTest(ConfigurationTestCase):
         store marks the directory it is in, wherever that is."""
         directory = self.repository("store: board\n")
 
-        self.assertEqual(directory, discover(directory).root)
+        self.assertEqual(directory, discover_root(directory))
 
 
 class PathTest(ConfigurationTestCase):
@@ -306,23 +226,6 @@ class ThisRepositoryTest(unittest.TestCase):
 
         self.assertTrue((found.store / "schema.yml").is_file())
         self.assertTrue((found.store / "tasks").is_dir())
-
-    def test_the_store_answers_the_same_question_the_same_way(self):
-        """The point of the whole change: one command, two working
-        directories, one answer.
-
-        Skipped in a clone that has not been linked yet, because the
-        pointer is machine-local and no test may write one here.
-        """
-        from_checkout = for_directory(Path(__file__))
-        if link.read(from_checkout.store) is None:
-            self.skipTest("this clone has no pointer; run 'roady "
-                          "roadmap store --link'")
-        from_store = for_directory(from_checkout.store)
-
-        self.assertEqual(from_checkout.root, from_store.root)
-        self.assertEqual(from_checkout.store, from_store.store)
-        self.assertEqual(from_checkout.overview, from_store.overview)
 
 
 if __name__ == "__main__":

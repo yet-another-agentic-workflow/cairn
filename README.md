@@ -79,17 +79,13 @@ one it is installed in. It finds that repository the way git finds
 `.git`: by walking up from the working directory for `.cairn/cairn.yml`.
 Run outside one, it says what it looked for and stops.
 
-One directory a question is often asked from has no repository above it:
-the roadmap store, a sibling of the checkout rather than a folder in it.
-It carries a machine-local line naming the checkout it belongs to —
-`<store>/.cairn/repository.local.yml`, written by `roady roadmap store
---link` — and the walk takes that as a second marker, so `cairn context`
-answers from inside the board as it does from the checkout. cairn only
-ever reads that file; it is about the store, and the store is roady's.
-It is cross-checked against `roadmap.store` rather than trusted, so a
-checkout that moved fails naming the file and the command that repairs
-it. cairn's own configuration does not move into the store: its records
-are the project's, not the board's.
+**The working directory is the only thing that says which repository.**
+Not a stored path, not a flag's default, not an inferred sibling. Every
+record cairn reads is a fact about one working tree, a project is worked
+by several at once, and a command that resolved to any tree but the one
+it was run in would answer for somebody else's branch with no error to
+notice. That includes the roadmap store: cairn refuses there, because
+there is no project in it to answer for.
 
 That file says where each corpus starts. Every key may be left out, and
 what is written below is what an absent key means:
@@ -230,10 +226,9 @@ bin/
 ├── cairn_lib/
 │   ├── cli.py            prog="cairn"; registers the groups; catches CairnError
 │   ├── configuration.py  which repository, and where its records are
-│   ├── link.py           the store's pointer at its repository; read only
 │   ├── documents.py      YAML: the parser, and the one import guard
 │   ├── provider.py       the seam: the two questions roady answers
-│   ├── errors.py         CairnError, and the configuration's own error
+│   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
 │   ├── repository.py     what git tracks
 │   ├── adr/              the decision graph; see doc/reference/adr.md

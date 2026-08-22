@@ -673,26 +673,6 @@ agent1 is now level with main
 `--dry-run` prints the same block, lists the same commands, and runs
 none of them.
 
-### Run from inside the store
-
-One line goes in front of the block, naming the working tree this is
-about and what it is standing on:
-
-```text
-checkout: {keepclone}/keepclone, on fix/F060-slug
-F060: review -> done
-  …
-```
-
-It is printed only when the repository was reached through the store's
-pointer (`roadmap store --link`), because that is the case where the
-tree being acted on is not the one the reader is standing in. It comes
-before the refusals as well as before the writing: **several worktrees
-of one repository share one pointer**, so accepting from the store acts
-on the checkout it names. Where the work is in a different worktree the
-refusal is `0 commits ahead of main` — correct, and unreadable without
-knowing which tree was asked.
-
 ### Landing the branch
 
 Four moves, and every one of them is a pointer going forward:

@@ -12,14 +12,18 @@ what is about the board — who commits to it, where its overview lands.
 Nothing is declared twice, so nothing can drift, and a file mixing the
 two is refused by the ordinary unknown-key rule.
 
-``discover`` finds the repository the way git finds ``.git``, by
-walking up from the working directory, and it stops at whichever of two
-markers it meets first: a ``roady.yml`` declaring a store, or the
-pointer :mod:`link` describes. The second is what lets a command run
-from inside the store, which is where every file the task skills write
-actually lives. A store nested inside its own repository needs no
-pointer at all: its configuration declares no store, so the walk passes
-it and reaches the repository's marker above.
+``discover_root`` finds the repository the way git finds ``.git`` — by
+walking up from the working directory for a ``roady.yml`` that declares
+a store. A store's own configuration does not stop the walk, which is
+what lets a store sit inside the repository it belongs to.
+
+**The working directory is the only thing that says which repository.**
+Never a stored path, a flag's default or an inferred sibling: a project
+is worked by several worktrees at once, and a command that resolved to
+any tree but the one it was run in would answer for somebody else's
+branch without an error to notice. A store beside its repository is
+therefore a directory roady refuses to run in — F074 makes it answer the
+board's own questions there rather than guess at a checkout.
 
 ``load`` reads both files into one frozen :class:`Configuration` of
 absolute paths, which is what every command is handed.
@@ -36,16 +40,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import link
 from .documents import MalformedDocument, parse
-from .errors import ConfigurationError
+from .errors import RoadyError
 
-# Where a project keeps its tool files, and what roady's is called
-# inside it. The directory is shared with cairn, one file per tool: a
-# project that has both keeps two files, one that has either keeps one.
-# The directory comes from :mod:`link`, which is the module below this
-# one; it is re-exported here because this is where a reader looks.
-CONFIGURATION_DIRECTORY = link.CONFIGURATION_DIRECTORY
+# What marks a repository roady can work on, and what the file is
+# called inside it. The directory is shared with cairn, one file per
+# tool: a project that has both keeps two files, one that has either
+# keeps one.
+CONFIGURATION_DIRECTORY = ".cairn"
 CONFIGURATION_FILE = "roady.yml"
 
 # What a repository's marker file may declare, and what it means when
@@ -68,13 +70,17 @@ STORE_DEFAULTS = {
 OVERVIEW_UNDER_STORE = Path("gen") / "tasks.csv"
 
 
+class ConfigurationError(RoadyError):
+    """The configuration could not be read. The message is for the user."""
+
+
 class NoConfiguration(ConfigurationError):
-    """The walk found no marker at all, anywhere above the start.
+    """The walk found no repository anywhere above the start.
 
     Its own type because it is the one configuration failure that has a
     fallback: cairn names a store on the command line in a repository
-    that has no ``roady.yml``. A pointer that will not resolve is not
-    this — it is an answer that is wrong, and it has to reach the user.
+    that has no ``roady.yml``. A file that is there and will not be
+    read is not this, and must not be stood in for by a flag.
     """
 
 
@@ -84,21 +90,6 @@ class Identity:
 
     name: str
     email: str
-
-
-@dataclass(frozen=True)
-class Repository:
-    """Which checkout a command is about, and how it was reached.
-
-    ``linked`` is true when the walk arrived through a pointer rather
-    than from the working directory — that is, when the command is
-    being run from inside the store. The commands that write a working
-    tree say so before they act, because the tree is then one the
-    reader is not standing in.
-    """
-
-    root: Path
-    linked: bool
 
 
 @dataclass(frozen=True)
@@ -115,7 +106,6 @@ class Configuration:
     store: Path
     overview: Path
     identity: Identity
-    linked: bool = False
 
     def relative(self, path: Path) -> str:
         """``path`` as this repository names it: POSIX, without a root.
@@ -123,7 +113,7 @@ class Configuration:
         A path outside the repository keeps its absolute form, because
         a shortened one would resolve somewhere else. That is also what
         makes every command that prints a task path print the same
-        string whichever checkout ``root`` names: a store is outside
+        string from every worktree of one project: a store is outside
         all of them.
         """
         try:
@@ -138,8 +128,7 @@ class Configuration:
 
     @classmethod
     def of(cls, root: Path, repository: dict,
-           store_document: dict | None = None,
-           linked: bool = False) -> "Configuration":
+           store_document: dict | None = None) -> "Configuration":
         """Both parsed documents, resolved against what each is about.
 
         Args:
@@ -148,8 +137,6 @@ class Configuration:
                 keys the schema does not declare.
             store_document: what the store's own file held, or None
                 when it has none. Its paths hang off the store.
-            linked: whether the repository was reached through a
-                pointer.
 
         Raises:
             ConfigurationError: a value is not the kind of thing the
@@ -162,8 +149,7 @@ class Configuration:
         overview = (store / OVERVIEW_UNDER_STORE if declared is None
                     else _resolve(store, declared, "overview"))
         return cls(root=root, store=store, overview=overview,
-                   identity=_identity(store_document or {}),
-                   linked=linked)
+                   identity=_identity(store_document or {}))
 
 
 def configuration_file(directory: Path) -> Path:
@@ -182,46 +168,39 @@ def store_of(root: Path, repository: dict) -> Path:
                                  "store"), "store")
 
 
-def discover(start: Path) -> Repository:
-    """The repository ``start`` is about, found by walking up.
+def discover_root(start: Path) -> Path:
+    """The repository ``start`` sits in, found by walking up.
 
     Args:
         start: where to look first; a directory, or a file in one.
 
     Returns:
-        The first repository reached: a directory whose ``roady.yml``
-        declares a store, or the one a store's pointer names.
+        The first directory at or above ``start`` whose ``roady.yml``
+        declares a store.
 
     Raises:
-        NoConfiguration: no marker of either kind, naming what was
-            looked for and where the search began.
-        ConfigurationError: a marker was found and could not be read,
-            or a pointer no longer resolves.
+        NoConfiguration: no such directory, naming what was looked for
+            and where the search began.
+        ConfigurationError: a file was found and could not be read.
     """
     here = start.resolve()
     if here.is_file():
         here = here.parent
     for directory in (here, *here.parents):
         if _declares_store(directory):
-            return Repository(root=directory, linked=False)
-        pointed = link.read(directory)
-        if pointed is not None:
-            return Repository(root=_verified(directory, pointed),
-                              linked=True)
+            return directory
     raise NoConfiguration(
         f"no {CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE} naming a "
-        f"store, and no {CONFIGURATION_DIRECTORY}/"
-        f"{link.POINTER_FILE}, in {here} or any directory above it; "
-        f"roady reads the work records of the repository it is run in"
+        f"store in {here} or any directory above it; roady reads the "
+        f"work records of the repository it is run in"
     )
 
 
-def load(root: Path, linked: bool = False) -> Configuration:
+def load(root: Path) -> Configuration:
     """Read a repository's configuration, and its store's.
 
     Args:
-        root: a repository root, as :func:`discover` returns one.
-        linked: whether it was reached through a pointer.
+        root: a repository root, as :func:`discover_root` returns one.
 
     Raises:
         ConfigurationError: either file is missing where one is
@@ -233,10 +212,9 @@ def load(root: Path, linked: bool = False) -> Configuration:
     if repository is None:
         raise ConfigurationError(f"Cannot read {path}: no such file")
     _refuse_unknown(repository, path, REPOSITORY_DEFAULTS)
+    store = store_of(root.resolve(), repository)
     return Configuration.of(root, repository,
-                            store_configuration(store_of(root.resolve(),
-                                                         repository)),
-                            linked)
+                            store_configuration(store))
 
 
 def store_configuration(store: Path) -> dict:
@@ -284,8 +262,7 @@ def read_document(path: Path) -> dict | None:
 
 def for_directory(start: Path) -> Configuration:
     """Discover the repository around ``start`` and read it."""
-    found = discover(start)
-    return load(found.root, found.linked)
+    return load(discover_root(start))
 
 
 def _declares_store(directory: Path) -> bool:
@@ -297,37 +274,6 @@ def _declares_store(directory: Path) -> bool:
     """
     document = read_document(configuration_file(directory))
     return document is not None and "store" in document
-
-
-def _verified(store: Path, repository: Path) -> Path:
-    """``repository``, once it agrees that ``store`` is its store.
-
-    A pointer is machine-local and nothing keeps it true: a checkout
-    moves, is deleted, or is repointed at a different board. Every way
-    that can go wrong ends here rather than in a command acting on the
-    wrong tree, and the message names the file, what it holds, what was
-    wrong with it, and the one command that repairs it.
-    """
-    path = link.pointer(store)
-    repair = ("run 'roady roadmap store --link' from the checkout to "
-              "repair it")
-    document = read_document(configuration_file(repository))
-    if document is None or "store" not in document:
-        raise ConfigurationError(
-            f"{path} names {repository} as this store's repository, "
-            f"and there is no {CONFIGURATION_DIRECTORY}/"
-            f"{CONFIGURATION_FILE} declaring a store there; {repair}"
-        )
-    _refuse_unknown(document, configuration_file(repository),
-                    REPOSITORY_DEFAULTS)
-    declared = store_of(repository.resolve(), document)
-    if declared.resolve() != store.resolve():
-        raise ConfigurationError(
-            f"{path} names {repository} as this store's repository, "
-            f"and that repository's store is {declared} rather than "
-            f"{store}; {repair}"
-        )
-    return repository
 
 
 def _refuse_unknown(document: dict, path: Path, schema: dict) -> None:

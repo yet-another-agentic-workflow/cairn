@@ -17,7 +17,6 @@ import json
 import sys
 from pathlib import Path
 
-from .. import link
 from ..configuration import OVERVIEW_UNDER_STORE
 from ..exits import EXIT_ERROR, EXIT_OK
 from .holders import read_holders
@@ -116,61 +115,8 @@ def _run_store(arguments) -> int:
     declared '../roadmap' would otherwise be printed with the checkout
     still in it, and every path a reader built from it too.
     """
-    store = _roadmap_root(arguments).resolve()
-    if arguments.link:
-        return _run_link(arguments.configuration, store)
-    print(store)
+    print(_roadmap_root(arguments).resolve())
     return EXIT_OK
-
-
-def _run_link(configuration, store: Path) -> int:
-    """Let commands run from inside the store, on this machine.
-
-    The store has no repository in it, so a command run there has
-    nowhere to walk up to. The pointer answers that, and it is written
-    once per clone rather than tracked: the checkout's path is this
-    machine's, and every other clone's would be different.
-
-    A store nested inside its repository already has an answer — the
-    walk passes its configuration and reaches the marker above — so
-    this refuses there rather than writing a file that would say what
-    the tree already says. It refuses a store the repository does not
-    name for the same reason: discovery checks the two agree, and a
-    pointer written knowing they do not is one that fails on its first
-    use.
-    """
-    root = configuration.root
-    if _is_inside(store, root):
-        raise RoadmapError(
-            f"{store} is inside {root}, which already answers which "
-            f"repository it belongs to: the walk up from it reaches "
-            f"{root}/{link.CONFIGURATION_DIRECTORY}/roady.yml. No "
-            f"pointer is written."
-        )
-    named = configuration.store.resolve()
-    if store != named:
-        raise RoadmapError(
-            f"{root} names {named} as its store, not "
-            f"{store}; a pointer from here would be refused the next "
-            f"time it was read. Link the store the repository names, "
-            f"or change what it names."
-        )
-    already = link.read(store) == root
-    path = link.write(store, root)
-    print(f"{path}: {'already named' if already else 'names'} {root}")
-    if link.ensure_ignored(store):
-        print(f"{store / link.IGNORE_FILE}: added "
-              f"'{link.IGNORE_LINE}', so the pointer is never "
-              f"committed")
-    else:
-        print(f"{store / link.IGNORE_FILE}: already ignores "
-              f"'{link.IGNORE_LINE}'")
-    return EXIT_OK
-
-
-def _is_inside(directory: Path, root: Path) -> bool:
-    """Whether ``directory`` is ``root`` or sits somewhere below it."""
-    return directory == root or root in directory.parents
 
 
 def _run_overview(arguments) -> int:
@@ -271,12 +217,6 @@ def _add_store_command(commands) -> None:
                     "the checkout rather than a folder in it, so this "
                     "is how the workflow and the rules beside it are "
                     "found. Printing it does not create it.",
-    )
-    parser.add_argument(
-        "--link", action="store_true",
-        help="write the pointer that lets commands run from inside "
-             "the store, naming this checkout, and make sure the "
-             "store ignores it; per clone, and idempotent",
     )
     _add_roadmap_option(parser)
     parser.set_defaults(run=_run_store)

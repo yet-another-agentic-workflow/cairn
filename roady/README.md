@@ -105,38 +105,18 @@ optional; without it the defaults apply.
 `--roadmap` overrides the store on the read-only commands, and is also
 the fallback: asked about a store on the command line, roady answers in
 a repository that has no `roady.yml` at all. That is how `cairn context`
-reaches it.
+reaches it. Only "no repository found" falls back — a file that is there
+and will not be read has to reach the user.
+
+**The working directory is the only thing that says which repository.**
+Not a stored path, not a flag's default, not an inferred sibling. A
+project is worked by several worktrees at once, and a command that
+resolved to any tree but the one it was run in would answer for
+somebody else's branch with no error to notice. A store beside its
+repository is therefore a directory roady refuses to run in today.
 
 **This repository has one too**, at cairn's root: one `.cairn/`
 per repository, one file per tool, naming `../cairn-roadmap`.
-
-## Running from inside the store
-
-The store is where every file the task skills write actually lives, and
-`roady task path <ID>` prints a directory in it. A command run there has
-no repository to walk up to, so the store carries one machine-local line
-naming the checkout it belongs to:
-
-```sh
-bin/roady roadmap store --link      # once per clone, from the checkout
-```
-
-That writes `<store>/.cairn/repository.local.yml` and makes sure the
-store ignores it. It is never committed: a store has a remote and is
-cloned beside a checkout whose path is that clone's own business.
-Discovery takes the pointer as a second marker, so a command run from
-the store resolves the same repository — and the same answer — as one
-run from the checkout.
-
-A store **inside** its own repository needs no pointer: its
-configuration declares no store, so the walk passes it and reaches the
-repository's marker above. `--link` refuses there, naming what already
-answers.
-
-A pointer that no longer resolves — a checkout that moved, or one whose
-`store` now names a different board — fails naming the file, the path it
-holds, what was wrong there and the command that repairs it, rather than
-falling back to a guess.
 
 ## The store
 
@@ -201,9 +181,8 @@ bin/
 ├── roady_lib/
 │   ├── cli.py            prog="roady"; registers the groups; catches RoadyError
 │   ├── configuration.py  which repository, the store, the identity
-│   ├── link.py           which repository a store belongs to, per clone
 │   ├── documents.py      YAML: the parser, and the one import guard
-│   ├── errors.py         RoadyError, and the configuration's own error
+│   ├── errors.py         RoadyError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
 │   ├── globs.py          could this glob and this path share a file
 │   ├── repository.py     what git holds, and the writes
