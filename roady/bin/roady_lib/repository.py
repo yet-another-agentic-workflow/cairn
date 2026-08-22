@@ -7,16 +7,17 @@ its tasks, which is usually a sibling with a git of its own.
 ``repository_root`` is how a caller holding only a path finds the top of
 the tree it is in.
 
-``tracked_files`` is the honest answer to "what does the repository
-hold": git already knows, and its answer excludes what is generated.
-``branches``, ``tree_directories`` and ``worktrees`` widen that to what
-*every* branch and every working tree holds, because three worktrees
-share one ``.git`` here and a question about identity is a question
-about all of them. ``branch_checkouts`` answers the narrower half of the
-same question from the refs' side — which local branches exist, and
-which directory has each of them checked out.
+``present_files`` is the honest answer to "what does the working tree
+hold": git already knows, its answer leaves out what is ignored, and a
+file written this session is in it. ``branches``, ``tree_directories``
+and ``worktrees`` widen that to what *every* branch and every working
+tree holds, because three worktrees share one ``.git`` here and a
+question about identity is a question about all of them.
+``branch_checkouts`` answers the narrower half of the same question
+from the refs' side — which local branches exist, and which directory
+has each of them checked out.
 
-The writers are ``move_tracked`` and ``commit_paths``, and both write
+The writers are ``move_path`` and ``commit_paths``, and both write
 through git rather than around it — a rename git has staged is a rename
 in ``git status`` and follows the file in ``git log --follow``, and a
 commit runs the hooks a commit runs. What they write is decided by the
@@ -123,30 +124,53 @@ def repository_root(path: Path) -> Path:
     return Path(top).resolve()
 
 
-def tracked_files(root: Path) -> tuple[Path, ...]:
-    """Every file git tracks in ``root``, relative to it.
+def present_files(root: Path) -> tuple[Path, ...]:
+    """Every file the working tree holds under ``root``, relative to it.
+
+    Tracked or not, as long as git does not ignore it. A path the index
+    still holds but the tree has lost is not one of them, which is why
+    the deleted list is subtracted rather than trusted away.
 
     Args:
         root: a git working tree; the repository being worked on.
 
     Returns:
-        The tracked paths, in git's order, relative to ``root``.
+        The present paths, sorted, relative to ``root``.
 
     Raises:
         RoadyError: git is not installed, or ``root`` is not a working
             tree.
     """
-    listing = _git_output(root, "ls-files", "-z")
-    return tuple(Path(name) for name in listing.split("\0") if name)
+    listing = _git_output(root, "ls-files", "-z", "--cached", "--others",
+                          "--exclude-standard")
+    gone = frozenset(_names(_git_output(root, "ls-files", "-z",
+                                        "--deleted")))
+    # Sorted and de-duplicated because git answers neither: the union
+    # comes back others-then-cached rather than in one order, and
+    # ``--cached`` prints a line per stage while a merge is conflicted.
+    return tuple(Path(name) for name in
+                 sorted(set(_names(listing)) - gone))
 
 
-def move_tracked(root: Path, source: Path, destination: Path) -> None:
-    """Move a tracked path, and stage the rename.
+def _names(listing: str) -> tuple[str, ...]:
+    """The paths in one NUL-separated ``ls-files`` answer."""
+    return tuple(name for name in listing.split("\0") if name)
+
+
+def move_path(root: Path, source: Path, destination: Path) -> None:
+    """Move a path, and stage the rename.
 
     ``git mv`` rather than a plain rename, because both sides staged is
     what makes the move show up as a rename before it is committed. The
     move needs no clean working tree: it routinely follows an
     uncommitted edit to the file it is moving.
+
+    ``git mv`` refuses a source git holds nothing of, and a task
+    directory written this session is exactly that, so the move is
+    preceded by an intent-to-add. It is unconditional: on a tracked path
+    ``git add -N`` does nothing, and on a tracked-and-modified one it
+    leaves the index holding the old content, so the edit stays
+    unstaged and the move still shows as a rename.
 
     Args:
         root: a directory inside the git working tree holding both
@@ -156,9 +180,10 @@ def move_tracked(root: Path, source: Path, destination: Path) -> None:
 
     Raises:
         RoadyError: git is not installed, ``root`` is not a working
-            tree, or git refused the move — an untracked source, or a
-            destination that is already there.
+            tree, or git refused the move — a destination that is
+            already there, or a source it can address nothing of.
     """
+    _git_output(root, "add", "--intent-to-add", "--", str(source))
     _git_output(root, "mv", str(source), str(destination))
 
 
@@ -467,6 +492,14 @@ def commit_paths(root: Path, message: str, name: str, email: str,
     destination leaves the deletion behind and the task is then in two
     tiers at once.
 
+    ``git commit`` refuses a pathspec of its own kind: one naming
+    nothing it knows. A directory git held nothing of before the move
+    is exactly that — its intent-to-add entry left the index with the
+    rename, and no commit ever held it — so the pathspec is narrowed to
+    the paths git has something to record for. That is what ``status``
+    already answers, and dropping a path it says nothing about cannot
+    widen what the commit carries.
+
     Args:
         root: the working tree to commit in.
         message: the whole message, subject and body.
@@ -485,14 +518,16 @@ def commit_paths(root: Path, message: str, name: str, email: str,
             tree, or git refused the commit. What was staged is left
             staged.
     """
-    if not _git_output(root, "status", "--porcelain", "--",
-                       *paths).strip():
+    changed = [path for path in paths
+               if _git_output(root, "status", "--porcelain", "--",
+                              path).strip()]
+    if not changed:
         return None
-    on_disk = [path for path in paths if (root / path).exists()]
+    on_disk = [path for path in changed if (root / path).exists()]
     if on_disk:
         _git_output(root, "add", "--", *on_disk)
     _git_output(root, "commit", "--quiet", "--message", message,
-                "--", *paths,
+                "--", *changed,
                 environment={"GIT_AUTHOR_NAME": name,
                              "GIT_AUTHOR_EMAIL": email,
                              "GIT_COMMITTER_NAME": name,

@@ -1,11 +1,12 @@
 # roady task
 
 Where one task sits, and the four rules that put it there. `path` and
-`check` only read — the roadmap, the files git tracks, and every branch
-and working tree; `new` writes two files, `organize` writes one `git mv`
-per task, `place` writes the milestone and its order together, and
-`accept` makes the whole `review → done` transition and folds it into the
-commit that did the work. Installation and the shape of the tool are in
+`check` only read — the roadmap, the files the working tree holds, and
+every branch and working tree; `new` writes two files, `organize`
+writes one `git mv` per task, `place` writes the milestone and its
+order together, and `accept` makes the whole `review → done`
+transition and folds it into the commit that did the work.
+Installation and the shape of the tool are in
 [`../../README.md`](../../README.md).
 The overview above this reference is [the toolbox](../toolbox.md).
 
@@ -309,6 +310,14 @@ of an uncommitted status edit — that is the whole point — so it does not
 ask for a clean tree. The command with preconditions is `task accept`,
 which is a task of its own.
 
+**Nor on git having heard of the task.** `git mv` refuses a source it
+holds nothing of — `fatal: source directory is empty` — and a task
+written this session is exactly that, so the move is preceded by an
+unconditional `git add --intent-to-add`. On a tracked path that does
+nothing, and on a tracked one with an uncommitted edit it leaves the
+index holding the old content: the edit stays unstaged and the move
+still shows as a rename.
+
 `organize` takes no `--roadmap`, for `check`'s reason below: it moves
 directories in this repository's git index, and a foreign roadmap is not
 in it.
@@ -489,6 +498,12 @@ finding.
 
 ### What counts as a path reference
 
+Every file the working tree holds is scanned, whether git has been
+told about it or not — the reference an agent wrote a minute ago is
+the one worth catching, and waiting for it to be staged reports it a
+commit late. What git ignores is not scanned, and neither is a path
+the index still holds that the tree has lost.
+
 The task directory, an optional tier, then an id: a kind letter and a
 number. Three shapes that exist in this repository are deliberately not
 findings:
@@ -550,7 +565,7 @@ the same question `organize` answers by repairing it.
 
 The duplicate half reads every working tree and every local branch, which
 is the one question this repository's own checkout cannot answer. It adds
-about 25 ms to a check that already walks every tracked file.
+about 25 ms to a check that already walks every file the tree holds.
 
 The milestone half reads the roadmap the tier half already loaded, and
 reports both directions: a task naming a milestone that does not list it,
@@ -609,7 +624,11 @@ Two details that took a working tree to find:
 - **The commit names both sides of a move.** Naming only the
   destination leaves the deletion behind, and the task is then in two
   tiers at once — which `task check` reports as an id two directories
-  claim.
+  claim. A side git has nothing to record for is dropped: `git commit`
+  refuses a pathspec naming nothing it knows, and the source of a move
+  out of a directory git never held is exactly that. `git status`
+  answers which side that is, and a path it says nothing about could
+  not have carried anything into the commit anyway.
 
 ### Nothing to commit is an answer
 
@@ -960,7 +979,7 @@ cannot break the derivation silently.
 `tiers.py` keeps the same split. `tier_for_status`, `tier_of` and
 `misplaced` take a status or a loaded roadmap and answer with data, so
 the tier table is tested without a git repository; only `organize`
-touches disk, and it delegates the rename to `repository.move_tracked`.
+touches disk, and it delegates the rename to `repository.move_path`.
 
 `accept.py` keeps it again, and it is where the split pays most.
 `branch_state` is the only git reader; `refusals`, `plan` and
@@ -1038,6 +1057,6 @@ what proves the edit and the rename are left staged.
 indentation it copies and the comments it must not move are asserted
 against literal YAML, as `path_references` and `refusals` already are.
 
-The four checks that do read this repository read only: no tracked file
+The four checks that do read this repository read only: no file here
 names a task by its path, no task sits outside its tier, no id is claimed
 twice anywhere, and no task and milestone contradict each other.

@@ -15,7 +15,7 @@ task needs no rule of its own.
 ``tier_for_status``, ``tier_of`` and ``misplaced`` are pure: a status or
 a loaded roadmap in, data out, so the table is tested without a git
 repository. Only ``organize`` touches disk, and it delegates the rename
-to ``repository.move_tracked``.
+to ``repository.move_path``.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Sequence
 
-from ..repository import move_tracked
+from ..repository import move_path
 from ..roadmap.model import Roadmap, Task, natural_key
 from .errors import TaskError
 
@@ -143,8 +143,8 @@ def organize(roadmap: Roadmap,
     for finding in misplaced(roadmap, task_ids):
         destination = roadmap.root / finding.destination
         destination.parent.mkdir(parents=True, exist_ok=True)
-        move_tracked(roadmap.root, roadmap.root / finding.source,
-                     destination)
+        move_path(roadmap.root, roadmap.root / finding.source,
+                  destination)
         moved.append(finding)
     return tuple(moved)
 

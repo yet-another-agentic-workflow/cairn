@@ -222,7 +222,7 @@ bin/roady task organize F059     # only this one, in either direction
 **Who** both · **Reference**
 [`doc/task.md`](reference/task.md#task-check)
 
-Four rules in one pass: a tracked file naming a task by its path, a task
+Four rules in one pass: a file naming a task by its path, a task
 outside the tier its status implies, an id two directories claim anywhere
 in the repository, and a task and a milestone that contradict each other.
 Every finding names the command that repairs it. The pre-commit hook runs

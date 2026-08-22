@@ -38,9 +38,9 @@ from ..errors import RoadyError
 from ..exits import EXIT_ERROR, EXIT_OK
 from ..repository import (
     ABBREVIATED_HASH,
+    present_files,
     repository_name,
     repository_root,
-    tracked_files,
 )
 from ..roadmap.deriving import deriving_tasks
 from ..roadmap.loading import load_roadmap
@@ -188,9 +188,9 @@ def _run_new(arguments) -> int:
         return EXIT_OK
     create(store, allocation, configuration.root)
     report_allocation(configuration, allocation, arguments.dry_run)
-    # Committed here rather than left for the maintainer: a task
-    # arriving untracked is one the next `task organize` cannot move,
-    # which failed as "source directory is empty".
+    # Committed here rather than left for the maintainer: the store
+    # is one repository every worktree reads, and a task nobody has
+    # committed is a task no other agent can see.
     return _run_transition(configuration, allocation.task_id, "create")
 
 
@@ -349,7 +349,7 @@ def _run_check(arguments) -> int:
         print(install_hook(root))
         return EXIT_OK
     prefix = tasks_prefix(configuration)
-    references = path_references(root, tracked_files(root), prefix)
+    references = path_references(root, present_files(root), prefix)
     roadmap = load_roadmap(configuration.store)
     swept = store_sweep(configuration)
     duplicates = conflicts(swept.claims)

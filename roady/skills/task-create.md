@@ -188,8 +188,8 @@ up anywhere else.
 **It commits the task to the store**, limited to that task's own
 directory — the board is one repository shared by every worktree, so a
 commit of everything staged would carry whatever another agent was
-preparing at the same moment. A task left untracked is one the next
-`roady task organize` cannot move.
+preparing at the same moment. A task left uncommitted is one no other
+worktree can see.
 
 It writes no `milestone:` — placing a task means writing the milestone's
 `tasks:` order in the same breath, which is step 3 above.

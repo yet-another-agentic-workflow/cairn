@@ -138,9 +138,9 @@ def _is_scanned(name: str, prefix: str) -> bool:
 def _lines(path: Path) -> tuple[str, ...]:
     """The file's lines, or none when there are none to read.
 
-    Eleven tracked files are not UTF-8, and git lists a file deleted
-    from the working tree before that deletion is staged. Neither can
-    hold a finding, and neither should stop the scan.
+    Eleven files here are not UTF-8, and a path listed a moment ago can
+    be gone by the time it is opened — a checkout landing mid-scan.
+    Neither can hold a finding, and neither should stop the scan.
     """
     try:
         return tuple(path.read_text(encoding="utf-8").splitlines())

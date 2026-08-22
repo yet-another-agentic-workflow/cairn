@@ -31,8 +31,8 @@ from roady_lib.errors import RoadyError  # noqa: E402
 from roady_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from roady_lib.repository import (  # noqa: E402
     Commit,
+    present_files,
     repository_name,
-    tracked_files,
     uncommitted,
     worktree_holding,
 )
@@ -664,6 +664,39 @@ class OrganizeTest(unittest.TestCase):
 
         self.assertEqual(1, len(moved))
 
+    def test_an_uncommitted_status_edit_is_not_staged_by_the_move(self):
+        """The intent-to-add before the move must stay a no-op here.
+
+        A tracked file's edit belongs to whoever made it: the index goes
+        on holding the old content, so the move shows as a rename with
+        the modification still unstaged beside it.
+        """
+        directory = write_task(self.roadmap_root, "T001", "ready")
+        self.commit()
+        meta = directory / "00-meta.yml"
+        meta.write_text(meta.read_text().replace("ready", "done"),
+                        encoding="utf-8")
+
+        self.sweep()
+
+        staged = self.git("status", "--short")
+        self.assertIn("RM", staged)
+
+    def test_it_moves_a_task_directory_git_holds_nothing_of(self):
+        """A task written this session, never staged, never committed.
+
+        ``git mv`` alone refuses it — "source directory is empty" — and
+        that refusal is what made every writer commit before moving.
+        """
+        write_task(self.roadmap_root, "T001", "done")
+
+        moved = self.sweep()
+
+        self.assertEqual(("T001",),
+                         tuple(finding.task_id for finding in moved))
+        self.assertTrue((self.roadmap_root / "tasks" / ARCHIVE_TIER
+                         / "T001-slug" / "00-meta.yml").is_file())
+
     def test_naming_one_task_leaves_the_others_where_they_are(self):
         write_task(self.roadmap_root, "T001", "done")
         write_task(self.roadmap_root, "T002", "done")
@@ -736,14 +769,14 @@ class CheckCommandTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual("no findings", output.strip())
 
-    def test_no_tracked_file_names_a_task_by_path(self):
+    def test_no_file_here_names_a_task_by_path(self):
         """The backstop for the routes the hook misses.
 
         A commit made with ``--no-verify``, or from a clone where the
         hook was never turned on, reaches the test suite anyway.
         """
         found = path_references(HERE.root,
-                                tracked_files(HERE.root),
+                                present_files(HERE.root),
                                 TASKS_PREFIX)
 
         self.assertEqual((), found, f"{len(found)} path reference(s)")
@@ -774,6 +807,69 @@ class CheckCommandTest(unittest.TestCase):
         self.assertTrue(hook.is_file(), f"no hook at {PRE_COMMIT_HOOK}")
         self.assertTrue(os.access(hook, os.X_OK),
                         f"{PRE_COMMIT_HOOK} is not executable")
+
+
+class CheckOverTheWorkingTreeTest(unittest.TestCase):
+    """What ``task check`` scans, against a repository of its own.
+
+    The backstop above reads this repository, where everything has been
+    committed for a while. The case that matters is the other one: the
+    file an agent wrote a minute ago, which the scan used to reach only
+    after somebody had staged it.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        (self.root / ".cairn").mkdir()
+        (self.root / ".cairn" / "roady.yml").write_text(
+            "store: doc/roadmap\n", encoding="utf-8")
+        self.store = self.root / "doc" / "roadmap"
+        self.store.mkdir(parents=True)
+        write_task(self.store, "T001", "ready")
+        write_milestone(self.store, "v1", "  - T001")
+        self.git("init", "--quiet")
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "one task")
+
+    def git(self, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def naming_a_task_by_path(self) -> str:
+        """A reference, assembled so this file carries no real one."""
+        prefix = (self.store / "tasks").relative_to(self.root).as_posix()
+        return f"// as {prefix}/T001-slug/ says\n"
+
+    def check(self) -> tuple[int, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(["task", "check"])
+        finally:
+            os.chdir(here)
+        return code, output.getvalue()
+
+    def test_the_committed_tree_names_no_task_by_path(self):
+        code, output = self.check()
+
+        self.assertEqual(0, code, output)
+
+    def test_a_file_written_this_session_naming_a_task_is_reported(self):
+        (self.root / "editor.dart").write_text(
+            self.naming_a_task_by_path(), encoding="utf-8")
+
+        code, output = self.check()
+
+        self.assertEqual(EXIT_FINDINGS, code, output)
+        self.assertIn("editor.dart:1: T001 named by path", output)
 
 
 class InstallHookTest(unittest.TestCase):
@@ -1309,6 +1405,24 @@ class TransitionCommandTest(unittest.TestCase):
         self.assertIn("tasks/T001-slug/00-meta.yml", self.committed())
         self.assertEqual("", self.git("status", "--porcelain"))
 
+    def test_readying_a_task_git_holds_nothing_of_commits_its_content(
+            self):
+        """The mover marks intent-to-add, which stages an empty blob.
+
+        What has to reach the commit is the file as it is on disk, so
+        this asks the commit for the content rather than for the name.
+        """
+        write_task(self.store, "T003", "backlog", tier=BACKLOG_TIER)
+
+        code, output, _ = self.run_command("task", "ready", "T003")
+
+        self.assertEqual(0, code, output)
+        committed = self.git(
+            "show", f"HEAD:{self.in_store('tasks', 'T003-slug')}"
+                    "/00-meta.yml")
+        self.assertIn("status: ready", committed)
+        self.assertEqual("", self.git("status", "--porcelain"))
+
     def test_the_commit_carries_only_this_task(self):
         """The property the whole shape exists for: another agent is
         preparing its own task in the same store at the same moment."""
@@ -1378,8 +1492,8 @@ class TransitionCommandTest(unittest.TestCase):
                                   self.in_store("tasks")))
 
     def test_creating_a_task_commits_it(self):
-        """A task arriving untracked is one the next ``task organize``
-        cannot move: it failed with "source directory is empty"."""
+        """The store is one repository every worktree reads, so a task
+        nobody has committed is a task the next agent cannot see."""
         shutil.copy(PROJECT / "doc" / "roadmap" / "schema.yml",
                     self.store / "schema.yml")
         self.git("add", "-A")
