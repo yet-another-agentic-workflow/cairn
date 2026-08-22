@@ -673,6 +673,28 @@ agent1 is now level with main
 `--dry-run` prints the same block, lists the same commands, and runs
 none of them.
 
+### Run from inside the store
+
+`accept` reads the branch of the worktree that did the work, so a store
+is not a place it can run:
+
+```text
+error: 'task accept' reads a working tree, and /…/roadmap is a store
+rather than one. Run it from the worktree holding the work; roady will
+not name a checkout on your behalf, because a project is worked by
+several at once.
+```
+
+`check` refuses the same way, for the same reason — it scans a working
+tree. They are the only two commands in this group that do; `path`,
+`new`, `organize`, `place`, `ready`, `review`, `touching` and `deriving`
+all answer from a store.
+
+**The refusal does not name a checkout to use instead**, and that is
+deliberate. Three to five worktrees share one store, and any checkout a
+stored path named would be the wrong one for every agent but a single
+one — silently, because there would be no error to notice.
+
 ### Landing the branch
 
 Four moves, and every one of them is a pointer going forward:

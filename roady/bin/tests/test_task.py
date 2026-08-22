@@ -1495,6 +1495,137 @@ class AcceptCommandTest(unittest.TestCase):
         self.assertEqual("", output)
 
 
+class FromInsideTheStoreTest(unittest.TestCase):
+    """A store beside its repository, and a command run in it.
+
+    This is where an agent actually stands: `task path` sends it into
+    the task directory, and the skills tell it to edit the files there.
+    The board's questions answer; the two that read a working tree
+    refuse rather than borrow one.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        parent = Path(directory.name).resolve()
+        self.root = parent / "checkout"
+        self.store = parent / "roadmap"
+        (self.root / ".cairn").mkdir(parents=True)
+        (self.root / ".cairn" / "roady.yml").write_text(
+            "store: ../roadmap\n", encoding="utf-8")
+        (self.store / ".cairn").mkdir(parents=True)
+        (self.store / ".cairn" / "roady.yml").write_text(
+            "identity:\n  name: board\n  email: board@example.com\n",
+            encoding="utf-8")
+        write_task(self.store, "T001", ACCEPTS_FROM)
+        write_milestone(self.store, "v1", "  - T001")
+        self.git(self.store, "init", "--quiet")
+        self.commit(self.store, "the task as it was")
+        self.git(self.root, "init", "--quiet")
+        (self.root / "work.txt").write_text("done\n", encoding="utf-8")
+        self.commit(self.root, "chore(meta): the tree")
+
+    def git(self, where: Path, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(where), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def commit(self, where: Path, message: str) -> None:
+        self.git(where, "add", "-A")
+        self.git(where, "commit", "--quiet", "-m", message)
+
+    def run_in(self, where: Path, *argv) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(where)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def both(self, *argv) -> tuple[str, str]:
+        """The same command from the checkout and from the store."""
+        _, from_checkout, _ = self.run_in(self.root, *argv)
+        _, from_store, _ = self.run_in(self.store, *argv)
+        return from_checkout, from_store
+
+    def test_task_path_answers_the_same_from_both(self):
+        from_checkout, from_store = self.both("task", "path", "T001")
+
+        self.assertEqual(from_checkout, from_store)
+        self.assertTrue(Path(from_store.strip()).is_dir())
+
+    def test_the_board_answers_the_same_from_both(self):
+        for argv in (("roadmap", "status"), ("roadmap", "store"),
+                     ("task", "touching", "work.txt", "--json"),
+                     ("task", "deriving", "P001", "--json")):
+            with self.subTest(command=" ".join(argv)):
+                from_checkout, from_store = self.both(*argv)
+
+                self.assertEqual(from_checkout, from_store)
+
+    def test_the_overview_lands_in_the_store_it_was_run_from(self):
+        """B023: the duplicate search greps a relative gen/tasks.csv,
+        which used to resolve against a checkout that has no gen/."""
+        code, output, errors = self.run_in(self.store, "roadmap",
+                                           "overview")
+
+        self.assertEqual(0, code, errors)
+        written = self.store / "gen" / "tasks.csv"
+        self.assertTrue(written.is_file(), output)
+        self.assertIn("T001", written.read_text(encoding="utf-8"))
+
+    def test_a_transition_commits_the_store_from_inside_it(self):
+        """The command a task skill ends in, run where the skill left
+        the agent standing."""
+        code, output, errors = self.run_in(self.store, "task", "ready",
+                                           "T001")
+
+        self.assertEqual(0, code, errors)
+        self.assertIn("status: ready", (
+            self.store / "tasks" / WORKING_SET_TIER / "T001-slug"
+            / "00-meta.yml").read_text(encoding="utf-8"))
+
+    def test_it_commits_under_the_identity_the_store_declares(self):
+        self.run_in(self.store, "task", "ready", "T001")
+
+        self.assertEqual("board",
+                         self.git(self.store, "log", "-1", "--format=%an"))
+
+    def test_check_refuses_and_says_which_tree_it_needed(self):
+        code, output, errors = self.run_in(self.store, "task", "check")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertIn("working tree", errors)
+        self.assertIn(str(self.store), errors)
+        self.assertEqual("", output)
+
+    def test_accept_refuses_and_says_which_tree_it_needed(self):
+        code, output, errors = self.run_in(self.store, "task", "accept",
+                                           "T001")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertIn("working tree", errors)
+        self.assertEqual("", output)
+
+    def test_the_refusal_does_not_name_a_checkout_to_use_instead(self):
+        """A project is worked by several worktrees; naming one would be
+        naming somebody else's."""
+        _, _, errors = self.run_in(self.store, "task", "check")
+
+        self.assertNotIn(str(self.root), errors)
+
+    def test_check_still_works_from_the_checkout(self):
+        code, _, errors = self.run_in(self.root, "task", "check")
+
+        self.assertEqual(EXIT_OK, code, errors)
+
+
 class RepositoryNameTest(unittest.TestCase):
     """Which repository a commit is recorded against."""
 

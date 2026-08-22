@@ -21,8 +21,11 @@ holds here, and this file carries only what is roady's alone.
   sibling: a project is worked by several worktrees at once, and a
   command resolving to any tree but the one it was run in would answer
   for another agent's branch with no error to notice. Only `task check`
-  and `task accept` read a working tree at all; every other command
-  reads the store.
+  and `task accept` read a working tree at all, and they are the only
+  two that refuse when the working directory is a store — where every
+  other command answers, because the board was never about a checkout.
+  A store nested inside its own repository resolves to the repository,
+  so nothing refuses there.
 - **The configuration is in one of two files.** `.cairn/roady.yml`
   naming a `store` marks a repository; the same filename naming none is
   a store's own, and carries `identity` and `overview`. Nothing is

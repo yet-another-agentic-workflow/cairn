@@ -377,6 +377,27 @@ this says where.
 `--roadmap` overrides which store, as everywhere else in the group;
 printing the one you just named is how a script checks it resolves.
 
+### Run from inside the store
+
+Every command in this group answers with the working directory inside a
+store, and answers identically to the same command run from any worktree
+of the project:
+
+```sh
+cd "$(bin/roady roadmap store)"
+bin/roady roadmap overview && grep -i trash gen/tasks.csv
+```
+
+That pair is why: `overview` writes `<store>/gen/tasks.csv`, so the
+relative path in the second half only resolves where the file lands.
+Run from a checkout it greps a `gen/` that is not there, finds nothing
+and exits reporting success — which reads as "no duplicate".
+
+Nothing points anywhere for this to work. A store is recognised by its
+own `.cairn/roady.yml` declaring no `store:`, and a repository found
+above it wins, so a store nested in its checkout still resolves to the
+checkout.
+
 ## Structure
 
 ```text

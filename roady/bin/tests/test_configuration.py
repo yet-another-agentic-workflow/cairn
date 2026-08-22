@@ -1,9 +1,10 @@
-"""Tests for how roady finds a repository, and what each file may say.
+"""Tests for what roady decides the working directory is in.
 
 Every other suite passes ``--roadmap`` or builds a configuration, so the
 one thing none of them can see is the step before that: the walk up from
-the working directory, and which of the two shapes one ``roady.yml`` is
-— a repository's marker, or the store's own configuration.
+the working directory, which of the two shapes one ``roady.yml`` is — a
+repository's marker, or a store's own — and which wins when both are on
+the way up.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from roady_lib.configuration import (  # noqa: E402
     Configuration,
     ConfigurationError,
     NoConfiguration,
-    discover_root,
+    discover,
     for_directory,
     load,
 )
@@ -65,13 +66,13 @@ class DiscoveryTest(ConfigurationTestCase):
         nested = root / "frontend" / "lib"
         nested.mkdir(parents=True)
 
-        self.assertEqual(root, discover_root(nested))
+        self.assertEqual(root, discover(nested).repository)
 
     def test_outside_a_repository_it_says_what_it_looked_for(self):
         outside = self.directory()
 
         with self.assertRaises(NoConfiguration) as raised:
-            discover_root(outside)
+            discover(outside)
 
         message = str(raised.exception)
         self.assertIn(f"{CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE}",
@@ -93,7 +94,106 @@ class NestedStoreTest(ConfigurationTestCase):
         store.mkdir(parents=True)
         self.declaring(store, "identity:\n  name: board\n")
 
-        self.assertEqual(root, discover_root(store))
+        self.assertEqual(root, discover(store).repository)
+
+
+class StoreTest(ConfigurationTestCase):
+    """A store beside its repository answers for itself."""
+
+    def sibling_store(self) -> Path:
+        """A store with its own configuration and no checkout above it."""
+        return self.declaring(self.directory(), "identity:\n"
+                                                "  name: board\n")
+
+    def test_a_store_is_what_the_walk_ends_at_when_there_is_no_checkout(
+            self):
+        store = self.sibling_store()
+
+        found = discover(store)
+
+        self.assertEqual(store, found.store)
+        self.assertIsNone(found.repository)
+
+    def test_it_is_found_from_a_task_directory_inside_it(self):
+        """Where an agent actually stands: in the task it is editing."""
+        store = self.sibling_store()
+        inside = store / "tasks" / "backlog" / "F074-slug"
+        inside.mkdir(parents=True)
+
+        self.assertEqual(store, discover(inside).store)
+
+    def test_a_store_has_no_root_because_there_is_no_working_tree(self):
+        found = for_directory(self.sibling_store())
+
+        self.assertIsNone(found.root)
+
+    def test_the_store_is_its_own_directory(self):
+        store = self.sibling_store()
+
+        self.assertEqual(store, for_directory(store).store)
+
+    def test_the_identity_is_the_one_the_store_declares(self):
+        found = for_directory(self.sibling_store())
+
+        self.assertEqual("board", found.identity.name)
+
+    def test_the_overview_lands_under_the_store(self):
+        found = for_directory(self.sibling_store())
+
+        self.assertEqual(found.store / "gen" / "tasks.csv",
+                         found.overview)
+
+    def test_every_path_prints_absolute_when_there_is_no_root(self):
+        """`relative` shortens against a repository, and there is none;
+        an absolute path is the only one that resolves from anywhere."""
+        found = for_directory(self.sibling_store())
+
+        self.assertEqual(str(found.store / "tasks"),
+                         found.relative(found.store / "tasks"))
+
+    def test_a_directory_that_only_looks_like_a_store_is_not_one(self):
+        """Recognition is the declaration, never the files a directory
+        happens to hold."""
+        pretender = self.directory()
+        (pretender / "tasks").mkdir()
+        (pretender / "schema.yml").write_text("", encoding="utf-8")
+
+        with self.assertRaises(NoConfiguration):
+            discover(pretender)
+
+
+class PrecedenceTest(ConfigurationTestCase):
+    """Which wins when both are on the way up."""
+
+    def test_a_repository_above_a_store_wins(self):
+        """A store inside its own checkout keeps `check` and `accept`
+        working from inside it."""
+        root = self.repository()
+        store = root / "doc" / "roadmap"
+        store.mkdir(parents=True)
+        self.declaring(store, "identity:\n  name: board\n")
+
+        found = discover(store)
+
+        self.assertEqual(root, found.repository)
+        self.assertIsNone(found.store)
+
+    def test_the_repository_wins_from_below_the_nested_store_too(self):
+        root = self.repository()
+        store = root / "doc" / "roadmap"
+        (store / "tasks").mkdir(parents=True)
+        self.declaring(store, "overview:\n")
+
+        self.assertEqual(root, discover(store / "tasks").repository)
+
+    def test_the_nearest_repository_still_wins_over_one_above_it(self):
+        outer = self.repository()
+        inner = outer / "vendor" / "tool"
+        inner.mkdir(parents=True)
+        self.declaring(inner, "store: board\n")
+
+        self.assertEqual(inner, discover(inner).repository)
+
 
 class DefaultsTest(ConfigurationTestCase):
     """What a repository gets when its files say nothing."""
@@ -162,7 +262,7 @@ class ShapeTest(ConfigurationTestCase):
         store marks the directory it is in, wherever that is."""
         directory = self.repository("store: board\n")
 
-        self.assertEqual(directory, discover_root(directory))
+        self.assertEqual(directory, discover(directory).repository)
 
 
 class PathTest(ConfigurationTestCase):

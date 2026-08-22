@@ -357,7 +357,13 @@ create it.
 ```sh
 bin/roady roadmap store
 cat "$(bin/roady roadmap store)/instructions.md"
+cd "$(bin/roady roadmap store)" && bin/roady roadmap status
 ```
+
+The store is a place commands run, not only a path they print: standing
+in the task directory `task path` gave you, the board answers as it does
+from any worktree. `task check` and `task accept` are the two that
+refuse there, because they read a working tree and a store is not one.
 
 ### `bin/roady skills list`
 

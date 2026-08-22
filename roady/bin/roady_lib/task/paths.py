@@ -98,11 +98,13 @@ def path_references(root: Path, files: Sequence[Path],
     return tuple(found)
 
 
-def repository_relative(root: Path, path: Path) -> str:
+def repository_relative(root: Path | None, path: Path) -> str:
     """``path`` as ``root`` names it: POSIX, and without the root.
 
     A path outside the repository keeps its absolute form, because a
-    shortened one would resolve somewhere else.
+    shortened one would resolve somewhere else. ``root`` is None when
+    the command was run from inside a store, where there is no
+    repository to name anything relative to and everything is outside.
 
     Normalised first, because ``relative_to`` is lexical. A store
     declared ``../roadmap`` arrives as ``<root>/../roadmap``, whose
@@ -113,6 +115,8 @@ def repository_relative(root: Path, path: Path) -> str:
     worktree keeps the name it was reached by.
     """
     absolute = Path(os.path.normpath(path))
+    if root is None:
+        return absolute.as_posix()
     try:
         return absolute.relative_to(root).as_posix()
     except ValueError:

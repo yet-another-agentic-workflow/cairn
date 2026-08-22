@@ -110,6 +110,7 @@ __all__ = [
     "report_landing",
     "report_refusals",
     "report_transition",
+    "working_tree",
 ]
 
 
@@ -296,6 +297,38 @@ def _run_deriving(arguments) -> int:
     return EXIT_OK
 
 
+def working_tree(configuration: Configuration, command: str) -> Path:
+    """The checkout this command acts on, or why there is not one.
+
+    ``check`` scans a working tree and ``accept`` reads its branch.
+    They are the only two commands that do, and they are the only two
+    that cannot run from inside a store — which has no checkout above
+    it and must not name one on a command's behalf: a project is worked
+    by several worktrees at once, and the one a stored path named would
+    be somebody else's.
+
+    Raised rather than refused. A :class:`Refusal` is an answer about
+    the task — "F074 is ready, not review" — and this is the wrong
+    place to have asked, which is a different thing.
+
+    Args:
+        configuration: for its root, which is None inside a store.
+        command: the name to put in the message.
+
+    Raises:
+        TaskError: the working directory is a store.
+    """
+    if configuration.root is not None:
+        return configuration.root
+    raise TaskError(
+        f"'task {command}' reads a working tree, and "
+        f"{configuration.store} is a store rather than one. Run it "
+        f"from the worktree holding the work; roady will not name a "
+        f"checkout on your behalf, because a project is worked by "
+        f"several at once."
+    )
+
+
 def _run_organize(arguments) -> int:
     configuration = arguments.configuration
     roadmap = load_roadmap(configuration.store)
@@ -311,7 +344,7 @@ def _run_organize(arguments) -> int:
 
 def _run_check(arguments) -> int:
     configuration = arguments.configuration
-    root = configuration.root
+    root = working_tree(configuration, "check")
     if arguments.install_hook:
         print(install_hook(root))
         return EXIT_OK
@@ -401,11 +434,11 @@ def report_commit(configuration: Configuration,
 
 def _run_accept(arguments) -> int:
     configuration = arguments.configuration
+    root = working_tree(configuration, "accept")
     roadmap = load_roadmap(configuration.store)
     task = _task(roadmap, arguments.id)
-    state = branch_state(configuration.root)
-    place = landing.read(configuration.root,
-                         configuration.store, state.branch)
+    state = branch_state(root)
+    place = landing.read(root, configuration.store, state.branch)
     refused = accept.refusals(task, state) + landing.refusals(place)
     if refused:
         return report_refusals(refused)

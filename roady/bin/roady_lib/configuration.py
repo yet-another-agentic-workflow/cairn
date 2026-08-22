@@ -12,18 +12,27 @@ what is about the board — who commits to it, where its overview lands.
 Nothing is declared twice, so nothing can drift, and a file mixing the
 two is refused by the ordinary unknown-key rule.
 
-``discover_root`` finds the repository the way git finds ``.git`` — by
-walking up from the working directory for a ``roady.yml`` that declares
-a store. A store's own configuration does not stop the walk, which is
-what lets a store sit inside the repository it belongs to.
+``discover`` answers **what the working directory is in**, walking up
+the way git finds ``.git``. Two things stop it, and it prefers the
+first:
+
+```text
+a repository   roady.yml declaring a store    everything works
+a store        roady.yml declaring none       the board's own questions
+```
+
+The walk remembers the first store it passes and keeps going, so a store
+nested inside its own checkout resolves to the checkout. Only a walk that
+reaches the top without a repository falls back to the store it saw.
 
 **The working directory is the only thing that says which repository.**
 Never a stored path, a flag's default or an inferred sibling: a project
 is worked by several worktrees at once, and a command that resolved to
 any tree but the one it was run in would answer for somebody else's
-branch without an error to notice. A store beside its repository is
-therefore a directory roady refuses to run in — F074 makes it answer the
-board's own questions there rather than guess at a checkout.
+branch without an error to notice. That is why a store answers only what
+needs no working tree, rather than naming a checkout to borrow one from
+— and why a directory is a store because it says so, not because of the
+files it happens to hold.
 
 ``load`` reads both files into one frozen :class:`Configuration` of
 absolute paths, which is what every command is handed.
@@ -93,6 +102,20 @@ class Identity:
 
 
 @dataclass(frozen=True)
+class Origin:
+    """What the working directory turned out to be in.
+
+    Exactly one field is set. ``repository`` is a checkout, and every
+    command works there. ``store`` is a board with no checkout above
+    it: the two commands that read a working tree refuse, and the rest
+    answer, because a board's questions were never about a checkout.
+    """
+
+    repository: Path | None
+    store: Path | None
+
+
+@dataclass(frozen=True)
 class Configuration:
     """Absolute paths to everything one command might read or write.
 
@@ -102,7 +125,7 @@ class Configuration:
     suite is built on.
     """
 
-    root: Path
+    root: Path | None
     store: Path
     overview: Path
     identity: Identity
@@ -114,8 +137,10 @@ class Configuration:
         a shortened one would resolve somewhere else. That is also what
         makes every command that prints a task path print the same
         string from every worktree of one project: a store is outside
-        all of them.
+        all of them, and so is everything when there is no root.
         """
+        if self.root is None:
+            return path.as_posix()
         try:
             return path.relative_to(self.root).as_posix()
         except ValueError:
@@ -127,12 +152,16 @@ class Configuration:
         return cls.of(root, {})
 
     @classmethod
-    def of(cls, root: Path, repository: dict,
+    def of(cls, root: Path | None, repository: dict,
            store_document: dict | None = None) -> "Configuration":
         """Both parsed documents, resolved against what each is about.
 
         Args:
-            root: the repository the store hangs off.
+            root: the repository the store hangs off, or None when the
+                working directory is the store itself. None is not a
+                missing value waiting for a default — it is the answer
+                "there is no working tree here", and it is what ``task
+                check`` and ``task accept`` refuse on.
             repository: what the marker file held, already checked for
                 keys the schema does not declare.
             store_document: what the store's own file held, or None
@@ -142,7 +171,7 @@ class Configuration:
             ConfigurationError: a value is not the kind of thing the
                 key is declared to hold.
         """
-        root = root.resolve()
+        root = None if root is None else root.resolve()
         store = store_of(root, repository)
         declared = _value(store_document or {}, STORE_DEFAULTS,
                           "overview")
@@ -157,42 +186,52 @@ def configuration_file(directory: Path) -> Path:
     return directory / CONFIGURATION_DIRECTORY / CONFIGURATION_FILE
 
 
-def store_of(root: Path, repository: dict) -> Path:
+def store_of(root: Path | None, repository: dict) -> Path:
     """Where a repository's marker file says its store is.
 
     Args:
-        root: the repository root, already resolved.
+        root: the repository root, already resolved, or None. With no
+            root the declared value has to be absolute, which is what
+            :func:`for_store` passes.
         repository: its parsed marker document.
     """
     return _resolve(root, _value(repository, REPOSITORY_DEFAULTS,
                                  "store"), "store")
 
 
-def discover_root(start: Path) -> Path:
-    """The repository ``start`` sits in, found by walking up.
+def discover(start: Path) -> Origin:
+    """What ``start`` sits in: a repository, or a store.
 
     Args:
         start: where to look first; a directory, or a file in one.
 
     Returns:
-        The first directory at or above ``start`` whose ``roady.yml``
-        declares a store.
+        An :class:`Origin` naming one of the two. A repository anywhere
+        above wins over a store below it.
 
     Raises:
-        NoConfiguration: no such directory, naming what was looked for
-            and where the search began.
+        NoConfiguration: neither, naming what was looked for and where
+            the search began.
         ConfigurationError: a file was found and could not be read.
     """
     here = start.resolve()
     if here.is_file():
         here = here.parent
+    standing_in = None
     for directory in (here, *here.parents):
-        if _declares_store(directory):
-            return directory
+        document = read_document(configuration_file(directory))
+        if document is None:
+            continue
+        if "store" in document:
+            return Origin(repository=directory, store=None)
+        if standing_in is None:
+            standing_in = directory
+    if standing_in is not None:
+        return Origin(repository=None, store=standing_in)
     raise NoConfiguration(
-        f"no {CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE} naming a "
-        f"store in {here} or any directory above it; roady reads the "
-        f"work records of the repository it is run in"
+        f"no {CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE} in {here} "
+        f"or any directory above it; roady reads the work records of "
+        f"the repository it is run in, or the store it is run in"
     )
 
 
@@ -260,20 +299,27 @@ def read_document(path: Path) -> dict | None:
     return content
 
 
-def for_directory(start: Path) -> Configuration:
-    """Discover the repository around ``start`` and read it."""
-    return load(discover_root(start))
+def for_store(store: Path) -> Configuration:
+    """What a store says about itself, with no repository behind it.
 
+    The commands that write a working tree read ``root`` being None as
+    their refusal; every other command reads the store, which is right
+    here.
 
-def _declares_store(directory: Path) -> bool:
-    """Whether ``directory`` is a repository roady can work on.
-
-    The key rather than its value: a marker file may leave ``store``
-    empty and take the default, and a store's own configuration is the
-    one that does not mention the key at all.
+    Args:
+        store: a directory whose ``roady.yml`` declares no store, as
+            :func:`discover` returns one.
     """
-    document = read_document(configuration_file(directory))
-    return document is not None and "store" in document
+    return Configuration.of(None, {"store": str(store)},
+                            store_configuration(store))
+
+
+def for_directory(start: Path) -> Configuration:
+    """Discover what ``start`` is in, and read it."""
+    found = discover(start)
+    if found.repository is not None:
+        return load(found.repository)
+    return for_store(found.store)
 
 
 def _refuse_unknown(document: dict, path: Path, schema: dict) -> None:
@@ -330,11 +376,18 @@ def _text(value, name: str) -> str:
     return value
 
 
-def _resolve(root: Path, value, name: str) -> Path:
+def _resolve(root: Path | None, value, name: str) -> Path:
     """One declared path, absolute and expanded."""
     if not isinstance(value, str):
         raise ConfigurationError(
             f"{name} is {value!r}; a path was expected"
         )
     path = Path(value).expanduser()
-    return path if path.is_absolute() else root / path
+    if path.is_absolute():
+        return path
+    if root is None:
+        raise ConfigurationError(
+            f"{name} is '{value}'; with no repository to resolve it "
+            f"against, an absolute path was expected"
+        )
+    return root / path

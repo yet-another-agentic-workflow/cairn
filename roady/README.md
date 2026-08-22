@@ -112,8 +112,40 @@ and will not be read has to reach the user.
 Not a stored path, not a flag's default, not an inferred sibling. A
 project is worked by several worktrees at once, and a command that
 resolved to any tree but the one it was run in would answer for
-somebody else's branch with no error to notice. A store beside its
-repository is therefore a directory roady refuses to run in today.
+somebody else's branch with no error to notice.
+
+## Running from inside the store
+
+The store is where every file a task skill writes actually lives, and
+`roady task path <ID>` prints a directory in it. Commands run there,
+because a board's questions were never about a checkout:
+
+```sh
+cd "$(roady roadmap store)/tasks/F074-slug"
+roady roadmap status          # the same answer as from any worktree
+roady task ready F074         # commits the store, as the store's identity
+```
+
+Discovery walks up for either of the two shapes and **prefers a
+repository**: a store nested inside its own checkout resolves to the
+checkout, so nothing is lost there. Only a walk that reaches the top
+without finding one falls back to the store it passed. A directory is a
+store because its `roady.yml` says so, never because of the files it
+happens to hold.
+
+**Two commands read a working tree, and they refuse:**
+
+```text
+$ cd "$(roady roadmap store)" && roady task check
+error: 'task check' reads a working tree, and /…/roadmap is a store
+rather than one. Run it from the worktree holding the work; roady will
+not name a checkout on your behalf, because a project is worked by
+several at once.
+```
+
+`task accept` says the same. Neither names a checkout to use instead —
+that is the whole point. Nothing is written per clone, nothing points at
+anything, and a fresh clone of a store works with no setup step.
 
 **This repository has one too**, at cairn's root: one `.cairn/`
 per repository, one file per tool, naming `../cairn-roadmap`.
