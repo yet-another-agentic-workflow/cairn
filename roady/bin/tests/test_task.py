@@ -372,6 +372,209 @@ class TaskPathTest(unittest.TestCase):
             task_directory("T999", self.root, HERE.root)
 
 
+class TaskPathAgingTest(unittest.TestCase):
+    """`task path` warns, on stderr, and its stdout stays one line.
+
+    This is the command an executor runs — it resolves an id with this
+    and never with `roadmap next` — so it is where the warning has to
+    reach. Every skill composes `cat "$(roady task path <ID>)"/...`,
+    which is why stdout is asserted line by line here.
+    """
+
+    EARLIER = "2026-08-12T09:14:03+02:00"
+    LATER = "2026-08-20T17:02:11+02:00"
+
+    META = """\
+id: {task_id}
+title: "Title of {task_id}"
+status: {status}
+milestone: v1
+depends_on: [{depends_on}]
+"""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git("init", "--quiet")
+        self.write("T002", status="done")
+        self.write("T001", depends_on=["T002"])
+        self.commit(self.EARLIER)
+
+    def git(self, *arguments: str, when: str | None = None) -> str:
+        environment = dict(os.environ)
+        if when is not None:
+            environment["GIT_AUTHOR_DATE"] = when
+            environment["GIT_COMMITTER_DATE"] = when
+        completed = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True, env=environment,
+        )
+        return completed.stdout.strip()
+
+    def commit(self, when: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "the records", when=when)
+
+    def write(self, task_id: str, status: str = "ready",
+              depends_on=(), records=("30-plan.md",)) -> Path:
+        directory = self.root / "tasks" / f"{task_id}-slug"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "00-meta.yml").write_text(
+            self.META.format(task_id=task_id, status=status,
+                             depends_on=", ".join(depends_on)),
+            encoding="utf-8")
+        (directory / "10-description.md").write_text(
+            f"# {task_id}\n", encoding="utf-8")
+        for name in records:
+            (directory / name).write_text(f"# {task_id} {name}\n",
+                                          encoding="utf-8")
+        return directory
+
+    def land_the_dependency(self) -> None:
+        self.write("T002", status="done",
+                   records=("30-plan.md", "50-result.md"))
+        self.commit(self.LATER)
+
+    def path_of(self, task_id: str) -> tuple[int, str, str]:
+        return run_command("task", "path", task_id,
+                           "--roadmap", str(self.root))
+
+    def test_the_warning_goes_to_stderr_and_names_the_pair(self):
+        self.land_the_dependency()
+
+        code, output, errors = self.path_of("T001")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertIn("T001", errors)
+        self.assertIn("T002", errors)
+        self.assertIn("50-result.md", errors)
+        self.assertIn(self.EARLIER, errors)
+        self.assertIn(self.LATER, errors)
+
+    def test_stdout_is_one_line_whether_or_not_the_plan_aged(self):
+        _, before, _ = self.path_of("T001")
+        self.land_the_dependency()
+        code, after, _ = self.path_of("T001")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertEqual(before, after)
+        self.assertEqual(1, len(after.splitlines()))
+
+    def test_a_plan_the_work_has_not_overtaken_says_nothing(self):
+        code, output, errors = self.path_of("T001")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertEqual("", errors)
+        self.assertEqual(1, len(output.splitlines()))
+
+    def test_a_store_git_cannot_be_asked_about_still_prints_the_path(self):
+        """It has one job, and a derived check is not worth a line."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        outside = Path(directory.name)
+        shutil.copytree(self.root / "tasks", outside / "tasks")
+
+        code, output, errors = run_command(
+            "task", "path", "T001", "--roadmap", str(outside))
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertEqual(1, len(output.splitlines()))
+        self.assertEqual("", errors)
+
+
+class CheckIgnoresAnAgedPlanTest(unittest.TestCase):
+    """The guard the hook runs never learns that a plan has aged.
+
+    `check` answers EXIT_FINDINGS and `.githooks/pre-commit` runs it, so
+    a finding here would refuse a commit — the one thing this warning
+    must never do. A project of its own, because `check` takes no
+    `--roadmap`: it enforces the convention of the repository it is run
+    in, and this asserts what that repository's own guard says.
+    """
+
+    EARLIER = "2026-08-12T09:14:03+02:00"
+    LATER = "2026-08-20T17:02:11+02:00"
+
+    META = """\
+id: {task_id}
+title: "Title of {task_id}"
+status: {status}
+depends_on: [{depends_on}]
+"""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / ".cairn").mkdir()
+        (self.root / ".cairn" / "roady.yml").write_text(
+            "store: doc/roadmap\n", encoding="utf-8")
+        self.store = self.root / "doc" / "roadmap"
+        self.git("init", "--quiet")
+        self.write("T002", "done", tier="archive")
+        self.write("T001", "ready", depends_on=["T002"])
+        self.commit(self.EARLIER)
+        self.write("T002", "done", tier="archive",
+                   records=("30-plan.md", "50-result.md"))
+        self.commit(self.LATER)
+
+    def git(self, *arguments: str, when: str | None = None) -> str:
+        environment = dict(os.environ)
+        if when is not None:
+            environment["GIT_AUTHOR_DATE"] = when
+            environment["GIT_COMMITTER_DATE"] = when
+        completed = subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True, env=environment,
+        )
+        return completed.stdout.strip()
+
+    def commit(self, when: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "the records", when=when)
+
+    def write(self, task_id: str, status: str, tier: str = "",
+              depends_on=(), records=("30-plan.md",)) -> None:
+        directory = self.store / "tasks" / tier / f"{task_id}-slug"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "00-meta.yml").write_text(
+            self.META.format(task_id=task_id, status=status,
+                             depends_on=", ".join(depends_on)),
+            encoding="utf-8")
+        (directory / "10-description.md").write_text(
+            f"# {task_id}\n", encoding="utf-8")
+        for name in records:
+            (directory / name).write_text(f"# {task_id} {name}\n",
+                                          encoding="utf-8")
+
+    def run_in(self, *argv) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(list(argv))
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_the_board_does_report_this_store_s_plan_as_aged(self):
+        """Without this the assertion below would pass on any store."""
+        code, output, _ = self.run_in("roadmap", "status")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertIn("\u26a0T001", output)
+
+    def test_check_finds_nothing_and_exits_as_it_always_did(self):
+        code, output, _ = self.run_in("task", "check")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertEqual("no findings", output.strip())
+
+
 class PathReferenceScanTest(unittest.TestCase):
     """The matching rules, against a fixture tree and no git at all."""
 

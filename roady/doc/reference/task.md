@@ -211,6 +211,35 @@ The lookup goes through the roadmap loader, which finds a task by its
 `00-meta.yml` wherever it sits. So the answer follows the task through
 the tier it is moved into, and nothing here assumes today's layout.
 
+### An aged plan, on stderr
+
+When the task is `ready` and its `30-plan.md` was last committed before
+a task it `depends_on` had one of its own records committed, this says
+so — on stderr, after the path:
+
+```sh
+$ bin/roady task path F013
+doc/roadmap/tasks/<id>-<slug>
+warning: F013: plan older than F026's 50-result.md, 2026-08-12T09:14:03+02:00 < 2026-08-20T17:02:11+02:00
+```
+
+**stdout is exactly one line, aged or not.** Every skill composes
+`cat "$(bin/roady task path F013)"/30-plan.md`, and a second line on
+stdout would break all of them; the exit code is `0` either way. A
+caller folding stderr into stdout with `2>&1` is the one that would
+catch the warning, and nothing here does.
+
+This is where the warning has to be. An executor is handed an id and
+resolves it with this command; it never runs `roady roadmap next`, so a
+warning living only there would not be read on the day it mattered.
+
+What the finding means, why the date is a commit date and why only
+`depends_on` is walked are in
+[`roadmap.md`](roadmap.md#an-aged-plan) — the same check, reported in
+the three places a task is picked up. Where git cannot be asked this
+command says **nothing**: its job is to print a path, and `next` and
+`status` are where an unavailable check is worth a line.
+
 ## task touching
 
 ```sh
@@ -954,6 +983,13 @@ the prefix, so the matching rules are tested against a fixture tree with
 no git and no repository involved. Only `cli.py` knows that the file
 list comes from git and that the prefix comes from the roadmap's
 default root.
+
+`path` reads the roadmap twice, and that is deliberate rather than
+overlooked: `paths.py` owns the lookup and answers with a string, while
+only the model can say what a task depends on. Reshaping
+`task_directory` to take a loaded roadmap would move the lookup's error
+into `cli.py` to save a walk of a directory the command has already
+been asked about.
 
 `ids.py` is the module that owns what a task id looks like — `paths.py`
 imports `TASK_ID` from it rather than the other way round, because

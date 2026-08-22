@@ -228,10 +228,10 @@ bin/
 
 `repository.py` belongs to no group: every git call goes through it —
 what this working tree holds, what every branch and working tree
-holds, which branch is checked out where, what a branch carries and
-what is uncommitted, and the writes: a rename, a staged file, an
-amend. It never reads an exit code as an answer; `task/hook.py` is the
-one place that needs one, and says so.
+holds, which branch is checked out where, what a branch carries, what
+is uncommitted, when one path was last committed, and the writes: a
+rename, a staged file, an amend. It never reads an exit code as an
+answer; `task/hook.py` is the one place that needs one, and says so.
 
 The plural readers are there because a maintainer drives several
 worktrees over one `.git`. Two questions the board asks reach past this

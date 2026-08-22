@@ -33,7 +33,10 @@ deterministic, fast and costs no tokens, and working the same answer out
 by reasoning is none of the three.
 
 roady needs Python 3 and PyYAML, plus git for the commands that ask what
-the repository holds.
+the repository holds — and for the three that ask *when* it last held
+something: `roadmap next`, `roadmap status` and `task path` read commit
+dates to say a plan has aged. Without git they answer as they always
+did, minus that.
 
 | Question |
 | -------- |
@@ -56,7 +59,9 @@ Ranks the whole board — milestone order, then lifecycle status, then the
 milestone's own sequence, then ICE — drops every task with a dependency
 that is not `done`, and names the skill that moves the winner on. An
 agent asked to pick something up otherwise opens every `00-meta.yml` and
-ranks them itself, which is slower and disagrees with the board.
+ranks them itself, which is slower and disagrees with the board. It also
+says whether the winner's plan predates work it depends on: `ready` and
+unexecutable is a state nothing else reports.
 
 ```sh
 bin/roady roadmap next
@@ -74,7 +79,9 @@ costs one command rather than a walk over a hundred `00-meta.yml` files.
 The holder column is derived from branch names across every worktree, so
 "is somebody already on this?" is answered from `main`, before the work
 is merged and without a claim anyone has to remember to release — which
-is not a question this checkout can answer on its own at all.
+is not a question this checkout can answer on its own at all. A `⚠` on
+an id is a line to look at: a plan the work around it has overtaken, or
+an id two directories claim.
 
 ```sh
 bin/roady roadmap status | grep '^v1 '     # the milestone being worked
@@ -172,6 +179,11 @@ when it is prepared, into the archive when it is accepted — while its id
 never changes, so an agent that remembers a path is remembering something
 with a short life, and one that guesses a tier guesses wrong. Referencing
 a task by its path is also a finding: see `bin/roady task check` below.
+
+On **stderr**, and only there, it warns when that task's plan predates
+work it depends on. This is the command an executor runs to resolve an
+id — it is where the warning is read — and stdout stays the one line
+every skill composes with.
 
 ```sh
 bin/roady task path D011

@@ -17,6 +17,12 @@ question about identity is a question about all of them.
 from the refs' side — which local branches exist, and which directory
 has each of them checked out.
 
+``last_commit_date`` asks along the other axis: not what a tree holds
+now, but when git last recorded a change to one path. Two records' dates
+are what say that one has overtaken the other, so a board can notice
+that a plan is older than the work it depends on without anybody having
+written a date down.
+
 The writers are ``move_path`` and ``commit_paths``, and both write
 through git rather than around it — a rename git has staged is a rename
 in ``git status`` and follows the file in ``git log --follow``, and a
@@ -294,6 +300,42 @@ def uncommitted(root: Path) -> tuple[str, ...]:
     """
     listing = _git_output(root, "status", "--porcelain")
     return tuple(line for line in listing.splitlines() if line.strip())
+
+
+def last_commit_date(root: Path, path: str) -> str | None:
+    """When git last recorded a change to ``path``.
+
+    Both outcomes are answers rather than failures, and they are
+    different answers. A path git holds no commit for — never
+    committed, or never there at all — exits 0 with an empty stdout,
+    and that is ``None``: nothing ever moved, so there is no date. A
+    repository with no commit in it at all exits 128, and that is a
+    ``RoadyError``, as everywhere else here that git cannot answer.
+
+    ``--follow`` is never passed. ``task accept`` moves a whole task
+    directory with ``git mv``, so without it every file under an
+    archived task reads as the date the work was accepted — which is
+    exactly the date a caller asking "when did this land?" wants.
+    ``--follow`` refuses a directory besides.
+
+    Args:
+        root: a directory inside the git working tree to ask, and what
+            ``path`` is addressed from. The store is routinely a
+            repository of its own, so this is often not the tree being
+            worked on.
+        path: what to ask about, as git addresses it from ``root``.
+
+    Returns:
+        The committer date of the last commit touching ``path``, in
+        strict ISO 8601 with that committer's own offset, or ``None``
+        when git holds no commit for it.
+
+    Raises:
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or the repository holds no commit at all.
+    """
+    recorded = _git_output(root, "log", "-1", "--format=%cI", "--", path)
+    return recorded.strip() or None
 
 
 def branches(root: Path) -> tuple[str, ...]:

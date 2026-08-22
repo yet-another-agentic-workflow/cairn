@@ -1,9 +1,16 @@
-"""Render a recommendation for a human reader or for a machine."""
+"""Render a recommendation for a human reader or for a machine.
+
+Both renderings carry the same three things beside the task: what was
+skipped and why, whether the recommended task's plan has aged, and the
+warnings — the roadmap's own and the aging check's, in one block,
+because a reader does not care which module could not answer.
+"""
 
 from __future__ import annotations
 
 import textwrap
 
+from .aging import Aged, Aging
 from .model import Roadmap
 from .ranking import Candidate, Recommendation
 
@@ -14,7 +21,8 @@ MAX_SKIPPED_SHOWN = 5
 TEXT_WIDTH = 76
 
 
-def render_text(recommendation: Recommendation, roadmap: Roadmap) -> str:
+def render_text(recommendation: Recommendation, roadmap: Roadmap,
+                aging: Aging) -> str:
     """Human-readable report, in the roadmap's own vocabulary."""
     blocks = []
     if recommendation.candidate is None:
@@ -22,11 +30,25 @@ def render_text(recommendation: Recommendation, roadmap: Roadmap) -> str:
                       f"{recommendation.reason}")
     else:
         blocks.append(_render_recommendation(recommendation, roadmap))
+    if aging.findings:
+        blocks.append(_render_aged(aging.findings))
     if recommendation.skipped:
         blocks.append(_render_skipped(recommendation.skipped))
-    if roadmap.warnings:
-        blocks.append(_render_warnings(roadmap.warnings))
+    warnings = (*roadmap.warnings, *aging.warnings)
+    if warnings:
+        blocks.append(_render_warnings(warnings))
     return "\n\n".join(blocks)
+
+
+def _render_aged(findings: tuple[Aged, ...]) -> str:
+    """Under the recommendation, because it is about that task.
+
+    Above ``Skipped:``, which is explanatory: this one says the plan a
+    reader is about to follow may no longer describe the work.
+    """
+    lines = ["Aged plan:"]
+    lines.extend(f"  {finding.line}" for finding in findings)
+    return "\n".join(lines)
 
 
 def _render_recommendation(recommendation: Recommendation,
@@ -73,8 +95,8 @@ def _render_warnings(warnings: tuple[str, ...]) -> str:
     return "\n".join(lines)
 
 
-def build_payload(recommendation: Recommendation,
-                  roadmap: Roadmap) -> dict:
+def build_payload(recommendation: Recommendation, roadmap: Roadmap,
+                  aging: Aging) -> dict:
     """Machine-readable report. ``task`` is null when none is possible."""
     payload: dict = {"task": None}
     if recommendation.candidate is not None:
@@ -82,8 +104,21 @@ def build_payload(recommendation: Recommendation,
     payload["reason"] = recommendation.reason
     payload["skipped"] = [_skipped_payload(candidate)
                           for candidate in recommendation.skipped]
-    payload["warnings"] = list(roadmap.warnings)
+    payload["aged"] = [_aged_payload(finding)
+                       for finding in aging.findings]
+    payload["warnings"] = [*roadmap.warnings, *aging.warnings]
     return payload
+
+
+def _aged_payload(finding: Aged) -> dict:
+    """The fields rather than the line, so a caller compares dates."""
+    return {
+        "id": finding.task_id,
+        "plan_committed": finding.plan_date,
+        "neighbour": finding.neighbour_id,
+        "file": finding.neighbour_file,
+        "file_committed": finding.neighbour_date,
+    }
 
 
 def _task_payload(candidate: Candidate, roadmap: Roadmap) -> dict:

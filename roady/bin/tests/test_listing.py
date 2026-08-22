@@ -199,6 +199,56 @@ class HolderColumnTest(unittest.TestCase):
         self.assertEqual(1, len(starts))
 
 
+class AgedMarkerTest(unittest.TestCase):
+    """The mark on a listed line, from the ids handed to the listing."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.addCleanup(self.directory.cleanup)
+
+    def lines(self, aged=()) -> list[str]:
+        roadmap = load_roadmap(self.root)
+        order = order_tasks(roadmap, DEFAULT_SORT)
+        return status_lines(roadmap, order.tasks, False, {}, aged)
+
+    def ids(self, aged=()) -> list[str]:
+        return [line.split()[1] for line in self.lines(aged)]
+
+    def test_a_task_whose_plan_aged_is_marked_on_the_id(self):
+        write_task(self.root, "T001")
+
+        self.assertEqual(["⚠T001"], self.ids(["T001"]))
+
+    def test_a_task_nobody_named_is_left_unmarked(self):
+        write_task(self.root, "T001")
+        write_task(self.root, "T002")
+        write_milestone(self.root, "v1", "ready", ["T001", "T002"])
+
+        self.assertEqual(["⚠T001", "T002"], self.ids(["T001"]))
+
+    def test_nothing_is_marked_when_nothing_is_handed_in(self):
+        write_task(self.root, "T001")
+
+        self.assertEqual(["T001"], self.ids())
+
+    def test_the_mark_sits_in_front_so_grep_on_the_id_still_matches(self):
+        write_task(self.root, "T001")
+
+        line = self.lines(["T001"])[0]
+
+        self.assertIn("T001", line)
+        self.assertEqual(["v1", "⚠T001", "ready", "-"],
+                         line.split()[:4])
+
+    def test_a_duplicate_that_also_aged_is_marked_once(self):
+        """One glyph: a doubled one would read as a worse problem."""
+        write_task(self.root, "T001", name="T001-alpha")
+        write_task(self.root, "T001", name="T001-beta")
+
+        self.assertEqual(["⚠T001", "⚠T001"], self.ids(["T001"]))
+
+
 class StatusDetailsTest(unittest.TestCase):
 
     def setUp(self):

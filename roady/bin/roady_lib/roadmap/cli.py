@@ -19,6 +19,7 @@ from pathlib import Path
 
 from ..configuration import OVERVIEW_UNDER_STORE
 from ..exits import EXIT_ERROR, EXIT_OK
+from .aging import Aging, read_aging
 from .holders import read_holders
 from .listing import status_lines
 from .loading import RoadmapError, load_roadmap
@@ -80,25 +81,41 @@ def _roadmap_root(arguments) -> Path:
 def _run_next(arguments) -> int:
     roadmap = _load(arguments)
     recommendation = recommend_next(roadmap)
+    aging = _aging_of_the_winner(roadmap, recommendation)
     if arguments.json:
-        print(json.dumps(build_payload(recommendation, roadmap),
+        print(json.dumps(build_payload(recommendation, roadmap, aging),
                          indent=2))
     else:
-        print(render_text(recommendation, roadmap))
+        print(render_text(recommendation, roadmap, aging))
     if recommendation.candidate is None:
         return EXIT_NO_RECOMMENDATION
     return EXIT_OK
 
 
+def _aging_of_the_winner(roadmap: Roadmap, recommendation) -> Aging:
+    """Whether the recommended task's plan predates what it waits on.
+
+    The one task, not the board: this command's whole answer is the
+    task a reader is about to pick up, and asking git about the rest of
+    the board would be paid for on every invocation and read by nobody.
+    """
+    if recommendation.candidate is None:
+        return Aging(())
+    return read_aging(roadmap.root, roadmap,
+                      (recommendation.candidate.task.id,))
+
+
 def _run_status(arguments) -> int:
     roadmap = _load(arguments)
     holders = read_holders(roadmap.root, roadmap.tasks)
+    aging = read_aging(roadmap.root, roadmap)
     order = order_tasks(roadmap, arguments.sort)
     for line in status_lines(roadmap, order.tasks, arguments.details,
-                             holders.by_task):
+                             holders.by_task, aging.task_ids):
         print(line)
     _report_warnings(roadmap, arguments.quiet,
-                     (*order.warnings, *holders.warnings))
+                     (*order.warnings, *holders.warnings,
+                      *aging.warnings))
     return EXIT_OK
 
 

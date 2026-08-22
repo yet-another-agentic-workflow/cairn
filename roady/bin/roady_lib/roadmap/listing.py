@@ -8,7 +8,8 @@ to stdout, so every line of the output is a task.
 The holder says who is working on the task and on which branch. It is
 handed in rather than read here, because this module reads the
 ``Roadmap`` and its arguments and nothing else; git is asked in
-``holders.py``, one call for the whole board.
+``holders.py``, one call for the whole board. The aged ids arrive the
+same way, from ``aging.py``.
 
 Asking for details adds two columns before the title: the components the
 task touches, and the tasks it depends on. A dependency the plan does not
@@ -16,6 +17,11 @@ reach before the task that needs it is marked, because the plan would
 then start the task while a prerequisite is still open. That is judged
 against the plan order in ``ordering.py`` and not against the order asked
 for here, so the marks say the same thing in every view.
+
+A ready task whose plan the work around it has overtaken is marked on
+the id too. Which of the three things a mark means is not in the glyph
+— the module has one, deliberately — and a reader who cannot tell asks
+`roady task path <ID>`, which says it in words.
 
 An id claimed by two task directories gets a **line each**, marked, the
 second directly after the first. A summary line would break the contract
@@ -29,7 +35,7 @@ that knows a duplicate exists — nothing that orders or ranks sees one.
 
 from __future__ import annotations
 
-from typing import Mapping, Sequence
+from typing import Collection, Mapping, Sequence
 
 from .model import ABANDONED_STATUSES, Roadmap, Task
 from .ordering import plan_order
@@ -60,10 +66,17 @@ OUT_OF_ORDER_MARKER = "⚠"
 # either line readable on its own.
 DUPLICATE_MARKER = OUT_OF_ORDER_MARKER
 
+# Marks a ready task whose plan predates work it depends on. The same
+# glyph again, for the same reason, and named separately because the
+# meaning is its own: `grep '⚠'` answers "what needs a look?" and the
+# reference page is where the three meanings are told apart.
+AGED_MARKER = OUT_OF_ORDER_MARKER
+
 
 def status_lines(roadmap: Roadmap, tasks: Sequence[Task],
                  details: bool = False,
                  holders: Mapping[str, Sequence[str]] | None = None,
+                 aged: Collection[str] = (),
                  ) -> list[str]:
     """Render ``tasks`` as one line each, in the order given.
 
@@ -76,6 +89,8 @@ def status_lines(roadmap: Roadmap, tasks: Sequence[Task],
         holders: who holds each task, by task id, as ``holders.py``
             derives it. A task absent from it is held by nobody, and so
             is every task when nothing is passed.
+        aged: the ids whose plan predates work they depend on, as
+            ``aging.py`` derives it. Nothing passed marks nothing.
 
     Returns:
         One line per task, columns padded to align. A task whose id is
@@ -84,7 +99,7 @@ def status_lines(roadmap: Roadmap, tasks: Sequence[Task],
     """
     planned = _plan_places(roadmap)
     held = holders or {}
-    rows = [_row(task, roadmap, planned, details, held)
+    rows = [_row(task, roadmap, planned, details, held, aged)
             for task in _with_duplicates(roadmap, tasks)]
     return [_render(row, _column_widths(rows)) for row in rows]
 
@@ -106,11 +121,11 @@ def _plan_places(roadmap: Roadmap) -> dict[str, int]:
 
 
 def _row(task: Task, roadmap: Roadmap, planned: dict[str, int],
-         details: bool,
-         holders: Mapping[str, Sequence[str]]) -> tuple[str, ...]:
+         details: bool, holders: Mapping[str, Sequence[str]],
+         aged: Collection[str]) -> tuple[str, ...]:
     """One task's cells, the title last so it needs no padding."""
     columns = (task.milestone or UNASSIGNED_MILESTONE,
-               _task_id(task, roadmap), task.status,
+               _task_id(task, roadmap, aged), task.status,
                _holders(task, holders))
     if details:
         columns += (_components(task),
@@ -118,10 +133,17 @@ def _row(task: Task, roadmap: Roadmap, planned: dict[str, int],
     return columns + (task.title,)
 
 
-def _task_id(task: Task, roadmap: Roadmap) -> str:
-    """The id, marked when more than one directory claims it."""
+def _task_id(task: Task, roadmap: Roadmap,
+             aged: Collection[str]) -> str:
+    """The id, marked when a directory claims it twice or its plan aged.
+
+    One mark, never two: the glyph is the same and a doubled one would
+    read as a second, worse kind of problem.
+    """
     if roadmap.duplicates_of(task.id):
         return f"{DUPLICATE_MARKER}{task.id}"
+    if task.id in aged:
+        return f"{AGED_MARKER}{task.id}"
     return task.id
 
 

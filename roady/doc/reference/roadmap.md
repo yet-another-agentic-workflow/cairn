@@ -74,9 +74,14 @@ it. `task` is `null` when nothing can be recommended:
   "recommended_action": "task-execute",
   "reason": "Highest ranked ready task in milestone v1 ...",
   "skipped": [],
+  "aged": [],
   "warnings": []
 }
 ```
+
+`aged` carries the fields rather than the line, so a caller compares the
+two dates itself; [below](#an-aged-plan) says what it means and when it
+is filled.
 
 Exit codes: `0` the command succeeded, `1` the roadmap could not be read
 or the output not written, `2` `next` has nothing it can recommend right
@@ -125,6 +130,60 @@ does not list. `v2`-`v5` are still in id order, which
 means alphabetical order until someone sequences them. Reordering a
 milestone's `tasks:` list is what makes the tools follow a deliberate
 sequence.
+
+### An aged plan
+
+`ready` means "can immediately be executed". A prepared task then waits
+— for a slot, for a dependency, for a maintainer — while other work
+lands, and the plan may end up naming a signature that has changed or a
+document that has been rewritten. When it does, this block sits directly
+under the recommendation:
+
+```text
+Aged plan:
+  F013: plan older than F026's 50-result.md, 2026-08-12T09:14:03+02:00 < 2026-08-20T17:02:11+02:00
+```
+
+Read it as: F013's `30-plan.md` was last committed before F026's
+`50-result.md` was, and F013 records `depends_on: [F026]`. Re-read the
+plan against what F026 actually landed before executing it.
+
+**The date is when the record was last committed, not when anybody last
+meant something by it.** A reformat, or a sweep of `roady task
+organize`, touches every task and ages every ready plan in one commit.
+That is a warning and the reader judges it — but the first time it
+happens it will look like a bug, and it is not.
+
+Which of the neighbour's files moved is named, because the two cases
+read differently:
+
+| File                | What happened                                |
+| ------------------- | -------------------------------------------- |
+| `50-result.md`      | its work landed; the plan predates the result |
+| `30-plan.md`        | how it will be done changed                   |
+| `10-description.md` | what it is changed — its goal may have moved  |
+
+The newest of the three is the one named. `roady task accept` moves the
+whole task directory with `git mv`, so an accepted neighbour carries one
+date on all three files; the tie goes to `50-result.md`, which is the
+true thing to say about a task that has landed.
+
+**Only `depends_on` is walked.** It is written in exactly one place —
+the dependent's own `00-meta.yml` — so one traversal finds both cases
+above, and there is no reverse edge to read. A coupling nobody recorded
+is a coupling this cannot see, and it does not guess at one: two tasks
+in the same code with no edge between them is `roady task touching`'s
+question, not this one.
+
+Silence is the normal answer, and nothing here blocks: the exit codes
+are what they always were, and `roady task check` — which the pre-commit
+hook runs — never reports it. It is also **reported on `roady task path
+<ID>`**, on stderr, which is where an executor actually meets it; see
+[`task.md`](task.md#task-path).
+
+Where git cannot be asked — a store outside a repository, no git, or a
+repository with no commit in it yet — nothing is reported and one
+warning joins the `Warnings:` block instead.
 
 ### Suggested actions
 
@@ -214,6 +273,33 @@ where a branch is checked out, every holder cell is `-` and the reason
 is one more warning on stderr — `--quiet` suppresses it like the rest.
 The column stays in the output, so a script never has to ask how many
 fields today's line has.
+
+### An aged plan is a marked id
+
+A `ready` task whose `30-plan.md` was last committed before a task it
+`depends_on` had one of its records committed is marked on the id:
+
+```text
+v1  ⚠F013  ready  -  Copy a note into the conflict list
+v1  F014   ready  -  Fold the flush precondition into the scheduler
+```
+
+What that means, which of the neighbour's files moved and why the date
+is a commit date are under [`next`](#an-aged-plan); `roady task path
+F013` says it in words, on stderr. Every ready task on the board is
+checked here, where `next` checks only the task it recommends.
+
+The glyph is the one this command already uses — the module has one
+marker deliberately, because every mark says "this line needs
+attention", and a second symbol would be one more thing to learn. So an
+id can be marked for three reasons: an aged plan, a duplicate id, or (in
+the dependencies column, on the dependency rather than the task) a
+prerequisite the plan reaches too late. `grep '⚠'` finds all three, and
+the id is never marked twice.
+
+Where git cannot be asked, nothing is marked and one warning goes to
+stderr beside the holder column's; `--quiet` suppresses it like the
+rest.
 
 ### A duplicate is two marked lines
 
@@ -409,6 +495,7 @@ bin/roady_lib/roadmap/
 ├── reporting.py   text and JSON rendering, for `next`
 ├── ordering.py    sort keys and the plan order, for `status`
 ├── holders.py     which branch holds which task, for `status`
+├── aging.py       whether a ready task's plan predates what it waits on
 ├── listing.py     one line per task, for `status`
 ├── overview.py    CSV rendering, for `overview`
 └── cli.py         add_group(), the handlers, and this group's exit code
@@ -428,9 +515,10 @@ Consistency reporting lives in `loading.py`, so every command warns about
 the same things: a status outside the vocabulary, a directory that does
 not match its id, a duplicate id, and a missing `10-description.md`. No
 command refuses to run over an inconsistent roadmap — an answer plus a
-warning beats no answer. `status` adds one warning of its own, that the
-holder column could not be read, through the same channel — so `--quiet`
-covers it too, and a derived column never costs an answer.
+warning beats no answer. `status` adds two warnings of its own,
+that the holder column could not be read and that a plan's age could
+not be, through the same channel — so `--quiet` covers them too, and a
+derived column never costs an answer.
 
 `Roadmap.tasks` is keyed by id, so a duplicate has one winner there — the
 first read. The others sit in `Roadmap.duplicates` **beside** the dict

@@ -2,7 +2,10 @@
 
 ``new`` allocates the next free id against every branch and every
 working tree, and writes the two files a task starts as. ``path``
-answers "where is F048?", so that no file has to write the answer down.
+answers "where is F048?", so that no file has to write the answer down,
+and warns on stderr when that task's plan predates work it depends on —
+an executor resolves an id with this command and with no other, so it
+is where the warning has to be.
 ``organize`` puts a task in the tier its status implies. ``place`` puts
 one in a milestone and in that milestone's order, which are two files
 and one decision. ``check`` is the guard over four rules — a task named
@@ -42,6 +45,7 @@ from ..repository import (
     repository_name,
     repository_root,
 )
+from ..roadmap.aging import read_aging
 from ..roadmap.deriving import deriving_tasks
 from ..roadmap.loading import load_roadmap
 from ..roadmap.model import Roadmap, Task
@@ -218,9 +222,30 @@ def _validated_slug(text: str) -> str:
 
 def _run_path(arguments) -> int:
     configuration = arguments.configuration
-    print(task_directory(arguments.id, _roadmap_root(arguments),
+    roadmap_root = _roadmap_root(arguments)
+    print(task_directory(arguments.id, roadmap_root,
                          configuration.root))
+    _report_aging(roadmap_root, arguments.id)
     return EXIT_OK
+
+
+def _report_aging(roadmap_root: Path, task_id: str) -> None:
+    """Say on stderr when this task's plan predates what it waits on.
+
+    Stdout stays exactly one line, because every skill composes
+    ``cat "$(roady task path <ID>)"/30-plan.md`` and a second line
+    breaks all of them. The roadmap is read again here rather than
+    reused: ``paths.py`` owns the lookup and answers with a string, and
+    only the model can say what a task depends on.
+
+    Silent when git cannot be asked at all. This command's job is to
+    print a path, and a warning that a derived check was unavailable is
+    not worth a line beside one.
+    """
+    roadmap = load_roadmap(roadmap_root)
+    aging = read_aging(roadmap.root, roadmap, (task_id,))
+    for finding in aging.findings:
+        print(f"warning: {finding.line}", file=sys.stderr)
 
 
 def _roadmap_root(arguments) -> Path:
