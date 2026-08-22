@@ -100,6 +100,15 @@ must not start re-running on document writes" — and nothing else in the
 repository records them. Be specific: name the file, the symbol, the
 behaviour that must not change.
 
+**Say what has to be proven, not how to prove it.** A checklist step, a
+test-list entry or a risk is a claim — "no frame shows the default
+order", "the tombstone survives a second collection". Writing the steps
+that would demonstrate it is test design, and test design can only be
+checked by writing the test, which preparation does not do. A recipe
+that cannot isolate what it names passes every intermediate assertion
+while being wrong, and the executor pays for it: name the claim, and
+leave the mechanism to whoever runs it.
+
 **Definition of done** is a gate, not a wish. Name only the checks this
 task's scope can affect: a frontend card refactor does not need the backend
 suite. Where a check is mechanical, write it as a command whose output
