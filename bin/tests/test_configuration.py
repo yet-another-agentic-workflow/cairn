@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from cairn_lib import link  # noqa: E402
 from cairn_lib.configuration import (  # noqa: E402
     CONFIGURATION_DIRECTORY,
     CONFIGURATION_FILE,
@@ -89,7 +90,87 @@ class DiscoveryTest(ConfigurationTestCase):
         message = str(raised.exception)
         self.assertIn(f"{CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE}",
                       message)
+        self.assertIn(link.POINTER_FILE, message)
         self.assertIn(str(outside.resolve()), message)
+
+
+class PointerTest(ConfigurationTestCase):
+    """A roadmap store, which has no repository above it, reached by
+    the pointer roady writes there."""
+
+    def store(self, declared: str = "roadmap:\n  store: ../board\n"):
+        """A repository whose roadmap store is a sibling directory."""
+        root = self.repository(declared)
+        board = root.parent / "board"
+        board.mkdir(exist_ok=True)
+        return root.resolve(), board.resolve()
+
+    def point(self, store: Path, repository: Path) -> None:
+        """Write what roady would write. cairn never writes one."""
+        inside = store / CONFIGURATION_DIRECTORY
+        inside.mkdir(parents=True, exist_ok=True)
+        (inside / link.POINTER_FILE).write_text(
+            f"{link.POINTER_KEY}: {repository}\n", encoding="utf-8")
+
+    def test_a_command_in_the_store_resolves_the_repository_it_names(
+            self):
+        root, store = self.store()
+        self.point(store, root)
+
+        self.assertEqual(root, discover_root(store))
+
+    def test_the_records_it_then_reads_are_the_repository_s_own(self):
+        root, store = self.store()
+        self.point(store, root)
+
+        self.assertEqual(root / "doc" / "adr",
+                         for_directory(store).adr)
+
+    def test_a_store_inside_its_repository_needs_no_pointer(self):
+        root = self.repository()
+        store = root / "doc" / "roadmap"
+        store.mkdir(parents=True)
+
+        self.assertEqual(root.resolve(), discover_root(store))
+
+    def test_a_pointer_to_nowhere_names_the_file_and_the_repair(self):
+        _, store = self.store()
+        self.point(store, Path("/nowhere/at/all"))
+
+        with self.assertRaises(ConfigurationError) as raised:
+            discover_root(store)
+
+        message = str(raised.exception)
+        self.assertIn(str(link.pointer(store)), message)
+        self.assertIn("/nowhere/at/all", message)
+        self.assertIn(link.REPAIR_COMMAND, message)
+
+    def test_a_pointer_to_a_repository_with_another_store_is_refused(
+            self):
+        """A checkout repointed at a different board would otherwise
+        answer this store's questions from somebody else's records."""
+        root, store = self.store("roadmap:\n  store: elsewhere\n")
+        self.point(store, root)
+
+        with self.assertRaises(ConfigurationError) as raised:
+            discover_root(store)
+
+        message = str(raised.exception)
+        self.assertIn(str(root / "elsewhere"), message)
+        self.assertIn(link.REPAIR_COMMAND, message)
+
+    def test_a_pointer_beside_a_configuration_does_not_win(self):
+        """The repository's own file is the stronger answer: a
+        directory that holds one *is* the repository."""
+        root, store = self.store()
+        self.point(root, store)
+
+        self.assertEqual(root, discover_root(root))
+
+    def test_cairn_never_writes_one(self):
+        """The file is about the store, and the store is roady's; this
+        module is the reading half and nothing else."""
+        self.assertFalse(hasattr(link, "write"))
 
 
 class DefaultsTest(ConfigurationTestCase):

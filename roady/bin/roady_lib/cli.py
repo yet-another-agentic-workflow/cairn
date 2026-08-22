@@ -6,8 +6,9 @@ group is one module exposing ``add_group(groups)``; adding a command to
 a group is one ``add_parser`` call plus a handler inside that group.
 
 Where the store is, and who roady commits as, is answered here once:
-discovery walks up from the working directory for ``.cairn/roady.yml``,
-and the resulting configuration is handed to the command as an argument
+discovery walks up from the working directory for a repository — a
+``.cairn/roady.yml`` naming a store, or a store's pointer at one — and
+the resulting configuration is handed to the command as an argument
 rather than left in a module variable. A command that reads no record
 says so with ``reads_records=False`` and is not handed one — the skills
 ship with the tool, so asking for them outside a repository is a fair
@@ -25,7 +26,12 @@ import argparse
 import sys
 from pathlib import Path
 
-from .configuration import Configuration, ConfigurationError, for_directory
+from .configuration import (
+    Configuration,
+    NoConfiguration,
+    for_directory,
+    store_configuration,
+)
 from .errors import RoadyError
 from .exits import EXIT_ERROR
 from .roadmap import cli as roadmap_cli
@@ -56,15 +62,21 @@ def _configuration(arguments) -> Configuration:
     no ``roady.yml``. The flag is the override, so it is also the
     fallback — and a command that names no store still fails the way it
     always did, saying what it looked for.
+
+    Only ``NoConfiguration`` falls back. A store whose pointer no
+    longer resolves has an answer and it is wrong, and ``--roadmap``
+    standing in for it would hand back a guessed repository while the
+    file that needs repairing went unmentioned.
     """
     try:
         return for_directory(Path.cwd())
-    except ConfigurationError:
+    except NoConfiguration:
         named = getattr(arguments, "roadmap", None)
         if named is None:
             raise
         store = named.resolve()
-        return Configuration.of(store.parent, {"store": str(store)})
+        return Configuration.of(store.parent, {"store": str(store)},
+                                store_configuration(store))
 
 
 def build_parser() -> argparse.ArgumentParser:

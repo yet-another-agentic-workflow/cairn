@@ -1,0 +1,11 @@
+# The fixture store's own configuration.
+#
+# It declares no store, which is what marks it as one: a command run in
+# here walks past this file and finds the repository above.
+
+identity:
+  name:  roady
+  email: roady@localhost
+
+# Left to roady: <store>/gen/tasks.csv.
+overview:

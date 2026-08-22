@@ -1,14 +1,11 @@
-# The fixture store roady's own suite is run against.
+# Which repository this is, and where its store is.
 #
-# It is a store in every sense the tool cares about: a schema, an epic,
-# a milestone, and one task in each tier. Small enough to read in one
-# sitting and complete enough that a command run here answers the way
-# it answers anywhere.
+# One key, because that is all a repository declares: everything about
+# the board — who commits to it, where its overview lands — is in the
+# store's own .cairn/roady.yml, one directory per fact.
+#
+# This store sits inside its own repository, which is the case that
+# needs no pointer: the walk passes a file declaring no store and
+# reaches this one.
 
 store: doc/roadmap
-
-identity:
-  name:  roady
-  email: roady@localhost
-
-overview:

@@ -1,15 +1,12 @@
-# Where this repository's work records are, and who roady writes as.
+# Where this repository's work records are.
+#
+# One key, and that is the whole of it: this file says which board the
+# repository has, and everything about the board — who commits to it,
+# where its overview lands — is in the store's own .cairn/roady.yml.
+# One fact, one home.
 #
 # roady finds this file by walking up from the working directory, the
-# way git finds .git — so one file at the root of this repository
-# answers for cairn and for roady nested inside it. One .cairn/ per
-# repository, one file per tool.
+# way git finds .git, so one file at the root answers for cairn and for
+# roady nested inside it. One .cairn/ per repository, one file per tool.
 
 store: ../roadmap
-
-identity:
-  name:  roady
-  email: roady@localhost
-
-# Left to roady: <store>/gen/tasks.csv.
-overview:

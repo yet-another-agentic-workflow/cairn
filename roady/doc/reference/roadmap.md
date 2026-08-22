@@ -377,6 +377,49 @@ this says where.
 `--roadmap` overrides which store, as everywhere else in the group;
 printing the one you just named is how a script checks it resolves.
 
+### roadmap store --link
+
+```sh
+bin/roady roadmap store --link
+```
+
+```text
+{cairn}/roadmap/.cairn/repository.local.yml: names {cairn}/cairn
+{cairn}/roadmap/.gitignore: added '*.local.yml', so the pointer is never committed
+```
+
+The store is where every file a task skill writes actually lives, and
+`task path <ID>` prints a directory in it — the one directory every
+other command used to refuse, because a command run there has no
+repository to walk up to. This writes the line that answers:
+
+```yaml
+# <store>/.cairn/repository.local.yml
+repository: {cairn}/cairn
+```
+
+Discovery reads it as a second marker, so a command run from the store
+resolves the same repository, and prints the same answer, as one run
+from the checkout.
+
+**Per clone, and never committed.** A store has a remote and is cloned
+beside a checkout whose path is that clone's own business, so this is
+not a tracked line — the same shape as `task check --install-hook`,
+which is the other piece of per-clone plumbing a command turns on. It
+makes sure the store's `.gitignore` covers the file, and re-running it
+says the answer was already there.
+
+**A store inside its own repository is refused**, naming the marker that
+already answers: the walk up from it passes a configuration declaring no
+store and reaches the repository's own. A store the repository does not
+name is refused too — a pointer written knowing the two disagree is one
+that fails the next time it is read.
+
+A pointer that no longer resolves fails naming the file, the path it
+holds, what was missing there and this command. It is never guessed
+around: an answer that is wrong is not the same failure as no answer,
+and only the second one falls back to `--roadmap`.
+
 ## Structure
 
 ```text

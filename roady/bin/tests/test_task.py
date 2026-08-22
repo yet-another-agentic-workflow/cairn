@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from roady_lib import link  # noqa: E402
 from roady_lib.cli import main  # noqa: E402
 from roady_lib.configuration import (  # noqa: E402
     Identity,
@@ -62,6 +63,7 @@ from roady_lib.task.cli import (  # noqa: E402
     EXIT_FINDINGS,
     EXIT_REFUSED,
     report_allocation,
+    report_checkout,
     report_findings,
     report_landing,
     report_placement,
@@ -352,6 +354,27 @@ class TaskPathTest(unittest.TestCase):
         finally:
             os.chdir(here)
         return code, output.getvalue(), errors.getvalue()
+
+    def test_the_store_answers_the_question_the_checkout_answers(self):
+        """The point of the pointer: an agent standing in the task it
+        is editing gets the same answer as one standing in the code."""
+        parent = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        store = parent / "roadmap"
+        store.mkdir()
+        write_task(store, "T004")
+        repository = parent / "checkout"
+        (repository / ".cairn").mkdir(parents=True)
+        (repository / ".cairn" / "roady.yml").write_text(
+            "store: ../roadmap\n", encoding="utf-8")
+        link.write(store, repository)
+
+        _, from_checkout, _ = self.run_in(repository, "task", "path",
+                                          "T004")
+        _, from_store, _ = self.run_in(store, "task", "path", "T004")
+
+        self.assertEqual(from_checkout, from_store)
+        self.assertTrue(Path(from_store.strip()).is_dir())
 
     def test_an_id_in_lower_case_finds_the_same_task(self):
         _, upper_case, _ = self.path_of("T001")
@@ -1476,6 +1499,13 @@ class AcceptCommandTest(unittest.TestCase):
         self.assertIn("Work: one@aaaaaaa, two@bbbbbbb", message)
         self.assertNotIn(self.work_commit, message)
 
+    def test_a_run_from_the_checkout_says_nothing_about_a_checkout(self):
+        """The line is for the case where the tree is not obvious. Here
+        the reader is standing in it."""
+        _, output, _ = self.accept("--dry-run")
+
+        self.assertNotIn("checkout:", output)
+
     def test_a_task_that_is_not_in_review_is_refused_and_writes_nothing(
             self):
         meta = (self.roadmap_root / "tasks" / WORKING_SET_TIER
@@ -1493,6 +1523,88 @@ class AcceptCommandTest(unittest.TestCase):
         self.assertIn(f"not {ACCEPTS_FROM}", errors)
         self.assertEqual(before, self.git("rev-parse", "HEAD"))
         self.assertEqual("", output)
+
+
+class AcceptFromTheStoreTest(unittest.TestCase):
+    """Accepting while standing in the task, not in the code.
+
+    A store beside its repository rather than inside it, so the pointer
+    is the only thing that says which checkout this is about — and the
+    command has to say so back before it writes anything.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        parent = Path(directory.name).resolve()
+        self.root = parent / "checkout"
+        self.store = parent / "roadmap"
+        self.store.mkdir()
+        (self.root / ".cairn").mkdir(parents=True)
+        (self.root / ".cairn" / "roady.yml").write_text(
+            "store: ../roadmap\n", encoding="utf-8")
+        write_task(self.store, "T001", ACCEPTS_FROM)
+        link.write(self.store, self.root)
+        self.git(self.store, "init", "--quiet")
+        self.commit(self.store, "the task as it was")
+        self.git(self.root, "init", "--quiet")
+        (self.root / "work.txt").write_text("before\n", encoding="utf-8")
+        self.commit(self.root, "chore(meta): the tree as it was")
+        self.git(self.root, "branch", "-m", MAIN_BRANCH)
+        self.git(self.root, "checkout", "--quiet", "-b", "feat/T001-slug")
+        (self.root / "work.txt").write_text("done\n", encoding="utf-8")
+        self.commit(self.root, "feat(meta): the work\n\nCloses T001")
+
+    def git(self, where: Path, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(where), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def commit(self, where: Path, message: str) -> None:
+        self.git(where, "add", "-A")
+        self.git(where, "commit", "--quiet", "-m", message)
+
+    def accept(self, *argv) -> tuple[int, str, str]:
+        """The real entry point, run from inside the store."""
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.store)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(["task", "accept", "T001", *argv])
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_it_names_the_checkout_and_the_branch_before_anything_else(
+            self):
+        code, output, errors = self.accept()
+
+        self.assertEqual(0, code, msg=errors)
+        first = output.strip().splitlines()[0]
+        self.assertIn(str(self.root), first)
+        self.assertIn("feat/T001-slug", first)
+
+    def test_it_accepts_the_task_it_was_run_from(self):
+        code, _, errors = self.accept()
+
+        self.assertEqual(0, code, msg=errors)
+        meta = (self.store / "tasks" / ARCHIVE_TIER / "T001-slug"
+                / "00-meta.yml").read_text(encoding="utf-8")
+        self.assertIn("status: done", meta)
+
+    def test_a_refusal_from_the_store_still_names_the_checkout(self):
+        """The refusal that reads as puzzling is the one from a tree the
+        reader had not realised was the subject."""
+        self.git(self.root, "checkout", "--quiet", MAIN_BRANCH)
+
+        code, output, _ = self.accept()
+
+        self.assertEqual(EXIT_REFUSED, code)
+        self.assertIn(str(self.root), output)
 
 
 class RepositoryNameTest(unittest.TestCase):
@@ -1744,6 +1856,17 @@ class ReportAcceptanceTest(unittest.TestCase):
         _, errors = self.transition()
 
         self.assertNotIn("Closes T001", errors)
+
+    def test_a_linked_repository_names_the_checkout_and_the_branch(self):
+        """Run from the store, the tree this acts on is not the one the
+        reader is standing in, and several worktrees share one
+        pointer."""
+        _, output, _ = self.report(report_checkout,
+                                   replace(HERE, linked=True),
+                                   ON_A_BRANCH)
+
+        self.assertIn(str(HERE.root), output)
+        self.assertIn(ON_A_BRANCH.branch, output)
 
     def test_a_landing_that_finished_names_the_commit_and_the_branch(
             self):

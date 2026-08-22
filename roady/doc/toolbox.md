@@ -357,7 +357,13 @@ create it.
 ```sh
 bin/roady roadmap store
 cat "$(bin/roady roadmap store)/instructions.md"
+bin/roady roadmap store --link
 ```
+
+`--link` is the other half: it lets every command run from *inside* the
+store, which is where the files a task skill edits actually are. One
+line per clone, never committed, and a store inside its own repository
+needs none.
 
 ### `bin/roady skills list`
 

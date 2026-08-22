@@ -13,6 +13,14 @@ exists to avoid; and not an environment variable, because that is
 invisible state that differs between two terminals on one machine
 while the filesystem answers "which checkout am I in" already.
 
+One directory has no repository above it and is where a question is
+often asked from: the roadmap store, which is a sibling of the checkout
+rather than a folder in it. It carries a pointer at its repository —
+:mod:`link`, roady's file to write and cairn's only to read — and the
+walk takes that as a marker too, cross-checking it against
+``roadmap.store`` so that a stale one fails rather than answering for
+the wrong project.
+
 ``load`` reads that file into one frozen :class:`Configuration` of
 absolute paths, which is what every loader is handed. An absent key
 falls back to today's layout, so a nearly empty file works; an unknown
@@ -42,13 +50,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import link
 from .documents import MalformedDocument, parse
-from .errors import CairnError
+from .errors import ConfigurationError
 
 # What marks a repository cairn can work on, and what the file is
 # called inside it. The directory is its own marker: ``.cairn/`` is
-# also where a second tool's configuration goes.
-CONFIGURATION_DIRECTORY = ".cairn"
+# also where a second tool's configuration goes, and where the pointer
+# :mod:`link` describes lives. The directory name comes from that
+# module, which is the one below this; it is re-exported here because
+# this is where a reader looks.
+CONFIGURATION_DIRECTORY = link.CONFIGURATION_DIRECTORY
 CONFIGURATION_FILE = "cairn.yml"
 
 # The one roadmap tool this version knows. ``roadmap.provider`` is a
@@ -84,10 +96,6 @@ DEFAULTS = {
 # it holds is the format's business.
 ADR_SCHEMA_FILE = "schema.yml"
 ADR_AUDIT_LEDGER_FILE = "audit-ledger.yml"
-
-
-class ConfigurationError(CairnError):
-    """The configuration could not be read. The message is for the user."""
 
 
 @dataclass(frozen=True)
@@ -188,31 +196,76 @@ class Configuration:
 
 
 def discover_root(start: Path) -> Path:
-    """The repository ``start`` sits in, found by walking up.
+    """The repository ``start`` is about, found by walking up.
+
+    Two markers stop the walk, whichever is met first: a directory
+    holding ``.cairn/cairn.yml``, which *is* the repository, and a
+    roadmap store's pointer, which names one. The second is what lets a
+    command run from inside the board — where the task records the
+    question is usually about actually live.
+
+    A store inside its own repository needs no pointer: it holds
+    neither marker, so the walk passes it and reaches the repository
+    above.
 
     Args:
         start: where to look first; a directory, or a file in one.
 
     Returns:
-        The first directory at or above ``start`` holding
-        ``.cairn/cairn.yml``.
+        The repository root.
 
     Raises:
-        ConfigurationError: no such directory, naming what was looked
-            for and where the search began.
+        ConfigurationError: neither marker anywhere above ``start``,
+            naming what was looked for and where the search began; or a
+            pointer that no longer resolves.
     """
     here = start.resolve()
     if here.is_file():
         here = here.parent
     for directory in (here, *here.parents):
-        if (directory / CONFIGURATION_DIRECTORY /
-                CONFIGURATION_FILE).is_file():
+        if configuration_file(directory).is_file():
             return directory
+        pointed = link.read(directory)
+        if pointed is not None:
+            return _verified(directory, pointed)
     raise ConfigurationError(
-        f"no {CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE} in "
-        f"{here} or any directory above it; cairn reads the records "
-        f"of the repository it is run in"
+        f"no {CONFIGURATION_DIRECTORY}/{CONFIGURATION_FILE}, and no "
+        f"{CONFIGURATION_DIRECTORY}/{link.POINTER_FILE}, in {here} or "
+        f"any directory above it; cairn reads the records of the "
+        f"repository it is run in"
     )
+
+
+def configuration_file(directory: Path) -> Path:
+    """Where ``directory`` keeps a cairn file, if it keeps one."""
+    return directory / CONFIGURATION_DIRECTORY / CONFIGURATION_FILE
+
+
+def _verified(store: Path, repository: Path) -> Path:
+    """``repository``, once it agrees that ``store`` is its store.
+
+    A pointer is machine-local and nothing keeps it true: a checkout
+    moves, is deleted, or is repointed at a different board. cairn
+    cross-checks it against its own ``roadmap.store`` rather than
+    trusting it, so a stale file fails here naming what to run instead
+    of handing back a repository whose records are somebody else's.
+    """
+    path = link.pointer(store)
+    repair = f"run '{link.REPAIR_COMMAND}' from the checkout to repair it"
+    if not configuration_file(repository).is_file():
+        raise ConfigurationError(
+            f"{path} names {repository} as this store's repository, "
+            f"and there is no {CONFIGURATION_DIRECTORY}/"
+            f"{CONFIGURATION_FILE} there; {repair}"
+        )
+    declared = load(repository).roadmap_store
+    if declared.resolve() != store.resolve():
+        raise ConfigurationError(
+            f"{path} names {repository} as this store's repository, "
+            f"and that repository's roadmap store is {declared} "
+            f"rather than {store}; {repair}"
+        )
+    return repository
 
 
 def load(root: Path) -> Configuration:
@@ -226,7 +279,7 @@ def load(root: Path) -> Configuration:
             something other than a mapping, or declares a key or a
             provider this version does not know.
     """
-    path = root / CONFIGURATION_DIRECTORY / CONFIGURATION_FILE
+    path = configuration_file(root)
     try:
         content = parse(path.read_text(encoding="utf-8"))
     except (OSError, MalformedDocument) as error:

@@ -52,6 +52,7 @@ from .accept import (
     CLOSES_FOOTER,
     MAIN_BRANCH,
     Acceptance,
+    BranchState,
     branch_state,
 )
 from .errors import TaskError
@@ -105,6 +106,7 @@ __all__ = [
     "TaskError",
     "add_group",
     "report_allocation",
+    "report_checkout",
     "report_findings",
     "report_placement",
     "report_landing",
@@ -404,6 +406,8 @@ def _run_accept(arguments) -> int:
     roadmap = load_roadmap(configuration.store)
     task = _task(roadmap, arguments.id)
     state = branch_state(configuration.root)
+    if configuration.linked:
+        report_checkout(configuration, state)
     place = landing.read(configuration.root,
                          configuration.store, state.branch)
     refused = accept.refusals(task, state) + landing.refusals(place)
@@ -503,6 +507,26 @@ def _position(arguments) -> Position | None:
     if arguments.last:
         return Position(LAST)
     return None
+
+
+def report_checkout(configuration: Configuration,
+                    state: BranchState) -> None:
+    """Which working tree this is about, and what it is standing on.
+
+    Printed only when the repository was reached through a pointer —
+    that is, when the command was run from inside the store and the
+    tree it acts on is one the reader is not standing in. Printed
+    before the refusals as well as before the writing, because the
+    refusal that reads as puzzling is the one from a checkout the
+    reader had not realised was the subject: several worktrees of one
+    repository share one pointer, and accepting from the store acts on
+    the one it names.
+
+    Args:
+        configuration: for the repository the pointer resolved to.
+        state: for the branch it is on.
+    """
+    print(f"checkout: {configuration.root}, on {state.branch}")
 
 
 def report_transition(configuration: Configuration,

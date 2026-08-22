@@ -16,6 +16,17 @@ holds here, and this file carries only what is roady's alone.
 - **The store is in this repository.** It is usually a sibling
   directory, and every path roady prints is relative to the repository
   it was run in, not to the store.
+- **The working directory is the checkout.** It may be the store, which
+  has no repository above it and carries a machine-local pointer at one
+  (`roadmap store --link`). Discovery takes either marker, so a command
+  answers the same from both — but only `root` moves; a path outside the
+  repository still prints absolute, which is what makes the two answers
+  identical.
+- **The configuration is in one of two files.** `.cairn/roady.yml`
+  naming a `store` marks a repository; the same filename naming none is
+  a store's own, and carries `identity` and `overview`. Nothing is
+  declared twice. A test fixture that writes `store:` and nothing else
+  is a repository, which is what nearly all of them are.
 - **The store carries its own format.** `schema.yml`, `00-RULES.md` and
   `instructions.md` live beside the tasks they govern, so a store can be
   read without this tool's copy of anything.
