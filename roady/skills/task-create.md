@@ -69,7 +69,7 @@ task's metadata *and* its whole description to `gen/tasks.csv`, which is
 the one place the abstracts can be searched at once:
 
 ```sh
-roady roadmap overview && grep -i trash gen/tasks.csv
+roady roadmap overview && grep -i trash "$(roady roadmap store)/gen/tasks.csv"
 ```
 
 ---
