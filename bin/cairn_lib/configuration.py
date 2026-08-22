@@ -16,7 +16,7 @@ while the filesystem answers "which checkout am I in" already.
 **The working directory is the only thing that says which repository.**
 Never a stored path, a flag's default or an inferred sibling: a project
 is worked by several worktrees at once, and every record cairn reads —
-the decisions, the principles, the registries, the tracked file list —
+the decisions, the principles, the registries, the files it holds —
 is a fact about one of them. A command that resolved to any tree but the
 one it was run in would answer for somebody else's branch, and there
 would be no error to notice. Outside a repository it refuses, which

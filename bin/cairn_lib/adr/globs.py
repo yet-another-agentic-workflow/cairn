@@ -2,7 +2,7 @@
 
 Two questions, two functions. ``matches`` asks whether a glob covers one
 exact file, which is what ``check`` needs when it asks whether a glob
-matches anything the repository tracks. ``overlaps`` asks whether a glob
+matches anything the working tree holds. ``overlaps`` asks whether a glob
 and a query path *could* share a file, which is what ``for`` needs: the
 query is routinely a directory, or a file that does not exist yet
 because the agent is about to write it.
@@ -44,7 +44,8 @@ def matches(glob: str, path: str) -> bool:
     Returns:
         Whether the glob names that file. A glob binding a directory
         (``frontend/lib/notes/**``) covers the files below it and not
-        the directory itself, which is never a path a repository tracks.
+        the directory itself, which is never one of the paths it is
+        matched against.
     """
     return _pattern(glob).match(_normalised(path)) is not None
 
@@ -104,8 +105,8 @@ def _normalised(path: str) -> str:
 def _pattern(glob: str) -> re.Pattern:
     """The whole glob as one anchored expression.
 
-    Cached because ``check`` runs every glob against every tracked file,
-    which is 82 globs over a few hundred paths.
+    Cached because ``check`` runs every glob against every file the
+    working tree holds, which is 82 globs over a few hundred paths.
     """
     return re.compile(f"{_expression(_segments(glob))}$")
 

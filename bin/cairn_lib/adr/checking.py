@@ -75,21 +75,22 @@ class Finding:
 
 
 def check(corpus: Corpus,
-          tracked: Sequence[str] = ()) -> tuple[Finding, ...]:
+          present: Sequence[str] = ()) -> tuple[Finding, ...]:
     """Every rule the corpus breaks, in file order.
 
     Args:
         corpus: the loaded records, with the vocabulary they were read
             against.
-        tracked: every path the repository tracks, repo-relative. The
-            ``paths`` rules are skipped when it is empty, because "no
-            glob matches anything" is what an empty list would say.
+        present: every path the working tree holds, repo-relative.
+            The ``paths`` rules are skipped when it is empty, because
+            "no glob matches anything" is what an empty list would
+            say.
 
     Returns:
         One finding per broken rule. Empty means the graph is
         well-formed.
     """
-    known = frozenset(str(path).replace("\\", "/") for path in tracked)
+    known = frozenset(str(path).replace("\\", "/") for path in present)
     findings = list(_unreadable(corpus))
     for record in corpus.ordered:
         findings.extend(_file_rules(corpus.vocabulary, record))
@@ -317,17 +318,19 @@ def _leaning_on(corpus: Corpus,
 
 
 def _path_rules(record: Record,
-                tracked: frozenset[str]) -> Iterator[Finding]:
-    if not tracked:
+                present: frozenset[str]) -> Iterator[Finding]:
+    if not present:
         return
     for glob in record.binds:
-        if not any(matches(glob, path) for path in tracked):
+        if not any(matches(glob, path) for path in present):
             yield Finding(record.path, "paths",
-                          f"binds: '{glob}' matches no tracked file")
+                          f"binds: '{glob}' matches no file in the "
+                          f"working tree")
     for path in record.detail:
-        if path not in tracked:
+        if path not in present:
             yield Finding(record.path, "paths",
-                          f"detail: '{path}' is not a tracked file")
+                          f"detail: '{path}' is not a file in the "
+                          f"working tree")
 
 
 def _derived_rules(record: Record) -> Iterator[Finding]:

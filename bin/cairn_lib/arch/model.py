@@ -107,7 +107,7 @@ class Crossing:
 
     ``written`` is the import statement's own text — a relative path on
     the client, a fully qualified class on the server — and ``imported``
-    is the tracked file it resolves to. Both are carried because a
+    is the file in the tree it resolves to. Both are carried because a
     finding has to name what somebody wrote, while a rule matches what
     it meant.
 
@@ -135,7 +135,7 @@ class Registry:
     """One component's registry: where it is, and what it has to cover.
 
     The two kinds of root differ in one thing. Both are owned — every
-    tracked path under either belongs to exactly one slice — and
+    path under either belongs to exactly one slice — and
     ``may_depend_on`` governs the source roots only. The schema says why.
     """
 

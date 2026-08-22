@@ -124,8 +124,8 @@ A trap is a heading, a fenced `yaml` block carrying `binds:`, and the
 prose below it, written in the document its subject already has. The
 format is [`doc/architecture/traps/schema.yml`](../../doc/architecture/traps/schema.yml),
 and `arch check` is what keeps it honest — a block that will not parse,
-binds nothing tracked, or sits where nothing looks for it is a finding
-there.
+binds nothing that is there, or sits where nothing looks for it is a
+finding there.
 
 ````text
 ### AppBar applies surfaceTint at elevation 3

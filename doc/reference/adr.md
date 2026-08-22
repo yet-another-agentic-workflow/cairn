@@ -20,10 +20,10 @@ bin/cairn adr --help
 ```
 
 Every command takes `--json`. No command takes a corpus directory: the
-records are this repository's, `for` and `check` join them against what
-git tracks here, and the conventions being enforced are this
-repository's own — the same reason roady's writing commands take no
-`--roadmap`.
+records are this repository's, `for` and `check` join them against the
+files this working tree holds, and the conventions being enforced are
+this repository's own — the same reason roady's writing commands take
+no `--roadmap`.
 
 All six read one corpus through the same loader, so they agree on what
 a record is, which fields it has, and which of them are edges. The edge
@@ -56,7 +56,7 @@ Exit `0` either way — "no record binds this" is an answer.
 
 **The query does not have to exist.** Asking about a file you are about
 to write is the main case, and it is why this matches globs against the
-query rather than expanding them over tracked files.
+query rather than expanding them over the files that are there.
 
 **It over-returns rather than miss one.** `for frontend/lib` names every
 record binding anything below `frontend/lib/`, and a `**` in the middle
@@ -211,7 +211,7 @@ doc/adr/0033-another.md: cycle: ADR-0032 -> ADR-0033 -> ADR-0032
 | `claims`    | a duplicate or missing claim id, an id outside `r<N>`, a kind outside the three, a `preference` with no owner |
 | `edges`     | a reference naming no record, a record naming itself, a claim the target has not got, a cycle — reported as the way round it |
 | `supersede` | `superseded` with nothing superseding it, `accepted` with something that does, an accepted record still resting on a superseded one |
-| `paths`     | a `binds` glob matching no tracked file, a `detail` path that is not tracked |
+| `paths`     | a `binds` glob matching no file in the working tree, a `detail` path the working tree has not got |
 | `derived`   | a record whose frontmatter lost the line saying reverse edges are computed |
 
 Nothing found prints `no findings` and exits `0`. Anything found prints
@@ -425,5 +425,5 @@ corpus they are about.
 
 It carries the backstops the hook cannot give: `check` over this
 repository finds nothing, every `binds` glob in the corpus matches a
-tracked file and overlaps both that file and the directory above it, and
-every record still carries its derived-edges line. All of them read.
+file that is there and overlaps both that file and the directory above
+it, and every record still carries its derived-edges line. All of them read.

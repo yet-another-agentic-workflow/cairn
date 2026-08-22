@@ -101,7 +101,8 @@ ship with.
 
 - **Arrange-Act-Assert.**
 - **Name tests after the behaviour**, not the method: "a glob that
-  matches no tracked file is a finding", not "test_check_3".
+  matches no file in the working tree is a finding", not
+  "test_check_3".
 - **Test the contract, not the internals.** Drive the real entry point
   where the answer is a command's.
 - **A fixture project, never this repository.** A test that reads "the

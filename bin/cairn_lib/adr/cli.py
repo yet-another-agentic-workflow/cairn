@@ -16,8 +16,8 @@ that is a second process reading 111 task metadata files, and ``for``
 and ``check`` are the two that run often.
 
 No command takes a corpus directory. The records are this repository's
-own, ``for`` and ``check`` join them against what git tracks here, and
-the rules being enforced are this repository's conventions.
+own, ``for`` and ``check`` join them against the files this working tree
+holds, and the rules being enforced are this repository's conventions.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ import textwrap
 
 from ..exits import EXIT_ERROR, EXIT_OK
 from ..provider import deriving
-from ..repository import tracked_files
+from ..repository import present_files
 from . import auditing, checking
 from .auditing import Audit, Judged, load_ledger
 from .claims import RestsOn, rests_on
@@ -237,9 +237,9 @@ def _claim_payload(answer: RestsOn) -> dict:
 
 def _run_check(arguments) -> int:
     corpus = _load(arguments)
-    tracked = tuple(path.as_posix() for path in
-                    tracked_files(arguments.configuration.root))
-    findings = checking.check(corpus, tracked)
+    present = tuple(path.as_posix() for path in
+                    present_files(arguments.configuration.root))
+    findings = checking.check(corpus, present)
     if arguments.json:
         print(json.dumps({"findings": [{"path": finding.path,
                                         "rule": finding.rule,

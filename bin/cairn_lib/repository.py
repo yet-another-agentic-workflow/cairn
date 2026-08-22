@@ -4,15 +4,17 @@ Where that repository *is* is ``configuration.py``'s question; this
 module takes the answer as an argument and asks git the rest.
 
 One question, and it is the same one for all three groups that ask it:
-what does this repository track? Git already knows, and its answer
-excludes what is generated — a slice registry checked against a build
-directory would report findings nobody can fix.
+which files are in this working tree? Git already knows, and its answer
+leaves out what is ignored — a slice registry checked against a build
+directory would report findings nobody can fix. A file written this
+session is in it, because a task that adds a trap, a ``binds`` entry or
+a slice port is a task writing a record about code it has just created.
 
-roady carries a module of this name too, and a much larger one: it
-moves tracked files, reads branches and worktrees, stages and amends.
-None of that is a question about a decision, a slice or a path, so none
-of it is here. The two are not shared, because the tools ship
-separately and a shared library is a third thing to version.
+roady carries a module of this name too, and a much larger one: it moves
+paths, reads branches and worktrees, stages and amends. None of that is
+a question about a decision, a slice or a path, so none of it is here.
+The two are not shared, because the tools ship separately and a shared
+library is a third thing to version.
 
 ``_git_output`` fails when git fails. An exit code is never an answer
 here.
@@ -26,21 +28,39 @@ from pathlib import Path
 from .errors import CairnError
 
 
-def tracked_files(root: Path) -> tuple[Path, ...]:
-    """Every file git tracks in ``root``, relative to it.
+def present_files(root: Path) -> tuple[Path, ...]:
+    """Every file the working tree holds under ``root``, relative to it.
+
+    Tracked or not, as long as git does not ignore it. A path the index
+    still holds but the tree has lost is not one of them, which is why
+    the deleted list is subtracted rather than trusted away.
 
     Args:
         root: a git working tree; the repository being worked on.
 
     Returns:
-        The tracked paths, in git's order, relative to ``root``.
+        The present paths, sorted, relative to ``root``.
 
     Raises:
         CairnError: git is not installed, or ``root`` is not a working
             tree.
     """
-    listing = _git_output(root, "ls-files", "-z")
-    return tuple(Path(name) for name in listing.split("\0") if name)
+    listing = _git_output(root, "ls-files", "-z", "--cached", "--others",
+                          "--exclude-standard")
+    gone = frozenset(_names(_git_output(root, "ls-files", "-z",
+                                        "--deleted")))
+    # Sorted and de-duplicated because git answers neither: the union
+    # comes back others-then-cached rather than in one order, and
+    # ``--cached`` prints a line per stage while a merge is conflicted.
+    # ``load_traps`` promises traps in file order, and a findings list
+    # that reshuffles with the index is one nobody can diff.
+    return tuple(Path(name) for name in
+                 sorted(set(_names(listing)) - gone))
+
+
+def _names(listing: str) -> tuple[str, ...]:
+    """The paths in one NUL-separated ``ls-files`` answer."""
+    return tuple(name for name in listing.split("\0") if name)
 
 
 def _git_output(root: Path, *arguments: str) -> str:

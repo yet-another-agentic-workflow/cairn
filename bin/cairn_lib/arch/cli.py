@@ -19,9 +19,9 @@ Both read the same scan. Two scans of one repository is how two answers
 about it start to disagree.
 
 No command takes a registry directory. The registries are this
-repository's own, the check joins them against what git tracks here, and
-the rules being enforced are this repository's conventions — the same
-reason ``cairn adr`` takes no corpus.
+repository's own, the check joins them against the files this working
+tree holds, and the rules being enforced are this repository's
+conventions — the same reason ``cairn adr`` takes no corpus.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ import json
 import sys
 
 from ..exits import EXIT_ERROR, EXIT_OK
-from ..repository import tracked_files
+from ..repository import present_files
 from . import checking, imports, ports
 from .errors import ArchError
 from .loading import load_architecture
@@ -68,16 +68,16 @@ def add_group(groups) -> None:
 
 
 def _load(arguments) -> tuple[tuple[str, ...], Architecture]:
-    """What both commands start from: the tracked paths and the model."""
+    """What both commands start from: the present paths and the model."""
     configuration = arguments.configuration
-    tracked = tuple(path.as_posix()
-                    for path in tracked_files(configuration.root))
-    return tracked, load_architecture(configuration, tracked)
+    present = tuple(path.as_posix()
+                    for path in present_files(configuration.root))
+    return present, load_architecture(configuration, present)
 
 
 def _run_check(arguments) -> int:
-    tracked, architecture = _load(arguments)
-    findings = checking.check(architecture, tracked)
+    present, architecture = _load(arguments)
+    findings = checking.check(architecture, present)
     if arguments.json:
         print(json.dumps({"findings": [{"path": finding.path,
                                         "rule": finding.rule,
@@ -114,8 +114,8 @@ def _print_findings(findings: tuple[checking.Finding, ...]) -> None:
 
 
 def _run_usage(arguments) -> int:
-    tracked, architecture = _load(arguments)
-    document = _usage(architecture, frozenset(tracked))
+    present, architecture = _load(arguments)
+    document = _usage(architecture, frozenset(present))
     if arguments.json:
         print(json.dumps(document, indent=2))
     else:
@@ -123,7 +123,7 @@ def _run_usage(arguments) -> int:
     return EXIT_OK
 
 
-def _usage(architecture: Architecture, tracked: frozenset[str]) -> dict:
+def _usage(architecture: Architecture, present: frozenset[str]) -> dict:
     """Every declared port, and the imports that go through it.
 
     The same scan and the same join ``check`` reads, so the two cannot
@@ -132,7 +132,7 @@ def _usage(architecture: Architecture, tracked: frozenset[str]) -> dict:
     here by neither; ``check`` is what reports on those.
     """
     written: dict[tuple[str, str], list[Crossing]] = {}
-    for crossing in imports.crossings(architecture, tracked):
+    for crossing in imports.crossings(architecture, present):
         written.setdefault((crossing.registry, crossing.source),
                            []).append(crossing)
     registries = [
@@ -141,7 +141,7 @@ def _usage(architecture: Architecture, tracked: frozenset[str]) -> dict:
                    for entry in architecture.within(registry.name)
                    for edge in _slice_usage(architecture, entry,
                                             written.get(entry.key, ()),
-                                            tracked)]}
+                                            present)]}
         for registry in architecture.registries
     ]
     return {"registries": registries, "totals": _totals(registries)}
@@ -149,9 +149,9 @@ def _usage(architecture: Architecture, tracked: frozenset[str]) -> dict:
 
 def _slice_usage(architecture: Architecture, entry: Slice,
                  crossings: list[Crossing],
-                 tracked: frozenset[str]) -> list[dict]:
+                 present: frozenset[str]) -> list[dict]:
     """One slice's edges, each with the imports written through it."""
-    surface = ports.surface(architecture, entry, tracked)
+    surface = ports.surface(architecture, entry, present)
     through: dict[ports.Port, list[Crossing]] = {}
     for crossing in crossings:
         for port in surface.covering(crossing):
@@ -228,9 +228,10 @@ def _add_check_command(commands) -> None:
              "boundary the registry does not permit",
         description="Read every slice against "
                     "doc/architecture/slices/schema.yml, join it against "
-                    "what git tracks, and compare may_depend_on against "
-                    "the imports written under each slice's owns. The "
-                    "pre-commit hook runs this after 'adr check'. A "
+                    "the working tree, and compare may_depend_on "
+                    "against the imports written under each slice's "
+                    "owns. The pre-commit hook runs this after "
+                    "'adr check'. A "
                     "notice prints and leaves the exit code alone.",
     )
     parser.add_argument(

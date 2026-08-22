@@ -207,8 +207,8 @@ modules — so that the task adding it does not have to invent a shape.
 there reads as unshipped.
 
 **About, not reads.** A command routinely reads more than its own noun's
-data — `arch check` joins the registries against every file the
-repository tracks. What places a command is its subject.
+data — `arch check` joins the registries against every file the working
+tree holds. What places a command is its subject.
 
 **`context` is the exception, and the only one.** It answers "what
 governs this path?" with the slice and its rules, the binding decisions,
@@ -230,7 +230,7 @@ bin/
 │   ├── provider.py       the seam: the two questions roady answers
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   ├── repository.py     what git tracks
+│   ├── repository.py     what the working tree holds
 │   ├── adr/              the decision graph; see doc/reference/adr.md
 │   ├── arch/             the registries and the traps; doc/reference/arch.md
 │   ├── context/          the join, over three groups and the seam
@@ -242,8 +242,8 @@ bin/
     └── test_*.py         unittest, no third-party test dependency
 ```
 
-`repository.py` belongs to no group and asks git one question: what does
-this repository track? `documents.py` is the other of the two: every
+`repository.py` belongs to no group and asks git one question: which
+files are in this working tree? `documents.py` is the other of the two: every
 record here is YAML, so it holds the one import guard and picks
 libyaml's parser where the binding was built — about eight times faster
 than the pure-Python one on this project's schemas, which shows on

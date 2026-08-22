@@ -64,7 +64,7 @@ class Surface:
     """Everything one slice may reach, resolved to the files it names.
 
     Built once per slice because the same port is asked about once per
-    import: resolving a glob is a scan of every tracked path, and every
+    import: resolving a glob is a scan of every present path, and every
     question after that is a membership test.
     """
 
@@ -116,7 +116,7 @@ class Surface:
 
 
 def surface(architecture: Architecture, entry: Slice,
-            tracked: frozenset[str]) -> Surface:
+            present: frozenset[str]) -> Surface:
     """Resolve every port one slice declares, once.
 
     Args:
@@ -124,7 +124,7 @@ def surface(architecture: Architecture, entry: Slice,
             port is read against.
         entry: the slice whose `may_depend_on` and
             `approved_exceptions` are being resolved.
-        tracked: every path the repository tracks, repo-relative.
+        present: every path the working tree holds, repo-relative.
 
     Returns:
         The slice's ports, each mapped to the files it names. A port
@@ -136,36 +136,36 @@ def surface(architecture: Architecture, entry: Slice,
         target = architecture.slice(entry.registry, dependency.slice_id)
         for written in dependency.via:
             named[Port(dependency.slice_id, written)] = frozenset(
-                resolve(architecture.root, target, written, tracked))
+                resolve(architecture.root, target, written, present))
     for exception in entry.approved_exceptions:
         named[Port(None, exception.imported)] = frozenset(
-            resolve(architecture.root, None, exception.imported, tracked))
+            resolve(architecture.root, None, exception.imported, present))
     return Surface(entry=entry, named=named)
 
 
 def resolve(root: Path, target: Slice | None, port: str,
-            tracked: frozenset[str]) -> list[str]:
-    """The tracked paths a port names, as a path glob or as a class.
+            present: frozenset[str]) -> list[str]:
+    """The present paths a port names, as a path glob or as a class.
 
     Args:
         root: the repository root, which a class port is read against.
         target: the slice the port is expected to sit in, where one is
-            known. ``None`` widens the search to every tracked file,
+            known. ``None`` widens the search to every present file,
             which is what an exception and an import statement need.
         port: the value as it was written.
-        tracked: every path the repository tracks, repo-relative.
+        present: every path the working tree holds, repo-relative.
 
     Returns:
         The paths it names, in path order. Empty means it names nothing
         that exists.
     """
     if _PATH_MARKER in port:
-        return sorted(path for path in tracked if matches(port, path))
-    return _class_files(root, target, port, tracked)
+        return sorted(path for path in present if matches(port, path))
+    return _class_files(root, target, port, present)
 
 
 def _class_files(root: Path, target: Slice | None, port: str,
-                 tracked: frozenset[str]) -> list[str]:
+                 present: frozenset[str]) -> list[str]:
     """The file declaring a fully qualified class, if one does.
 
     The package is a path fragment, so the candidates are the files under
@@ -176,7 +176,7 @@ def _class_files(root: Path, target: Slice | None, port: str,
     if not package or not name:
         return []
     fragment = f"/{package.replace('.', '/')}/"
-    candidates = [path for path in sorted(tracked)
+    candidates = [path for path in sorted(present)
                   if fragment in f"/{path}"
                   and (target is None or target.claims(path))]
     named = [path for path in candidates

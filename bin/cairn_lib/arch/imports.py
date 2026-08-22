@@ -18,9 +18,11 @@ change here.
 What it deliberately does not see:
 
 ```text
-untracked files   the generated tree is ignored and rebuilt, so an
+ignored files     the generated tree is ignored and rebuilt, so an
                   import into frontend/lib/_gen/** resolves to nothing
-                  and is not a crossing. No source file writes one
+                  and is not a crossing. No source file writes one. The
+                  mechanism is git's own --exclude-standard, in
+                  repository.py, and not a path list kept here
 a reference in    only a line beginning `import` is read. The KDoc in
 prose             account/KeyMaterial.kt names ...sync.Snapshot, and
                   anchoring is what stops that becoming an invented edge
@@ -86,22 +88,23 @@ class _Scan:
 
 
 def crossings(architecture: Architecture,
-              tracked: Collection[str] = ()) -> tuple[Crossing, ...]:
+              present: Collection[str] = ()) -> tuple[Crossing, ...]:
     """Every import that leaves the slice the importing file belongs to.
 
     Args:
         architecture: the loaded registries, which say where each
             component's source is and which slice owns each file.
-        tracked: every path the repository tracks, repo-relative. Empty
-            means nothing is read, the same way the rules in ``check``
-            that join against the file system say nothing without it.
+        present: every path the working tree holds, repo-relative.
+            Empty means nothing is read, the same way the rules in
+            ``check`` that join against the file system say nothing
+            without it.
 
     Returns:
         One crossing per import, in file order then line order. An
-        import inside its own slice, into an untracked file, or into a
+        import inside its own slice, into an ignored file, or into a
         package this repository does not hold is not one.
     """
-    known = frozenset(tracked)
+    known = frozenset(present)
     if not known:
         return ()
     found: list[Crossing] = []
@@ -111,7 +114,7 @@ def crossings(architecture: Architecture,
 
 
 def _registry_crossings(architecture: Architecture, registry: Registry,
-                        tracked: frozenset[str]) -> Iterator[Crossing]:
+                        present: frozenset[str]) -> Iterator[Crossing]:
     """One component's source, read file by file.
 
     The source roots only. `may_depend_on` governs them and not the test
@@ -119,7 +122,7 @@ def _registry_crossings(architecture: Architecture, registry: Registry,
     """
     scan = _Scan(root=architecture.root, architecture=architecture,
                  registry=registry,
-                 sources=_source_files(registry, tracked),
+                 sources=_source_files(registry, present),
                  prefixes=_package_prefixes(architecture.root, registry))
     for path in sorted(scan.sources):
         source = _owner(scan, path)
@@ -129,9 +132,9 @@ def _registry_crossings(architecture: Architecture, registry: Registry,
 
 
 def _source_files(registry: Registry,
-                  tracked: frozenset[str]) -> frozenset[str]:
-    """Every tracked path under this registry's source roots."""
-    return frozenset(path for path in tracked
+                  present: frozenset[str]) -> frozenset[str]:
+    """Every present path under this registry's source roots."""
+    return frozenset(path for path in present
                      if any(path.startswith(f"{root}/")
                             for root in registry.source_roots))
 
@@ -157,7 +160,7 @@ def _dart_crossings(scan: _Scan, path: str,
 
 
 def _dart_target(scan: _Scan, directory: str, written: str) -> str | None:
-    """The tracked file a Dart import names, or ``None``.
+    """The file a Dart import names, or ``None``.
 
     ``dart:`` is the SDK and ``package:`` anything but this package is a
     dependency; neither is a file this repository holds. Everything else
@@ -168,13 +171,13 @@ def _dart_target(scan: _Scan, directory: str, written: str) -> str | None:
         return None
     for prefix, root in scan.prefixes.items():
         if written.startswith(prefix):
-            return _tracked(scan, f"{root}{written[len(prefix):]}")
+            return _in_sources(scan, f"{root}{written[len(prefix):]}")
     if written.startswith(_PACKAGE_PREFIX):
         return None
-    return _tracked(scan, normpath(f"{directory}/{written}"))
+    return _in_sources(scan, normpath(f"{directory}/{written}"))
 
 
-def _tracked(scan: _Scan, path: str) -> str | None:
+def _in_sources(scan: _Scan, path: str) -> str | None:
     """The path, if the repository holds it under this registry."""
     return path if path in scan.sources else None
 
@@ -230,8 +233,8 @@ def _statements(path: Path,
     """Every import a file writes, with the line it is written on.
 
     A file that will not open yields nothing rather than raising: the
-    tracked list is what git holds, and a working tree missing one of
-    them is a state the check reports elsewhere.
+    list is what git said the tree held, and a checkout landing between
+    the listing and the read is not this scan's to report.
     """
     try:
         text = path.read_text(encoding="utf-8")

@@ -80,9 +80,9 @@ trap:
       description: >
         Repo-relative globs for the paths this trap is about, matched exactly
         as a record's `binds` is — `*` never crosses a `/`, and `**` stands for
-        any number of segments. A glob matching nothing the repository tracks
+        any number of segments. A glob matching no file in the working tree
         is a finding: a trap bound to a path that moved is a trap nobody will
-        be shown again.
+        be shown again. A file written this session is one it can match.
 
         Bind the code the trap is about, never the document holding it. The
         question `context` answers is "what governs this path?", and a trap
@@ -96,11 +96,12 @@ trap:
 scanned:
 
   description: >
-    Every tracked markdown file below these roots is read for `trap:` blocks,
-    and — this is the half that makes the format worth having — so is every
-    tracked markdown file outside them. A block in a file the roots do not
-    cover is reported as misplaced rather than passed over in silence. A trap
-    nothing surfaces is the failure this whole format is about.
+    Every markdown file the working tree holds below these roots is read for
+    `trap:` blocks, and — this is the half that makes the format worth
+    having — so is every markdown file outside them. A block in a file the
+    roots do not cover is reported as misplaced rather than passed over in
+    silence. A trap nothing surfaces is the failure this whole format is
+    about.
 
   roots:
     - doc/

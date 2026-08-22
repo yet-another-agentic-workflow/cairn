@@ -14,10 +14,11 @@ on. Every backstop reads.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
-import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -46,7 +47,7 @@ from cairn_lib.configuration import (  # noqa: E402
 from cairn_lib.documents import render  # noqa: E402
 from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from cairn_lib.provider import TaskLink  # noqa: E402
-from cairn_lib.repository import tracked_files  # noqa: E402
+from cairn_lib.repository import present_files  # noqa: E402
 
 # The fixture project this suite is run against: a corpus, a
 # vocabulary, two records and a principle, small enough to read in one
@@ -65,7 +66,7 @@ PRINCIPLES = "doc/principles"
 # Paths a fixture's ``binds`` and ``detail`` are matched against, so
 # that a corpus without a git repository under it can still be asked
 # the ``paths`` rules.
-TRACKED = ("doc/architecture.md", "doc/security.md",
+PRESENT = ("doc/architecture.md", "doc/security.md",
            "frontend/lib/notes/notes_screen.dart")
 
 DROP = object()
@@ -137,8 +138,8 @@ class CorpusTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         return load_corpus(Configuration.defaults(root))
 
-    def check(self, files: dict[str, str], tracked=TRACKED):
-        return checking.check(self.corpus(files), tracked)
+    def check(self, files: dict[str, str], present=PRESENT):
+        return checking.check(self.corpus(files), present)
 
 
 class SegmentMatchingTest(unittest.TestCase):
@@ -576,12 +577,13 @@ class CheckSupersedeRulesTest(CorpusTestCase):
 
 class CheckPathRulesTest(CorpusTestCase):
 
-    def test_a_binds_glob_matching_no_tracked_file(self):
+    def test_a_binds_glob_matching_no_file_in_the_working_tree(self):
         findings = self.check({
             f"{DECISIONS}/0001-a.md": record_text(binds=["nowhere/**"]),
         })
 
-        self.assertIn("matches no tracked file", messages(findings)[0])
+        self.assertIn("matches no file in the working tree",
+                      messages(findings)[0])
 
     def test_a_detail_path_that_is_not_there(self):
         findings = self.check({
@@ -589,14 +591,97 @@ class CheckPathRulesTest(CorpusTestCase):
                 detail=["doc/missing.md"]),
         })
 
-        self.assertIn("is not a tracked file", messages(findings)[0])
+        self.assertIn("is not a file in the working tree",
+                      messages(findings)[0])
 
-    def test_without_a_tracked_list_the_path_rules_say_nothing(self):
+    def test_without_a_present_list_the_path_rules_say_nothing(self):
         findings = self.check(
             {f"{DECISIONS}/0001-a.md": record_text(binds=["nowhere/**"])},
-            tracked=())
+            present=())
 
         self.assertEqual(messages(findings), [])
+
+
+class WorkingTreeCheckTest(unittest.TestCase):
+    """``adr check`` against a tree, not against a handed-in list.
+
+    Every other case above passes ``present`` as a literal, which can
+    say nothing about what git answers. These write into a repository
+    and drive the command, because what is claimed is the join.
+    """
+
+    def setUp(self):
+        self.root = write_corpus({})
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / ".cairn").mkdir()
+        (self.root / ".cairn" / "cairn.yml").write_text(
+            "# the defaults, which is this corpus's layout\n",
+            encoding="utf-8")
+        self.git("init", "--quiet")
+
+    def git(self, *arguments: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "the records as they were")
+
+    def write(self, name: str, text: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def check(self) -> tuple[int, str]:
+        out, err = StringIO(), StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(["adr", "check"])
+        finally:
+            os.chdir(here)
+        return code, out.getvalue()
+
+    def test_a_record_binding_a_file_written_this_session_is_no_finding(
+            self):
+        self.commit()
+        self.write("doc/written.md", "# Written, never staged\n")
+        self.write(f"{DECISIONS}/0001-a.md",
+                   record_text(binds=["doc/written.md"]))
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_OK, output)
+        self.assertIn("no findings", output)
+
+    def test_a_record_binding_only_a_path_the_tree_has_lost_is_a_finding(
+            self):
+        self.write("doc/removed.md", "# Here for now\n")
+        self.write(f"{DECISIONS}/0001-a.md",
+                   record_text(binds=["doc/removed.md"]))
+        self.commit()
+        (self.root / "doc" / "removed.md").unlink()
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_FINDINGS, output)
+        self.assertIn("matches no file in the working tree", output)
+
+    def test_an_ignored_path_is_invisible_to_binds(self):
+        self.write(".gitignore", "build/\n")
+        self.write("build/generated.md", "# Rebuilt, never kept\n")
+        self.write(f"{DECISIONS}/0001-a.md",
+                   record_text(binds=["build/**"]))
+        self.commit()
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_FINDINGS, output)
+        self.assertIn("matches no file in the working tree", output)
 
 
 class CheckDerivedRuleTest(CorpusTestCase):
@@ -1246,10 +1331,10 @@ class TheFixtureProjectTest(unittest.TestCase):
 
     def test_the_fixture_project_s_records_are_well_formed(self):
         corpus = load_corpus(HERE)
-        tracked = tuple(path.as_posix()
-                        for path in tracked_files(HERE.root))
+        present = tuple(path.as_posix()
+                        for path in present_files(HERE.root))
 
-        findings = checking.check(corpus, tracked)
+        findings = checking.check(corpus, present)
 
         self.assertEqual([str(finding) for finding in findings], [])
 
@@ -1266,15 +1351,15 @@ class TheFixtureProjectTest(unittest.TestCase):
                     self.assertTrue(overlaps(glob, above))
 
     def test_every_glob_overlaps_a_file_it_matches(self):
-        tracked = tuple(path.as_posix()
-                        for path in tracked_files(HERE.root))
+        present = tuple(path.as_posix()
+                        for path in present_files(HERE.root))
         globs = {glob for record in load_corpus(HERE).ordered
                  for glob in record.binds}
 
         self.assertGreater(len(globs), 1)
         for glob in sorted(globs):
             with self.subTest(glob=glob):
-                found = [path for path in tracked if matches(glob, path)]
+                found = [path for path in present if matches(glob, path)]
                 self.assertTrue(found, f"{glob} matches nothing")
                 self.assertTrue(overlaps(glob, found[0]))
                 self.assertTrue(overlaps(

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -43,7 +44,7 @@ from cairn_lib.configuration import (  # noqa: E402
 )
 from cairn_lib.documents import parse, render  # noqa: E402
 from cairn_lib.exits import EXIT_OK  # noqa: E402
-from cairn_lib.repository import tracked_files  # noqa: E402
+from cairn_lib.repository import present_files  # noqa: E402
 
 # The fixture project this suite is run against: two slices, one edge
 # through a declared port, one trap, and the files for them to be about.
@@ -70,8 +71,8 @@ REGISTRIES = {
 
 # What a fixture's globs are matched against. A corpus without a git
 # repository under it can still be asked every rule that joins against
-# what is tracked.
-TRACKED = ("src/notes/note.dart", "src/notes/data/notes_table.dart",
+# the files a working tree holds.
+PRESENT = ("src/notes/note.dart", "src/notes/data/notes_table.dart",
            "src/sync/sync.dart", "src/sync/domain/record_kind.dart",
            "test/notes/note_test.dart", "test/sync/sync_test.dart",
            "doc/slices/notes/notes.md", "doc/slices/sync/sync.md",
@@ -256,7 +257,7 @@ class RegistryTestCase(unittest.TestCase):
     def architecture(self, files: dict[str, str],
                      registries: dict | None = None,
                      sources: dict[str, str] | None = None,
-                     tracked=()):
+                     present=()):
         root = write_registry(files, registries)
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         for name, text in (sources or {}).items():
@@ -264,15 +265,15 @@ class RegistryTestCase(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
         return load_architecture(Configuration.defaults(root),
-                                 tracked)
+                                 present)
 
-    def check(self, files: dict[str, str], tracked=TRACKED, **kwargs):
-        architecture = self.architecture(files, tracked=tracked, **kwargs)
-        return checking.check(architecture, tracked)
+    def check(self, files: dict[str, str], present=PRESENT, **kwargs):
+        architecture = self.architecture(files, present=present, **kwargs)
+        return checking.check(architecture, present)
 
-    def check_slice(self, tracked=TRACKED, sources=None, **overrides):
+    def check_slice(self, present=PRESENT, sources=None, **overrides):
         """The two-slice registry with one field of `notes` changed."""
-        return self.check(both_slices(**overrides), tracked,
+        return self.check(both_slices(**overrides), present,
                           sources=sources)
 
 
@@ -364,7 +365,7 @@ class CheckFileRulesTest(RegistryTestCase):
     def test_a_slice_with_no_page_beside_its_fields(self):
         findings = self.check(
             both_slices(),
-            tracked=tuple(path for path in TRACKED
+            present=tuple(path for path in PRESENT
                           if path != "doc/slices/notes/notes.md"))
 
         self.assertIn("no notes.md beside meta.yml",
@@ -452,7 +453,7 @@ class CheckFieldRulesTest(RegistryTestCase):
 
 class CheckCoverageRulesTest(RegistryTestCase):
 
-    def test_a_tracked_path_no_slice_owns(self):
+    def test_a_path_under_a_root_that_no_slice_owns(self):
         findings = self.check(
             {f"{REGISTRY}/notes/meta.yml": meta(NOTES)})
 
@@ -462,7 +463,7 @@ class CheckCoverageRulesTest(RegistryTestCase):
 
     def test_a_path_outside_every_root_is_not_its_business(self):
         findings = self.check(both_slices(),
-                              tracked=(*TRACKED, "tool/build.py"))
+                              present=(*PRESENT, "tool/build.py"))
 
         self.assertEqual(messages(findings), [])
 
@@ -529,7 +530,7 @@ class CheckPortRulesTest(RegistryTestCase):
              f"{REGISTRY}/sync/meta.yml": meta(
                  SYNC, owns=["src/com/a/**"],
                  doc=["doc/slices/sync/sync.md"])},
-            tracked=("src/com/a/RecordKind.kt", "doc/slices/notes/notes.md",
+            present=("src/com/a/RecordKind.kt", "doc/slices/notes/notes.md",
                      "doc/slices/sync/sync.md", "src/notes/note.kt",
                      "test/notes/note_test.dart"),
             sources={"src/notes/note.kt": "import com.a.RecordKind\n"})
@@ -546,7 +547,7 @@ class CheckPortRulesTest(RegistryTestCase):
              f"{REGISTRY}/sync/meta.yml": meta(
                  SYNC, owns=["src/com/a/**"],
                  doc=["doc/slices/sync/sync.md"])},
-            tracked=("src/com/a/SyncService.kt",
+            present=("src/com/a/SyncService.kt",
                      "doc/slices/notes/notes.md",
                      "doc/slices/sync/sync.md", "src/notes/note.kt",
                      "test/notes/note_test.dart"),
@@ -563,7 +564,7 @@ class CheckPortRulesTest(RegistryTestCase):
              f"{REGISTRY}/sync/meta.yml": meta(
                  SYNC, owns=["src/com/a/**"],
                  doc=["doc/slices/sync/sync.md"])},
-            tracked=("src/com/a/SyncService.kt",
+            present=("src/com/a/SyncService.kt",
                      "doc/slices/notes/notes.md",
                      "doc/slices/sync/sync.md", "src/notes/note.dart",
                      "test/notes/note_test.dart"),
@@ -782,11 +783,11 @@ KOTLIN_TRACKED = ("src/com/a/RecordKind.kt", "src/notes/note.kt",
 class CrossingTest(RegistryTestCase):
     """The scan itself: what counts as an import, and what it names."""
 
-    def crossings(self, sources, tracked=TRACKED, files=None, **kwargs):
+    def crossings(self, sources, present=PRESENT, files=None, **kwargs):
         architecture = self.architecture(files or both_slices(),
-                                         sources=sources, tracked=tracked,
+                                         sources=sources, present=present,
                                          **kwargs)
-        return imports.crossings(architecture, tracked)
+        return imports.crossings(architecture, present)
 
     def test_a_relative_import_resolves_against_its_own_directory(self):
         found = self.crossings({
@@ -819,7 +820,7 @@ class CrossingTest(RegistryTestCase):
             {"pkg/pubspec.yaml": "name: fixture\n",
              "pkg/lib/notes/note.dart":
                  "import 'package:fixture/sync/sync.dart';\n"},
-            tracked=PACKAGE_TRACKED, files=self.package_registry(),
+            present=PACKAGE_TRACKED, files=self.package_registry(),
             registries=PACKAGE_REGISTRIES)
 
         self.assertEqual([one.imported for one in found],
@@ -829,7 +830,7 @@ class CrossingTest(RegistryTestCase):
         found = self.crossings(
             {"pkg/lib/notes/note.dart":
                  "import 'package:fixture/sync/sync.dart';\n"},
-            tracked=PACKAGE_TRACKED, files=self.package_registry(),
+            present=PACKAGE_TRACKED, files=self.package_registry(),
             registries=PACKAGE_REGISTRIES)
 
         self.assertEqual(found, ())
@@ -837,7 +838,7 @@ class CrossingTest(RegistryTestCase):
     def test_a_kotlin_import_names_the_file_declaring_the_class(self):
         found = self.crossings({"src/notes/note.kt":
                                 "import com.a.RecordKind\n"},
-                               tracked=KOTLIN_TRACKED,
+                               present=KOTLIN_TRACKED,
                                files=self.kotlin_registry())
 
         self.assertEqual([one.imported for one in found],
@@ -847,7 +848,7 @@ class CrossingTest(RegistryTestCase):
         """Legal Kotlin this repository writes none of; reading it is
         what keeps it from being a silent miss."""
         found = self.crossings({"src/notes/note.kt": "import com.a.*\n"},
-                               tracked=KOTLIN_TRACKED,
+                               present=KOTLIN_TRACKED,
                                files=self.kotlin_registry())
 
         self.assertEqual([one.imported for one in found],
@@ -895,15 +896,16 @@ class CheckChildRulesTest(RegistryTestCase):
 
 class CheckDocRulesTest(RegistryTestCase):
 
-    def test_a_doc_path_that_is_not_tracked(self):
+    def test_a_doc_path_the_working_tree_has_not_got(self):
         findings = self.check_slice(
             doc=["doc/slices/notes/notes.md", "doc/moved.md"])
 
         self.assertEqual(rules(findings), ["docs"])
-        self.assertIn("is not a tracked file", messages(findings)[0])
+        self.assertIn("is not a file in the working tree",
+                      messages(findings)[0])
 
-    def test_without_a_tracked_list_the_joins_say_nothing(self):
-        findings = self.check_slice(tracked=(),
+    def test_without_a_present_list_the_joins_say_nothing(self):
+        findings = self.check_slice(present=(),
                                     doc=["doc/moved.md"],
                                     owns=["nowhere/**"])
 
@@ -923,12 +925,12 @@ class TrapTestCase(RegistryTestCase):
     def traps(self, body: str, path: str = TRAP_PAGE):
         architecture = self.architecture(
             {**both_slices(), path: self.page(body)},
-            tracked=(*TRACKED, path))
+            present=(*PRESENT, path))
         return architecture.traps
 
     def trap_findings(self, body: str, path: str = TRAP_PAGE):
         return self.check({**both_slices(), path: self.page(body)},
-                          tracked=(*TRACKED, path))
+                          present=(*PRESENT, path))
 
 
 class TrapLoadingTest(TrapTestCase):
@@ -961,7 +963,7 @@ class TrapLoadingTest(TrapTestCase):
 
     def test_a_block_in_an_excluded_directory_is_neither(self):
         # The task directory is spelled without an id on purpose: a
-        # tracked file naming one is a `task check` finding.
+        # file in the tree naming one is a `task check` finding.
         for path in ("doc/design-notes/a-note.md",
                      "doc/roadmap/tasks/a-task/30-plan.md"):
             with self.subTest(path=path):
@@ -996,15 +998,16 @@ class CheckTrapRulesTest(TrapTestCase):
 
         self.assertIn("unknown field 'severity'", messages(findings)[0])
 
-    def test_a_glob_that_matches_no_tracked_file(self):
+    def test_a_glob_that_matches_no_file_in_the_working_tree(self):
         findings = self.trap_findings(GONE)
 
-        self.assertIn("matches no tracked file", messages(findings)[0])
+        self.assertIn("matches no file in the working tree",
+                      messages(findings)[0])
 
     def test_a_block_with_no_heading_above_it(self):
         findings = self.check(
             {**both_slices(), TRAP_PAGE: WELL_FORMED_BLOCK},
-            tracked=(*TRACKED, TRAP_PAGE))
+            present=(*PRESENT, TRAP_PAGE))
 
         self.assertIn("no heading above the block", messages(findings)[0])
 
@@ -1018,6 +1021,105 @@ class CheckTrapRulesTest(TrapTestCase):
         findings = self.trap_findings(GONE)
 
         self.assertEqual(findings[0].path, f"{TRAP_PAGE}:5")
+
+
+class WorkingTreeCheckTest(unittest.TestCase):
+    """``arch check`` against a tree, not against a handed-in list.
+
+    Every case above passes ``present`` as a literal, which can say
+    nothing about what git answers. These build a repository, write into
+    it, and drive the command, because what is claimed is the join.
+    """
+
+    def setUp(self):
+        self.root = write_registry(both_slices())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / ".cairn").mkdir()
+        (self.root / ".cairn" / "cairn.yml").write_text(
+            "# the defaults, which is this registry's layout\n",
+            encoding="utf-8")
+        for name in ("doc/slices/notes/notes.md",
+                     "doc/slices/sync/sync.md"):
+            self.write(name, "# A slice\n")
+        for name in ("src/notes/note.dart", "src/sync/sync.dart"):
+            self.write(name, "// nothing imported\n")
+        self.git("init", "--quiet")
+
+    def git(self, *arguments: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.root), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "the registry as it was")
+
+    def write(self, name: str, text: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def check(self) -> tuple[int, str]:
+        out, err = StringIO(), StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(out), redirect_stderr(err):
+                code = main(["arch", "check"])
+        finally:
+            os.chdir(here)
+        return code, out.getvalue()
+
+    def test_the_registry_as_committed_is_no_finding(self):
+        self.commit()
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_OK, output)
+
+    def test_a_source_written_this_session_needs_a_slice_to_own_it(self):
+        self.commit()
+        self.write("src/loose/thing.dart", "// owned by nobody\n")
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_FINDINGS, output)
+        self.assertIn("no slice of the component registry owns this path",
+                      output)
+
+    def test_a_trap_in_a_page_written_this_session_is_read_and_checked(
+            self):
+        self.commit()
+        self.write(TRAP_PAGE, GONE)
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_FINDINGS, output)
+        self.assertIn("matches no file in the working tree", output)
+
+    def test_an_import_into_an_ignored_directory_is_not_a_crossing(self):
+        self.write(".gitignore", "src/_gen/\n")
+        self.write("src/_gen/thing.dart", "// rebuilt, never kept\n")
+        self.write("src/notes/note.dart",
+                   "import '../_gen/thing.dart';\n")
+        self.commit()
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_OK, output)
+
+    def test_the_same_generated_tree_unignored_is_a_path_nobody_owns(self):
+        self.write("src/_gen/thing.dart", "// rebuilt, never kept\n")
+        self.write("src/notes/note.dart",
+                   "import '../_gen/thing.dart';\n")
+        self.commit()
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_FINDINGS, output)
+        self.assertIn("src/_gen/thing.dart", output)
 
 
 class CommandTest(unittest.TestCase):
@@ -1080,12 +1182,12 @@ class TheFixtureProjectTest(unittest.TestCase):
     """
 
     def setUp(self):
-        self.tracked = tuple(path.as_posix()
-                             for path in tracked_files(HERE.root))
-        self.architecture = load_architecture(HERE, self.tracked)
+        self.present = tuple(path.as_posix()
+                             for path in present_files(HERE.root))
+        self.architecture = load_architecture(HERE, self.present)
 
     def test_both_registries_describe_what_is_there(self):
-        findings = checking.check(self.architecture, self.tracked)
+        findings = checking.check(self.architecture, self.present)
 
         self.assertEqual([str(finding) for finding in findings], [])
 
@@ -1096,18 +1198,18 @@ class TheFixtureProjectTest(unittest.TestCase):
                 with self.subTest(root=root):
                     self.assertTrue(
                         any(path.startswith(f"{root}/")
-                            for path in self.tracked),
-                        f"{root} holds nothing this repository tracks")
+                            for path in self.present),
+                        f"{root} holds no file of this repository's")
 
     def test_every_slice_carries_both_halves(self):
         self.assertEqual(len(self.architecture.slices), 2)
         for entry in self.architecture.slices:
             with self.subTest(slice=entry.path):
                 page = f"{entry.directory}/{entry.id}.md"
-                self.assertIn(page, self.tracked)
+                self.assertIn(page, self.present)
                 self.assertEqual(entry.doc[0], page)
 
-    def test_every_trap_this_repository_holds_binds_a_tracked_path(self):
+    def test_every_trap_this_repository_holds_binds_a_path_that_is_there(self):
         """Empty until D012 re-files them, and not vacuous even then.
 
         A trap binding a path that moved is a trap nobody is shown
@@ -1118,9 +1220,9 @@ class TheFixtureProjectTest(unittest.TestCase):
                 with self.subTest(trap=trap.location, glob=glob):
                     self.assertTrue(
                         any(matches(glob, path)
-                            for path in self.tracked),
+                            for path in self.present),
                         f"{trap.location}: binds '{glob}', which "
-                        f"matches nothing this repository tracks")
+                        f"matches no file that is there")
 
     def test_every_scanned_root_is_a_directory_this_repository_holds(self):
         """A root nothing matches would make the placement rule
@@ -1129,13 +1231,13 @@ class TheFixtureProjectTest(unittest.TestCase):
             with self.subTest(root=root):
                 self.assertTrue(
                     any(path.startswith(f"{root}/")
-                        for path in self.tracked),
-                    f"{root} holds nothing this repository tracks")
+                        for path in self.present),
+                    f"{root} holds no file of this repository's")
 
     def test_the_import_scan_reads_what_this_repository_writes(self):
         """A scan that found nothing would make both new rule groups
         vacuous, and every check over them silent."""
-        found = imports.crossings(self.architecture, self.tracked)
+        found = imports.crossings(self.architecture, self.present)
 
         self.assertGreater(len(found), 0)
         self.assertEqual({one.registry for one in found}, {"app"})
@@ -1143,7 +1245,7 @@ class TheFixtureProjectTest(unittest.TestCase):
     def test_no_declared_port_is_over_permission(self):
         """A notice leaves the exit code alone, so nothing else here
         would fail if one appeared."""
-        findings = checking.check(self.architecture, self.tracked)
+        findings = checking.check(self.architecture, self.present)
 
         self.assertEqual([str(one) for one in findings
                           if one.severity == checking.NOTICE], [])
@@ -1153,7 +1255,7 @@ class TheFixtureProjectTest(unittest.TestCase):
         broken port goes unnoticed: `ports` is what reports these."""
         for entry in self.architecture.slices:
             surface = ports.surface(self.architecture, entry,
-                                    frozenset(self.tracked))
+                                    frozenset(self.present))
             with self.subTest(slice=entry.path):
                 self.assertEqual(len(surface.resolvable),
                                  len(surface.named))

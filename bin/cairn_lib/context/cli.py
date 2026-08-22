@@ -32,7 +32,7 @@ from ..arch.loading import load_architecture
 from ..arch.model import Architecture
 from ..exits import EXIT_ERROR, EXIT_OK
 from ..provider import touching
-from ..repository import tracked_files
+from ..repository import present_files
 from .answer import answer
 from .rendering import lines, payload
 
@@ -70,10 +70,10 @@ def add_group(groups) -> None:
 
 def _run_context(arguments) -> int:
     configuration = arguments.configuration
-    tracked = tuple(path.as_posix()
-                    for path in tracked_files(configuration.root))
+    present = tuple(path.as_posix()
+                    for path in present_files(configuration.root))
     corpus = load_corpus(configuration)
-    architecture = load_architecture(configuration, tracked)
+    architecture = load_architecture(configuration, present)
     tasks = touching(configuration, arguments.path)
     answers = [answer(query, corpus, architecture, tasks.touching)
                for query in arguments.path]

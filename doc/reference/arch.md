@@ -19,9 +19,9 @@ bin/cairn arch --help
 ```
 
 No command takes a registry directory. The registries are this
-repository's, the check joins them against what git tracks here, and the
-conventions being enforced are this repository's own — the same reason
-`cairn adr` has no corpus argument.
+repository's, the check joins them against the files this working tree
+holds, and the conventions being enforced are this repository's own —
+the same reason `cairn adr` has no corpus argument.
 
 ## arch check
 
@@ -45,13 +45,13 @@ frontend/lib/notes/domain/label_service.dart:5: imports frontend/lib/sync/domain
 | `file`     | a `meta.yml` that will not parse, a directory in a registry that is not a slice, an id that disagrees with its directory, a slice with no prose page beside its fields |
 | `fields`   | a required field missing, a field the schema does not declare, a list shorter than the schema asks for, an entry of `may_depend_on` or `approved_exceptions` missing a required key or carrying an unknown one, an edge naming an unknown slice, this slice itself, or the same slice twice |
 | `owns`     | two slices claiming one path, and a child claiming a path outside its parent |
-| `coverage` | a tracked path under a declared root that no slice owns    |
+| `coverage` | a path under a declared root that no slice owns            |
 | `ports`    | a `via` or an `import` naming nothing that exists, a `via` naming a path the target slice does not own, a `from` that is not a path the slice owns |
 | `children` | a child depending on a slice its parent may not            |
-| `docs`     | a `doc` path that is not tracked                           |
+| `docs`     | a `doc` path the working tree has not got                  |
 | `imports`  | an import under a source root crossing a boundary `may_depend_on` does not permit and no `approved_exception` covers |
 | `unused`   | an `approved_exceptions` entry no import matches (error), and a `via` or an edge no import goes through (notice) |
-| `traps`    | a `trap:` block that will not parse, has no heading above it, carries no `binds` or an undeclared key, binds a glob matching no tracked file, or sits in a markdown file outside the scanned roots |
+| `traps`    | a `trap:` block that will not parse, has no heading above it, carries no `binds` or an undeclared key, binds a glob matching no file in the working tree, or sits in a markdown file outside the scanned roots |
 
 Nothing found prints `no findings` and exits `0`. Anything found prints
 the findings on stdout and one summary line on stderr, and exits `2` — a
@@ -83,8 +83,9 @@ broken line is never two findings.
 
 ### What the import scan reads
 
-Every tracked `.dart` file under `frontend/lib` and every tracked `.kt`
-file under `backend/src/main`, in whichever slice owns it. Language
+Every `.dart` file under `frontend/lib` and every `.kt` file under
+`backend/src/main` that the working tree holds, in whichever slice owns
+it. Language
 follows the file extension rather than a registry field, so a third
 component in either language is one `registries:` block in the schema
 and no code change.
@@ -115,13 +116,15 @@ start of a line. The KDoc in `account/KeyMaterial.kt` names
 `…auth.DeviceTokenAuthFilter`; without the anchor each would become an
 edge nobody wrote.
 
-**An untracked file.** The generated tree is ignored and rebuilt, so an
+**An ignored file.** The generated tree is ignored and rebuilt, so an
 import into `frontend/lib/_gen/**` would resolve to nothing. No source
-file writes one — codegen here is `part`, not `import`.
+file writes one — codegen here is `part`, not `import`. What carries
+that is git's own `--exclude-standard`, not a path list in the scanner:
+a file written this session is read, and an ignored one never is.
 
-**The test roots.** Both roots are owned — every tracked file belongs to
-exactly one slice — and the dependency rule covers the source roots
-only. The schema says why.
+**The test roots.** Both roots are owned — every file under either
+belongs to exactly one slice — and the dependency rule covers the
+source roots only. The schema says why.
 
 ### Why it started clean
 
@@ -144,9 +147,10 @@ frontend/lib/sync/domain/**                    a glob, matched as binds: is
 com.keepclone.backend.auth.DeviceDirectory     a class, resolved below
 ```
 
-A glob is matched against tracked paths with the same segment-aware
-matcher `adr for` uses, so `*` never crosses a `/` and `**` stands for
-any number of segments ([`adr.md`](adr.md#how-a-glob-is-matched)).
+A glob is matched against the paths that are there with the same
+segment-aware matcher `adr for` uses, so `*` never crosses a `/` and
+`**` stands for any number of segments
+([`adr.md`](adr.md#how-a-glob-is-matched)).
 
 A class is resolved against the files its target slice owns: the package
 becomes a path fragment, and the class is either a file named after it or
@@ -162,24 +166,25 @@ prose below it, written in the document its subject already has —
 is the format, and [`context`](context.md#how-a-trap-is-matched) is what
 reads it. It gets no group of its own for three reasons: it is an
 architecture record with `binds` globs, this check already joins globs
-against tracked files, and riding along puts the format in the
-pre-commit hook with everything else the registry is checked for.
+against the files that are there, and riding along puts the format in
+the pre-commit hook with everything else the registry is checked for.
 
 One rule is worth naming. **A `trap:` block outside the scanned roots is
 a finding, not a silent miss** — a trap nothing surfaces is the failure
-the whole format exists to prevent. So every tracked markdown file is
-read, not only the ones under the roots. The two exclusions the schema
-declares, task directories and design notes, are carved out of the
-question entirely: a block in either is neither a trap nor a finding,
-because both are working documents where the format is routinely quoted.
+the whole format exists to prevent. So every markdown file the working
+tree holds is read, not only the ones under the roots. The two
+exclusions the schema declares, task directories and design notes, are
+carved out of the question entirely: a block in either is neither a
+trap nor a finding, because both are working documents where the
+format is routinely quoted.
 
 Fences nest by length, so a three-backtick block inside a four-backtick
 fence is quoted rather than declared. Without that, every page
 explaining the format would register a trap nobody wrote.
 
 Over today's corpus this group reports nothing: every trap parses, is
-headed, sits under a scanned root, and binds a path the repository still
-tracks.
+headed, sits under a scanned root, and binds a path that is still
+there.
 
 ### The hook
 
@@ -307,9 +312,9 @@ rule is therefore checked against the vocabulary that ships.
 
 Its backstops run over this repository — the check finds nothing and
 raises no notice, the scan reads the imports that are there, every
-declared root holds tracked files, every slice carries both halves,
-every declared port names something, every trap binds a path this
-repository tracks, and the approved-exception count is asserted at two.
+declared root holds files, every slice carries both halves, every
+declared port names something, every trap binds a path that is there,
+and the approved-exception count is asserted at two.
 That last one is a ratchet rather than a fact: raising it means editing
 a test, which is where a decision to tolerate one more reach-through
 should have to be made.

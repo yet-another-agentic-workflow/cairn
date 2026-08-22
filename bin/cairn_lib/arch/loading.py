@@ -8,8 +8,8 @@ directory, every directory below it is a slice, and a slice is the
 The traps are the second half, and they hang off a schema of their own —
 a trap lives in the documentation rather than in a registry, so where to
 look is a different question with a different answer. Reading them needs
-the tracked file list, because a trap is looked for in what the
-repository holds rather than in what is lying in the working tree.
+the present file list, because a trap is looked for in the documents
+this working tree holds rather than in whatever a directory walk finds.
 
 A `meta.yml` that cannot be read does not stop the load. It is carried
 beside the slices as an :class:`Unreadable`, so ``check`` can report it
@@ -60,15 +60,16 @@ _TEST_ROOTS = "test_roots"
 
 
 def load_architecture(configuration: Configuration,
-                      tracked: Sequence[str] = ()) -> Architecture:
+                      present: Sequence[str] = ()) -> Architecture:
     """Read every registry the schema declares, their slices and the traps.
 
     Args:
         configuration: where both schemas are, and which repository the
             registries they declare are read from.
-        tracked: every path git tracks, repo-relative. Without it the
-            traps come back empty, the same way the rules in ``check``
-            that join against the file system say nothing without it.
+        present: every path the working tree holds, repo-relative.
+            Without it the traps come back empty, the same way the
+            rules in ``check`` that join against the file system say
+            nothing without it.
 
     Returns:
         An :class:`Architecture` carrying the registries in declaration
@@ -92,7 +93,7 @@ def load_architecture(configuration: Configuration,
     return Architecture(root=root, registries=registries,
                         slices=tuple(slices), vocabulary=vocabulary,
                         unreadable=tuple(unreadable),
-                        traps=load_traps(root, tracked, trap_format),
+                        traps=load_traps(root, present, trap_format),
                         trap_format=trap_format)
 
 

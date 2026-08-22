@@ -3,8 +3,8 @@
 A trap is a heading, a fenced ``yaml`` block carrying ``binds:``, and the
 prose below it — the format is
 ``doc/architecture/traps/schema.yml``. This module is the reader: it
-walks every tracked markdown file the format does not exclude, and hands
-back one :class:`Trap` per block it finds.
+walks every markdown file the working tree holds and the format does
+not exclude, and hands back one :class:`Trap` per block it finds.
 
 Two things make the walk more than a regular expression.
 
@@ -79,15 +79,15 @@ class _Fence:
         return self.info.strip().split(" ")[0].lower() == TRAP_INFO
 
 
-def load_traps(root: Path, tracked: Sequence[str],
+def load_traps(root: Path, present: Sequence[str],
                trap_format: TrapFormat) -> tuple[Trap, ...]:
     """Every ``trap:`` block the repository holds, in file order.
 
     Args:
         root: the repository root, the paths hang off it.
-        tracked: every path git tracks, repo-relative. Empty means no
-            traps, the same way the joins in ``check`` say nothing
-            without it.
+        present: every path the working tree holds, repo-relative.
+            Empty means no traps, the same way the joins in
+            ``check`` say nothing without it.
         trap_format: the vocabulary from the schema; its exclusions are
             what this does not read at all.
 
@@ -97,7 +97,7 @@ def load_traps(root: Path, tracked: Sequence[str],
         either is ``check``'s, not this module's.
     """
     found: list[Trap] = []
-    for path in tracked:
+    for path in present:
         if not path.endswith(MARKDOWN_SUFFIX) or trap_format.excludes(path):
             continue
         found.extend(_read(root, path))
@@ -107,9 +107,10 @@ def load_traps(root: Path, tracked: Sequence[str],
 def _read(root: Path, path: str) -> tuple[Trap, ...]:
     """One document's blocks; nothing, when it holds no marker.
 
-    A file git tracks but the working tree has not got — mid-rebase,
-    mid-checkout — is skipped rather than raised on, which is the same
-    tolerance the class resolver in ``checking.py`` already has.
+    A path that was listed and is no longer there — a checkout or a
+    rebase landing between the listing and the read — is skipped
+    rather than raised on, which is the same tolerance the class
+    resolver in ``checking.py`` already has.
     """
     try:
         text = (root / path).read_text(encoding="utf-8")

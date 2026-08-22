@@ -12,29 +12,30 @@ file       a meta.yml that will not read, a directory that is not a
 fields     what a slice must carry, must not carry, and what an entry
            of may_depend_on or approved_exceptions has to say
 owns       two slices claiming one path, and a child escaping its parent
-coverage   a tracked path under a root that no slice owns
+coverage   a path under a root that no slice owns
 ports      a via or an import naming nothing, or naming something the
            target slice does not own
 children   a child depending on a slice its parent may not
-docs       a doc path that is not tracked
+docs       a doc path the working tree has not got
 imports    an import crossing a boundary the registry does not permit
 unused     an approved_exceptions entry no import matches, and a via or
            an edge no import goes through
 traps      a trap: block that will not read, has no heading to name it,
-           binds nothing tracked, or sits where nothing looks for it
+           binds nothing that is there, or sits where nothing looks
+           for it
 ```
 
 **Traps ride along here rather than in a group of their own.** A trap is
 an architecture record with `binds:` globs, this check already joins
-globs against tracked files, and riding along puts the format in the
-pre-commit hook before `D012` writes the first entry.
+globs against the files the working tree holds, and riding along puts
+the format in the pre-commit hook before `D012` writes the first entry.
 
 The vocabulary comes from `doc/architecture/slices/schema.yml` and
 `doc/architecture/traps/schema.yml` rather than from constants here, so
 adding a field to either does not need a code change to stop this
 calling it unknown. What stays in code is the part a schema cannot
 express: what containment means, which claim wins when two match, and
-the joins against what git tracks.
+the joins against the files that are there.
 
 **The two directions are not the same failure.** An import the registry
 does not permit is drift and fails the commit. A port the code no longer
@@ -120,22 +121,22 @@ class _Reach:
 
 
 def check(architecture: Architecture,
-          tracked: Sequence[str] = ()) -> tuple[Finding, ...]:
+          present: Sequence[str] = ()) -> tuple[Finding, ...]:
     """Every rule the registries break, in file order.
 
     Args:
         architecture: the loaded registries, with the vocabulary they
             were read against.
-        tracked: every path the repository tracks, repo-relative. The
-            rules that join against the file system are skipped when it
-            is empty, because "nothing matches" is what an empty list
-            would say.
+        present: every path the working tree holds, repo-relative.
+            The rules that join against the file system are skipped
+            when it is empty, because "nothing matches" is what an
+            empty list would say.
 
     Returns:
         One finding per broken rule. Empty means both registries
         describe what is there.
     """
-    known = frozenset(str(path).replace("\\", "/") for path in tracked)
+    known = frozenset(str(path).replace("\\", "/") for path in present)
     findings = list(_unreadable(architecture))
     for entry in architecture.slices:
         findings.extend(_file_rules(entry, known))
@@ -154,7 +155,7 @@ def check(architecture: Architecture,
 
 
 def _reach(architecture: Architecture,
-           tracked: frozenset[str]) -> Mapping[tuple[str, str], _Reach]:
+           present: frozenset[str]) -> Mapping[tuple[str, str], _Reach]:
     """Every slice's declared ports, joined against the imports it writes.
 
     One join, two rules: the crossings no port covers are the `imports`
@@ -163,18 +164,18 @@ def _reach(architecture: Architecture,
     command from disagreeing about the same repository.
     """
     written: dict[tuple[str, str], list[Crossing]] = {}
-    for crossing in imports.crossings(architecture, tracked):
+    for crossing in imports.crossings(architecture, present):
         key = (crossing.registry, crossing.source)
         written.setdefault(key, []).append(crossing)
     return {entry.key: _slice_reach(architecture, entry,
-                                    written.get(entry.key, ()), tracked)
+                                    written.get(entry.key, ()), present)
             for entry in architecture.slices}
 
 
 def _slice_reach(architecture: Architecture, entry: Slice,
                  crossings: Sequence[Crossing],
-                 tracked: frozenset[str]) -> _Reach:
-    surface = ports.surface(architecture, entry, tracked)
+                 present: frozenset[str]) -> _Reach:
+    surface = ports.surface(architecture, entry, present)
     forbidden: list[Crossing] = []
     used: set[ports.Port] = set()
     for crossing in crossings:
@@ -280,7 +281,7 @@ def _unreadable(architecture: Architecture) -> Iterator[Finding]:
 
 
 def _file_rules(entry: Slice,
-                tracked: frozenset[str]) -> Iterator[Finding]:
+                present: frozenset[str]) -> Iterator[Finding]:
     """The id against its directory, and the page beside the fields."""
     directory = PurePosixPath(entry.directory).name
     if entry.id and entry.id != directory:
@@ -289,7 +290,7 @@ def _file_rules(entry: Slice,
                       f"'{directory}'; a slice is named by both")
         return
     page = f"{entry.directory}/{entry.id}.md"
-    if tracked and page not in tracked:
+    if present and page not in present:
         yield Finding(entry.path, "file",
                       f"no {entry.id}.md beside meta.yml; a slice is a "
                       f"folder holding the fields and the page, so the "
@@ -389,14 +390,14 @@ def _entry_fields(entry: Slice, field: str, named: str, written,
 
 
 def _owns_rules(architecture: Architecture, entry: Slice,
-                tracked: frozenset[str]) -> Iterator[Finding]:
+                present: frozenset[str]) -> Iterator[Finding]:
     """A child's claim has to lie inside its parent's."""
-    if not tracked:
+    if not present:
         return
     parent = architecture.parent(entry)
     if parent is None:
         return
-    for path in sorted(tracked):
+    for path in sorted(present):
         if not entry.claims(path) or parent.claims(path):
             continue
         yield Finding(entry.path, "owns",
@@ -406,17 +407,17 @@ def _owns_rules(architecture: Architecture, entry: Slice,
 
 
 def _coverage_rules(architecture: Architecture,
-                    tracked: frozenset[str]) -> Iterator[Finding]:
+                    present: frozenset[str]) -> Iterator[Finding]:
     """Every path under a root belongs to exactly one slice.
 
     Two slices matching one path is a conflict unless one of them is the
     other's ancestor: a child's claim narrows its parent's rather than
     colliding with it, and the deepest match owns the path.
     """
-    if not tracked:
+    if not present:
         return
     for registry in architecture.registries:
-        for path in sorted(path for path in tracked
+        for path in sorted(path for path in present
                            if registry.covers(path)):
             claimants = architecture.owning(path, registry.name)
             if not claimants:
@@ -436,26 +437,26 @@ def _unowned(registry: Registry, path: str) -> Finding:
 
 
 def _port_rules(architecture: Architecture, entry: Slice,
-                tracked: frozenset[str]) -> Iterator[Finding]:
+                present: frozenset[str]) -> Iterator[Finding]:
     """A port that names nothing, or names another slice's file."""
-    if not tracked:
+    if not present:
         return
     for dependency in entry.may_depend_on:
         target = architecture.slice(entry.registry, dependency.slice_id)
         for port in dependency.via:
             yield from _port(architecture, entry, target, port,
                              f"may_depend_on {dependency.slice_id}: via",
-                             tracked)
+                             present)
     for exception in entry.approved_exceptions:
         yield from _exception_port(architecture, entry, exception,
-                                   tracked)
+                                   present)
 
 
 def _exception_port(architecture: Architecture, entry: Slice,
                     exception: ApprovedException,
-                    tracked: frozenset[str]) -> Iterator[Finding]:
+                    present: frozenset[str]) -> Iterator[Finding]:
     yield from _port(architecture, entry, None, exception.imported,
-                     "approved_exceptions: import", tracked)
+                     "approved_exceptions: import", present)
     if exception.origin is None:
         return
     if not entry.claims(exception.origin):
@@ -467,14 +468,14 @@ def _exception_port(architecture: Architecture, entry: Slice,
 
 def _port(architecture: Architecture, entry: Slice, target: Slice | None,
           port: str, label: str,
-          tracked: frozenset[str]) -> Iterator[Finding]:
+          present: frozenset[str]) -> Iterator[Finding]:
     """One `via` or `import`, resolved against what the repository holds.
 
     ``target`` is the slice the port is expected to sit in, where the
     edge names one. An exception names no slice, so its import is only
     asked to exist.
     """
-    found = ports.resolve(architecture.root, target, port, tracked)
+    found = ports.resolve(architecture.root, target, port, present)
     if not found:
         yield Finding(entry.path, "ports",
                       f"{label}: '{port}' names nothing that exists")
@@ -507,17 +508,18 @@ def _child_rules(architecture: Architecture,
 
 
 def _doc_rules(entry: Slice,
-               tracked: frozenset[str]) -> Iterator[Finding]:
-    if not tracked:
+               present: frozenset[str]) -> Iterator[Finding]:
+    if not present:
         return
     for path in entry.doc:
-        if path not in tracked:
+        if path not in present:
             yield Finding(entry.path, "docs",
-                          f"doc: '{path}' is not a tracked file")
+                          f"doc: '{path}' is not a file in the "
+                          f"working tree")
 
 
 def _trap_rules(architecture: Architecture,
-                tracked: frozenset[str]) -> Iterator[Finding]:
+                present: frozenset[str]) -> Iterator[Finding]:
     """Can this trap still be found, and does it still bind anything?
 
     A trap is prose plus one binding, so there is little to break — and
@@ -537,7 +539,7 @@ def _trap_rules(architecture: Architecture,
                           "no heading above the block; the heading is "
                           "the trap's title, and where a reader is sent")
         yield from _trap_fields(trap, trap_format)
-        yield from _trap_binds(trap, tracked)
+        yield from _trap_binds(trap, present)
 
 
 def _misplaced(trap_format: TrapFormat) -> str:
@@ -562,10 +564,11 @@ def _trap_fields(trap: Trap,
 
 
 def _trap_binds(trap: Trap,
-                tracked: frozenset[str]) -> Iterator[Finding]:
-    if not tracked:
+                present: frozenset[str]) -> Iterator[Finding]:
+    if not present:
         return
     for glob in trap.binds:
-        if not any(matches(glob, path) for path in tracked):
+        if not any(matches(glob, path) for path in present):
             yield Finding(trap.location, "traps",
-                          f"binds: '{glob}' matches no tracked file")
+                          f"binds: '{glob}' matches no file in the "
+                          f"working tree")
