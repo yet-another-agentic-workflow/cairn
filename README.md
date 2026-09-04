@@ -45,8 +45,8 @@ repository holds:
 pip install pyyaml        # or: apt install python3-yaml
 ```
 
-There is nothing to build and nothing to register. What installation
-means here is putting the two names on the `PATH`, from the checkout:
+There is nothing to build. What installation means here is putting the
+two names on the `PATH`, from the checkout:
 
 ```sh
 ln -s "$PWD/bin/cairn"       ~/.local/bin/cairn
@@ -71,6 +71,29 @@ enough:
 
 An alias in `~/.bashrc` does neither of those for a git hook, a script
 or an agent session, which is where most of these commands actually run.
+
+**The skills are a second installation, and a separate one.** The two
+names above are what a person and a script run; the skills are what an
+agent follows, and a harness has to be told where they are. For Claude
+Code this checkout is itself a plugin marketplace — the manifest is
+`.claude-plugin/`, and the bash guard comes with it — so registering it
+once per machine and enabling it per project is the whole of it:
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install cairn@cairn --scope project   # from the project
+```
+
+Project scope writes the enablement into that repository's tracked
+`.claude/settings.json`, so every clone and every worktree of it
+inherits the skills with nothing further to run. They are read from
+`skills/` and `roady/skills/` in place, which makes `git pull` the
+upgrade here too, and they are reached under the plugin's name:
+`/cairn:task-create`, not `/task-create`.
+
+For a harness that is not Claude Code, `cairn skills install
+<directory>` links them wherever that harness reads — see
+[`doc/reference/skills.md`](doc/reference/skills.md#skills-install).
 
 ## The configuration
 

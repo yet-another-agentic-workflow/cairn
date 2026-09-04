@@ -1,0 +1,13 @@
+{
+  "name": "cairn",
+  "description": "cairn and roady: decisions, roadmap tasks, retros, and the bash guard",
+  "version": "0.1.0",
+  "author": {
+    "name": "Robert Heim",
+    "email": "robert@robert-heim.de"
+  },
+  "commands": [
+    "./skills/",
+    "./roady/skills/"
+  ]
+}

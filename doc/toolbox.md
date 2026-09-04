@@ -353,10 +353,11 @@ names, for a harness that discovers procedures by reading one. A link,
 not a copy: editing a skill here changes what every project that linked
 it reads, with nothing to re-run, and only adding or removing a skill
 needs this command again. It knows nothing about who reads the
-directory.
+directory. Claude Code does not need it: it reads the skills from this
+checkout as a plugin — see [Installation](../README.md#installation).
 
 ```sh
-bin/cairn skills install ~/.claude/skills
+bin/cairn skills install ~/.local/share/agents/skills
 ```
 
 ---

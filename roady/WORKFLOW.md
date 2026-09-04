@@ -12,17 +12,17 @@ second.
 | Command | Who | What it does | What it leaves | Where to run it | More |
 | --- | --- | --- | --- | --- | --- |
 | `git merge --ff-only main` | you | Brings the worktree level before any work starts | a worktree that can cut a branch accepting will land | the agent worktree, on its own branch | [Worktrees](#worktrees) |
-| `/task-create <idea>` | you → agent | Mints the id, writes the task and places it in a milestone | the skeleton **committed**; the fields the skill fills and the milestone's order **uncommitted**, until `task ready` | any worktree, any branch | [skill](skills/task-create.md) · [task new](doc/reference/task.md#task-new) · [task place](doc/reference/task.md#task-place) |
-| `/task-prepare <ID>` | you → agent | Closes the questions and writes the plan | a description and a plan on disk, **uncommitted** — your review gate | any worktree, any branch | [skill](skills/task-prepare.md) |
+| `/cairn:task-create <idea>` | you → agent | Mints the id, writes the task and places it in a milestone | the skeleton **committed**; the fields the skill fills and the milestone's order **uncommitted**, until `task ready` | any worktree, any branch | [skill](skills/task-create.md) · [task new](doc/reference/task.md#task-new) · [task place](doc/reference/task.md#task-place) |
+| `/cairn:task-prepare <ID>` | you → agent | Closes the questions and writes the plan | a description and a plan on disk, **uncommitted** — your review gate | any worktree, any branch | [skill](skills/task-prepare.md) |
 | `roady task ready <ID>` | you | Says you have read the plan | status `ready`, in the working set, committed | any worktree, any branch | [transitions](doc/reference/task.md#the-transition-commands) |
-| `/task-execute <ID>` | you → agent | Cuts `<type>/<ID>-<slug>` from `main` and does the work | a branch carrying the work, `40-log.md` and `50-result.md` written | **the worktree that will do it** | [skill](skills/task-execute.md) |
+| `/cairn:task-execute <ID>` | you → agent | Cuts `<type>/<ID>-<slug>` from `main` and does the work | a branch carrying the work, `40-log.md` and `50-result.md` written | **the worktree that will do it** | [skill](skills/task-execute.md) |
 | `roady task review <ID>` | agent | Puts the task up for review — the agent's own last act | status `review`, records committed; the board says there is something to look at | same worktree | [transitions](doc/reference/task.md#the-transition-commands) |
 | `git commit` | you | Commits the code, from the message the agent proposed | a clean tree, which accepting requires | same worktree, on the task's branch | — |
 | `roady task accept <ID>` | you | Merges, records, archives and tidies the branch | merged into `main`, archived, branch gone, worktree back on its own | same worktree, still on the task's branch | [task accept](doc/reference/task.md#task-accept) |
 | `git merge --ff-only main` | you | Brings the *other* worktrees level | worktrees ready for the next task | each other worktree | [Worktrees](#worktrees) |
 
 The first four rows touch only the store, so where you stand does not
-matter. From `/task-execute` the worktree is the point.
+matter. From `/cairn:task-execute` the worktree is the point.
 
 
 ## Worktrees

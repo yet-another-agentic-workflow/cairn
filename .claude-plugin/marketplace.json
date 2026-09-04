@@ -1,0 +1,15 @@
+{
+  "name": "cairn",
+  "description": "The procedures a cairn installation ships, packaged for Claude Code",
+  "owner": {
+    "name": "Robert Heim",
+    "email": "robert@robert-heim.de"
+  },
+  "plugins": [
+    {
+      "name": "cairn",
+      "source": "./",
+      "description": "The procedures this cairn installation ships, and the bash guard that goes with them"
+    }
+  ]
+}

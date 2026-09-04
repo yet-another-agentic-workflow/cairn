@@ -80,7 +80,7 @@ task-execute, task-prepare, task-split, task-update
 ## skills install
 
 ```sh
-bin/roady skills install ~/.claude/skills
+bin/roady skills install ~/.local/share/agents/skills
 ```
 
 Writes one `<name>/SKILL.md` link per skill into the given directory,
@@ -88,12 +88,12 @@ creating it if it is not there. A harness that discovers procedures by
 reading a directory then finds them all, under the names `list` prints.
 
 ```text
-task-create       ~/.claude/skills/task-create
-task-execute      ~/.claude/skills/task-execute
-task-prepare      ~/.claude/skills/task-prepare
-task-split        ~/.claude/skills/task-split
-task-update       ~/.claude/skills/task-update
-5 linked into ~/.claude/skills
+task-create       ~/.local/share/agents/skills/task-create
+task-execute      ~/.local/share/agents/skills/task-execute
+task-prepare      ~/.local/share/agents/skills/task-prepare
+task-split        ~/.local/share/agents/skills/task-split
+task-update       ~/.local/share/agents/skills/task-update
+5 linked into ~/.local/share/agents/skills
 ```
 
 **A link, not a copy.** Editing a skill here changes what every
@@ -112,5 +112,14 @@ command's own from a previous run.
 
 This is the only thing in this group that writes outside the records, and it
 writes only what the caller named. It knows nothing about who reads that
-directory — `~/.claude/skills` above is an example, not a default, and
-there is deliberately no default at all.
+directory — `~/.local/share/agents/skills` above is an example, not a
+default, and there is deliberately no default at all.
+
+**Claude Code does not need this command.** The cairn checkout these
+skills sit in is a plugin marketplace, and a project that enables the
+plugin reads `roady/skills/` where it is: see
+[Installation](../../../README.md#installation). Linking them into
+`~/.claude/skills` as well would put these procedures in front of every
+project on the machine, including the ones that track their work another
+way, and under the wrong names — the plugin reaches them as
+`/cairn:task-create`. Per-project scope is what the plugin is for.

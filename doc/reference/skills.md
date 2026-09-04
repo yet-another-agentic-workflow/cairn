@@ -73,7 +73,7 @@ design-sparring, workflow-retro
 ## skills install
 
 ```sh
-bin/cairn skills install ~/.claude/skills
+bin/cairn skills install ~/.local/share/agents/skills
 ```
 
 Writes one `<name>/SKILL.md` link per skill into the given directory,
@@ -81,10 +81,10 @@ creating it if it is not there. A harness that discovers procedures by
 reading a directory then finds them all, under the names `list` prints.
 
 ```text
-adr-audit         ~/.claude/skills/adr-audit
-design-sparring   ~/.claude/skills/design-sparring
-workflow-retro    ~/.claude/skills/workflow-retro
-3 linked into ~/.claude/skills
+adr-audit         ~/.local/share/agents/skills/adr-audit
+design-sparring   ~/.local/share/agents/skills/design-sparring
+workflow-retro    ~/.local/share/agents/skills/workflow-retro
+3 linked into ~/.local/share/agents/skills
 ```
 
 **A link, not a copy.** Editing a skill here changes what every
@@ -103,5 +103,14 @@ command's own from a previous run.
 
 This is the one thing in cairn that writes outside the records, and it
 writes only what the caller named. It knows nothing about who reads that
-directory — `~/.claude/skills` above is an example, not a default, and
-there is deliberately no default at all.
+directory — `~/.local/share/agents/skills` above is an example, not a
+default, and there is deliberately no default at all.
+
+**Claude Code does not need this command.** This checkout is a plugin
+marketplace, and a project that enables the plugin reads `skills/` and
+`roady/skills/` where they are: see
+[Installation](../../README.md#installation). Linking them into
+`~/.claude/skills` as well would put these procedures in front of every
+project on the machine, including the ones that work another way, and
+under the wrong names — the plugin reaches them as `/cairn:adr-audit`.
+Per-project scope is what the plugin is for.
