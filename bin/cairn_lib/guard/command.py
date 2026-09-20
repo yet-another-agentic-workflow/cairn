@@ -1,14 +1,18 @@
 """What a shell command would run, and where it would run it.
 
 The whole analysis is a pure function over a command string, the working
-directory the harness reported, and the repository root — no disk, no
-git, no environment. That is what lets the table of shapes in
+directory the harness reported, the repository root and the directories
+that repository pins its toolchain in — no disk, no git, no
+environment. That is what lets the table of shapes in
 ``bin/tests/test_guard.py`` be the specification.
 
 Three rules, and no fourth:
 
-    fvm      may run only with an effective working directory inside
-             frontend/, because the Flutter SDK pin lives there.
+    fvm      may run only with an effective working directory inside a
+             pin, because that is where the Flutter SDK pin lives.
+             Which directories those are is the project's answer,
+             ``toolchain.pins`` in its configuration; this module is
+             handed the list and never looks for it.
     flutter  may not run at all in command position, nor may ``dart``:
              the pin is not optional, and ``fvm flutter`` is one word
              ``fvm`` with ``flutter`` as its argument, so this never
@@ -33,11 +37,8 @@ import posixpath
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
-# The directory the Flutter toolchain is pinned in, under the root.
-FRONTEND = "frontend"
-
-# The program that must run from there, and the two that must not run
-# unpinned wherever they are.
+# The program that must run from a pinned directory, and the two that
+# must not run unpinned wherever they are.
 PINNED_PROGRAM = "fvm"
 UNPINNED_PROGRAMS = ("flutter", "dart")
 
@@ -145,6 +146,10 @@ class Violation:
             two need different sentences.
         directory: the effective working directory as the repository
             names it, or None when it could not be established.
+        pins: every directory the toolchain may run from, as the
+            repository names them, in the order it declared them. The
+            refusal names them all, because the one the correction
+            picked is not always the one the agent wanted.
         correction: the whole command to send instead, already relative
             to where the next call will start.
     """
@@ -152,18 +157,23 @@ class Violation:
     program: str
     pinned: bool
     directory: str | None
+    pins: tuple[str, ...]
     correction: str
 
 
-def inspect(command: str, cwd: str | None,
-            root: Path) -> Violation | None:
+def inspect(command: str, cwd: str | None, root: Path,
+            pins: tuple[Path, ...]) -> Violation | None:
     """The first thing in ``command`` that must not run, if there is one.
 
     Args:
         command: the shell command as the tool call spelled it.
         cwd: the working directory the harness reported, or None when it
             reported none.
-        root: the repository root, which ``frontend/`` hangs off.
+        root: the repository root, which a refusal names directories
+            against.
+        pins: the directories the toolchain may run from, absolute and
+            in the order the project declared them. The first is where
+            a correction sends a call that is in none of them.
 
     Returns:
         The violation to answer with, or None when nothing in the
@@ -178,7 +188,7 @@ def inspect(command: str, cwd: str | None,
         program = segment.program
         if program is not None:
             violation = _violation(segment, program, directory, root,
-                                   start)
+                                   start, pins)
             if violation is not None:
                 return violation
             if program.text == "cd":
@@ -207,52 +217,83 @@ def segments(command: str) -> tuple[Segment, ...]:
 
 def _violation(segment: Segment, program: Word,
                directory: PurePosixPath | None, root: Path,
-               start: PurePosixPath | None) -> Violation | None:
+               start: PurePosixPath | None,
+               pins: tuple[Path, ...]) -> Violation | None:
     """Whether this segment's program may run where it would run."""
     if program.text == PINNED_PROGRAM:
-        if _inside_frontend(directory, root):
+        if _pin_holding(directory, pins) is not None:
             return None
-        return Violation(program=program.text, pinned=True,
-                         directory=_named(directory, root),
-                         correction=_correction(segment, False, root,
-                                                start))
+        return _refused(segment, program, directory, root, start, pins,
+                        pinned=True)
     if program.text in UNPINNED_PROGRAMS:
-        return Violation(program=program.text, pinned=False,
-                         directory=_named(directory, root),
-                         correction=_correction(segment, True, root,
-                                                start))
+        return _refused(segment, program, directory, root, start, pins,
+                        pinned=False)
     return None
 
 
-def _correction(segment: Segment, insert_pin: bool, root: Path,
-                start: PurePosixPath | None) -> str:
+def _refused(segment: Segment, program: Word,
+             directory: PurePosixPath | None, root: Path,
+             start: PurePosixPath | None, pins: tuple[Path, ...],
+             pinned: bool) -> Violation:
+    """One refusal, with the command that would have been right."""
+    return Violation(
+        program=program.text,
+        pinned=pinned,
+        directory=_named(directory, root),
+        pins=tuple(_named(_posix(pin), root) for pin in pins),
+        correction=_correction(segment, not pinned, directory, start,
+                               pins),
+    )
+
+
+def _correction(segment: Segment, insert_pin: bool,
+                directory: PurePosixPath | None,
+                start: PurePosixPath | None,
+                pins: tuple[Path, ...]) -> str:
     """The command to send instead, from where the next call starts.
 
     The prefix follows the harness's working directory rather than the
     segment's, because that is where the agent will send this from: a
-    call already made from ``frontend/`` needs no ``cd``, and one made
-    from ``backend/`` needs a different one than from the root.
+    call already made from a pin needs no ``cd``, and one made from
+    ``backend/`` needs a different one than from the root.
     """
     command = segment.call
     if insert_pin:
         command = f"{PINNED_PROGRAM} {command}"
-    prefix = _reach_frontend(root, start)
+    prefix = _reach(_target(directory, start, pins), start)
     return command if prefix is None else f"cd {prefix} && {command}"
 
 
-def _reach_frontend(root: Path, start: PurePosixPath | None) -> str | None:
-    """How to get to ``frontend/`` from where the call was made.
+def _target(directory: PurePosixPath | None,
+            start: PurePosixPath | None,
+            pins: tuple[Path, ...]) -> PurePosixPath:
+    """Which pin the correction sends the call to.
+
+    The pin the command would already have run in — ``cd mobile &&
+    flutter test`` belongs in ``mobile/``, not wherever the list starts.
+    Failing that, the pin the shell is already standing in. Failing
+    that, the first the project declared: a call that names no package
+    has to be sent somewhere, and one runnable command beats a choice
+    the agent has to make before it can retry. The other pins are in
+    the refusal.
+    """
+    holding = _pin_holding(directory, pins) or _pin_holding(start, pins)
+    return _posix(holding if holding is not None else pins[0])
+
+
+def _reach(target: PurePosixPath,
+           start: PurePosixPath | None) -> str | None:
+    """How to get to ``target`` from where the call was made.
 
     Returns:
         The argument for ``cd``, or None when the call was already made
-        in ``frontend/`` itself.
+        in ``target`` itself.
     """
-    frontend = PurePosixPath(root.as_posix()) / FRONTEND
     if start is None:
-        return frontend.as_posix()
-    if start == frontend:
+        return target.as_posix()
+    if start == target:
         return None
-    return posixpath.relpath(frontend.as_posix(), start.as_posix())
+    return posixpath.relpath(target.as_posix(), start.as_posix())
 
 
 def _known_directory(cwd: str | None) -> PurePosixPath | None:
@@ -283,12 +324,25 @@ def _moved(directory: PurePosixPath | None,
     return PurePosixPath(posixpath.normpath(f"{directory}/{target}"))
 
 
-def _inside_frontend(directory: PurePosixPath | None, root: Path) -> bool:
-    """Whether the pin applies where this directory sits."""
+def _pin_holding(directory: PurePosixPath | None,
+                 pins: tuple[Path, ...]) -> Path | None:
+    """The pin this directory sits in, if it sits in one.
+
+    A directory that could not be established sits in none of them,
+    which is what makes doubt a refusal.
+    """
     if directory is None:
-        return False
-    frontend = PurePosixPath(root.as_posix()) / FRONTEND
-    return directory == frontend or frontend in directory.parents
+        return None
+    for pin in pins:
+        here = _posix(pin)
+        if directory == here or here in directory.parents:
+            return pin
+    return None
+
+
+def _posix(path: Path) -> PurePosixPath:
+    """A declared pin as this module compares directories."""
+    return PurePosixPath(path.as_posix())
 
 
 def _named(directory: PurePosixPath | None, root: Path) -> str | None:

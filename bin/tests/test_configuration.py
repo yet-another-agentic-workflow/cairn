@@ -125,6 +125,27 @@ class DefaultsTest(ConfigurationTestCase):
         self.assertEqual("roady", found.roadmap_provider)
         self.assertEqual(found.root / "plan", found.roadmap_store)
 
+    def test_an_undeclared_toolchain_is_pinned_where_flutter_pins_it(self):
+        found = self.configuration()
+
+        self.assertEqual((found.root / "frontend", found.root / "mobile"),
+                         found.toolchain_pins)
+
+    def test_a_project_pins_its_toolchain_where_it_says(self):
+        found = self.configuration(
+            "toolchain:\n  pins:\n    - app\n    - packages/design\n")
+
+        self.assertEqual((found.root / "app",
+                          found.root / "packages" / "design"),
+                         found.toolchain_pins)
+
+    def test_the_order_of_the_pins_is_the_order_declared(self):
+        """The first is what a refusal suggests, so it is not sorted."""
+        found = self.configuration(
+            "toolchain:\n  pins:\n    - mobile\n    - frontend\n")
+
+        self.assertEqual(found.root / "mobile", found.toolchain_pins[0])
+
     def test_a_project_that_records_no_friction_has_no_store(self):
         """The one path with no default: absent means unset, not
         a directory nobody created."""
@@ -206,6 +227,21 @@ class RefusalTest(ConfigurationTestCase):
             load(outside)
 
         self.assertIn(CONFIGURATION_FILE, str(raised.exception))
+
+    def test_a_single_pin_written_as_one_string_is_refused(self):
+        with self.assertRaises(ConfigurationError) as raised:
+            self.configuration("toolchain:\n  pins: frontend\n")
+
+        self.assertIn("toolchain.pins", str(raised.exception))
+        self.assertIn("list", str(raised.exception))
+
+    def test_an_empty_pin_list_is_refused(self):
+        """Nowhere to run is not a rule; a project that wants no guard
+        removes the hook."""
+        with self.assertRaises(ConfigurationError) as raised:
+            self.configuration("toolchain:\n  pins: []\n")
+
+        self.assertIn("toolchain.pins", str(raised.exception))
 
     def test_a_path_declared_as_a_number_is_refused(self):
         with self.assertRaises(ConfigurationError) as raised:

@@ -123,6 +123,11 @@ architecture:
   slices: doc/architecture/slices/schema.yml
   traps:  doc/architecture/traps/schema.yml
 
+toolchain:
+  pins:                   # where a pinned toolchain runs; order means
+    - frontend            # something, see doc/reference/guard.md
+    - mobile
+
 roadmap:
   provider: roady
   store:    doc/roadmap
@@ -140,6 +145,11 @@ The file says where a corpus *starts*, never what it holds. The slice
 registries name their own directories inside the architecture schema and
 the record file names are globs in `adr/loading.py`; neither is a key
 here.
+
+`toolchain.pins` is the one key that is a list, and the one whose order
+is read: `guard bash` refuses a Flutter call outside those directories,
+and the first of them is where a refusal sends a call that names no
+package.
 
 `friction.store` is the one path that points **outside** the repository
 by design: several worktrees share one project's inbox, so a store in
@@ -198,7 +208,8 @@ git config core.hooksPath .githooks
 ## The tool hook
 
 `guard bash` runs before every Bash call an agent makes, and refuses one
-that would run a pinned toolchain outside its directory. It answers a
+that would run a pinned toolchain outside the directories the project
+pins it in. It answers a
 `PreToolUse` payload on stdin and prints a refusal naming the command to
 send instead, so the agent corrects itself. What is refused, what
 passes, and what the guard cannot see is in

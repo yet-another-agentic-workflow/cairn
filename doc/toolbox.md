@@ -59,7 +59,9 @@ the repository holds.
 [`doc/guard.md`](reference/guard.md)
 
 Claude Code runs this before every Bash call an agent makes. It refuses
-`fvm` outside `frontend/`, and `flutter` or `dart` unpinned anywhere, and
+`fvm` outside the directories the project pins its toolchain in —
+`frontend/` and `mobile/` unless `toolchain.pins` in `.cairn/cairn.yml`
+says otherwise — and `flutter` or `dart` unpinned anywhere, and
 every refusal carries the command to send instead — so an agent that
 reads the refusal corrects itself in one turn instead of retrying. Doubt
 counts as a refusal: `cd $TARGET` in front of `fvm` leaves the directory

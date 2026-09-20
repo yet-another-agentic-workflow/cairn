@@ -1,8 +1,9 @@
 """Tests for the guard group: what it refuses, and what it lets past.
 
 ``inspect`` is a pure function over a command string, a working
-directory and a repository root, so the table below is the guard's
-specification and needs no repository, no shell and no harness.
+directory, a repository root and the directories that repository pins
+its toolchain in, so the table below is the guard's specification and
+needs no repository, no shell and no harness.
 
 The second half drives the command end to end, because the contract
 with the harness is a shape on stdin and a shape on stdout, and neither
@@ -26,13 +27,19 @@ from cairn_lib.guard.payload import read_request  # noqa: E402
 
 ROOT = Path("/repo")
 FRONTEND = "/repo/frontend"
+MOBILE = "/repo/mobile"
 DEEP = "/repo/frontend/lib/notes"
 BACKEND = "/repo/backend"
 
+# What a project gets when it declares no ``toolchain.pins``, which is
+# what most of the table below is written against.
+PINS = (ROOT / "frontend", ROOT / "mobile")
 
-def refusal(command: str, cwd: str | None = str(ROOT)):
+
+def refusal(command: str, cwd: str | None = str(ROOT),
+            pins: tuple[Path, ...] = PINS):
     """``inspect`` in this repository's shape, for one command."""
-    return inspect(command, cwd, ROOT)
+    return inspect(command, cwd, ROOT, pins)
 
 
 class FvmOutsideFrontendTest(unittest.TestCase):
@@ -178,6 +185,70 @@ class UnpinnedToolchainTest(unittest.TestCase):
     def test_flutter_later_in_a_chain_is_still_found(self):
         self.assertIsNotNone(
             refusal("cd frontend && echo starting && flutter test"))
+
+
+class SeveralPinsTest(unittest.TestCase):
+    """A project that pins more than one package.
+
+    The list is the project's answer — ``toolchain.pins`` — and its
+    order decides only one thing: where a call that names no package is
+    sent.
+    """
+
+    ONLY_FRONTEND = (ROOT / "frontend",)
+    MOBILE_FIRST = (ROOT / "mobile", ROOT / "frontend")
+
+    def test_fvm_from_a_second_pin_passes(self):
+        self.assertIsNone(refusal("fvm flutter test", MOBILE))
+
+    def test_fvm_from_below_a_second_pin_passes(self):
+        self.assertIsNone(
+            refusal("fvm flutter test", f"{MOBILE}/lib/notes"))
+
+    def test_a_directory_the_project_does_not_pin_is_refused(self):
+        violation = refusal("fvm flutter test", MOBILE,
+                            pins=self.ONLY_FRONTEND)
+
+        self.assertIsNotNone(violation)
+        self.assertEqual("mobile/", violation.directory)
+
+    def test_the_refusal_names_every_pin_in_order(self):
+        violation = refusal("fvm flutter test")
+
+        self.assertEqual(("frontend/", "mobile/"), violation.pins)
+
+    def test_the_correction_keeps_the_pin_the_call_was_headed_for(self):
+        violation = refusal("cd mobile && flutter test")
+
+        self.assertEqual("cd mobile && fvm flutter test",
+                         violation.correction)
+
+    def test_a_call_inside_a_pin_is_corrected_where_it_stands(self):
+        violation = refusal("flutter test", MOBILE)
+
+        self.assertEqual("fvm flutter test", violation.correction)
+
+    def test_a_call_naming_no_pin_is_sent_to_the_first_declared(self):
+        violation = refusal("flutter test")
+
+        self.assertEqual("cd frontend && fvm flutter test",
+                         violation.correction)
+
+    def test_the_first_declared_is_the_project_order_not_the_alphabet(self):
+        violation = refusal("flutter test", pins=self.MOBILE_FIRST)
+
+        self.assertEqual("cd mobile && fvm flutter test",
+                         violation.correction)
+
+    def test_an_unknown_directory_still_reaches_a_pin_absolutely(self):
+        violation = refusal("flutter test", None)
+
+        self.assertEqual(f"cd {FRONTEND} && fvm flutter test",
+                         violation.correction)
+
+    def test_a_repository_pinned_at_its_root_passes_there(self):
+        self.assertIsNone(
+            refusal("fvm flutter test", str(ROOT), pins=(ROOT,)))
 
 
 class PrefixWordTest(unittest.TestCase):
@@ -363,6 +434,13 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual("", printed)
 
+    def test_the_reason_names_the_pins_this_project_declares(self):
+        _, printed = answer(call("fvm flutter test", str(Path.cwd())))
+        reason = json.loads(printed)["hookSpecificOutput"][
+            "permissionDecisionReason"]
+
+        self.assertIn("frontend/ or mobile/", reason)
+
     def test_it_never_exits_non_zero(self):
         for payload in (call("fvm flutter test"), call("ls"), "",
                         "{}", "null"):
@@ -393,16 +471,17 @@ class ThisRepositoryTest(unittest.TestCase):
                          CONFIGURATION_FILE).is_file())
 
     def test_the_documented_commands_are_the_ones_that_pass(self):
-        from cairn_lib.configuration import discover_root
+        from cairn_lib.configuration import discover_root, load
 
         root = str(discover_root(Path(__file__)))
+        pins = load(Path(root)).toolchain_pins
         for command in ("cd frontend && fvm dart format .",
                         "cd frontend && fvm flutter analyze",
                         "cd frontend && fvm flutter test",
                         "cd backend  && ./gradlew test"):
             with self.subTest(command=command):
                 self.assertIsNone(
-                    inspect(command, root, Path(root)))
+                    inspect(command, root, Path(root), pins))
 
 
 if __name__ == "__main__":

@@ -26,9 +26,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ..configuration import discover_root
+from ..configuration import Configuration, discover_root, load
+from ..errors import CairnError
 from ..exits import EXIT_OK
-from .command import FRONTEND, Violation, inspect
+from .command import Violation, inspect
 from .payload import deny, read_request
 
 __all__ = ["add_group", "reason_for"]
@@ -70,8 +71,9 @@ def _run_bash(arguments) -> int:
         request = read_request(sys.stdin)
         if request is None:
             return EXIT_OK
-        violation = inspect(request.command, request.cwd,
-                            discover_root(Path.cwd()))
+        root = discover_root(Path.cwd())
+        violation = inspect(request.command, request.cwd, root,
+                            _pins(root))
         if violation is not None:
             print(deny(reason_for(violation)))
     except Exception:  # noqa: BLE001  (see the docstring)
@@ -79,16 +81,40 @@ def _run_bash(arguments) -> int:
     return EXIT_OK
 
 
+def _pins(root: Path) -> tuple[Path, ...]:
+    """Where this repository pins its toolchain.
+
+    A configuration that will not parse must not turn the guard off:
+    guarding against the default directories is worth more than
+    guarding against none, and this is the one command that may not
+    report an error — it answers a tool call, not a person. Every other
+    command says what is wrong with the file, loudly, the next time one
+    is run.
+    """
+    try:
+        return load(root).toolchain_pins
+    except CairnError:
+        return Configuration.defaults(root).toolchain_pins
+
+
 def _why(violation: Violation) -> str:
     """The sentence naming what is wrong with this call."""
     if not violation.pinned:
         return (f"{violation.program} runs through fvm, never as an OS "
                 f"installation.")
+    where = _listed(violation.pins)
     if violation.directory is None:
-        return (f"fvm runs only from {FRONTEND}/, and this command's "
+        return (f"fvm runs only from {where}, and this command's "
                 f"working directory cannot be established.")
-    return (f"fvm runs only from {FRONTEND}/; this command would run "
+    return (f"fvm runs only from {where}; this command would run "
             f"it in {violation.directory}.")
+
+
+def _listed(pins: tuple[str, ...]) -> str:
+    """The pinned directories, as a sentence names a set of them."""
+    if len(pins) == 1:
+        return pins[0]
+    return f"{', '.join(pins[:-1])} or {pins[-1]}"
 
 
 def _add_bash_command(commands) -> None:
@@ -97,8 +123,8 @@ def _add_bash_command(commands) -> None:
         help="refuse a Bash call that runs the Flutter toolchain "
              "outside its pin",
         description="Read a PreToolUse payload on stdin. Prints a deny "
-                    "object when the call would run fvm outside "
-                    "frontend/, or flutter or dart without fvm; prints "
-                    "nothing otherwise.",
+                    "object when the call would run fvm outside the "
+                    "directories toolchain.pins names, or flutter or "
+                    "dart without fvm; prints nothing otherwise.",
     )
     parser.set_defaults(run=_run_bash, reads_records=False)

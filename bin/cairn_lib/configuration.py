@@ -44,6 +44,16 @@ inside the tree would either silo per worktree or have to be tracked.
 It has no default. A project that records no friction leaves it unset
 and the friction commands say so, rather than inventing a directory
 whose absence would look like an empty inbox.
+
+``toolchain.pins`` names the directories a pinned toolchain runs from —
+where ``.fvmrc`` and the SDK it names live — and is what ``guard bash``
+compares a Bash call against. It is the one key that is a list, because
+a project pins per package and may hold two; and the one whose **order
+means something**, because the first is what a refusal suggests when the
+call itself names none of them. It is declared here rather than
+discovered on disk for the reason every other location is: the guard
+answers before every Bash call, and a scope that moved when a stray
+marker file appeared would be a scope no commit records.
 """
 
 from __future__ import annotations
@@ -78,6 +88,9 @@ DEFAULTS = {
     "architecture": {
         "slices": "doc/architecture/slices/schema.yml",
         "traps": "doc/architecture/traps/schema.yml",
+    },
+    "toolchain": {
+        "pins": ["frontend", "mobile"],
     },
     "roadmap": {
         "provider": ROADY,
@@ -115,6 +128,7 @@ class Configuration:
     principles: Path
     slices: Path
     traps: Path
+    toolchain_pins: tuple[Path, ...]
     roadmap_provider: str
     roadmap_store: Path
     friction_store: Path | None
@@ -162,7 +176,8 @@ class Configuration:
                 schema does not declare.
 
         Raises:
-            ConfigurationError: a value is not a string, or the roadmap
+            ConfigurationError: a value is not a string, the toolchain
+                pins are not a non-empty list of them, or the roadmap
                 provider is one this version does not know.
         """
         root = root.resolve()
@@ -190,6 +205,9 @@ class Configuration:
             principles=resolved("records", "principles"),
             slices=resolved("architecture", "slices"),
             traps=resolved("architecture", "traps"),
+            toolchain_pins=_resolve_each(
+                root, _value(document, "toolchain", "pins"),
+                "toolchain.pins"),
             roadmap_provider=provider,
             roadmap_store=resolved("roadmap", "store"),
             friction_store=optional("friction", "store"),
@@ -285,6 +303,22 @@ def _value(document: dict, section: str, key: str):
     declared = document.get(section) or {}
     value = declared.get(key) if isinstance(declared, dict) else None
     return DEFAULTS[section][key] if value is None else value
+
+
+def _resolve_each(root: Path, value, name: str) -> tuple[Path, ...]:
+    """One declared list of paths, resolved in the order it was written.
+
+    Empty is refused rather than read as "no directory is pinned": a
+    guard with nothing to compare against would refuse every call with
+    a sentence naming nowhere, and a project that wants no guard removes
+    the hook instead.
+    """
+    if not isinstance(value, list) or not value:
+        raise ConfigurationError(
+            f"{name} is {value!r}; a non-empty list of paths was "
+            f"expected"
+        )
+    return tuple(_resolve(root, item, name) for item in value)
 
 
 def _resolve(root: Path, value, name: str) -> Path:
