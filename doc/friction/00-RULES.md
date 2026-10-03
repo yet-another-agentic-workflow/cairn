@@ -68,6 +68,11 @@ An agent required to file something finds something, and an inbox of
 manufactured items is worse than an empty one — it makes the recurring
 item harder to see, which is the only thing the inbox is for.
 
+A plan, brief or description that turns out wrong about the code is not
+friction: it was written knowing less than the executor knows, and
+correcting it in the log is the work. Report it only when the workflow
+made the error hard to see or costly to fix.
+
 **Every session that ran a skill says in chat which it was**: either
 `friction: none`, or the path it wrote. That line is the prompt for the
 next pass; if it stops being said, that is itself friction.

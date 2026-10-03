@@ -9,7 +9,7 @@ description: >
 
 # Execute Task Skill
 
-Version: **2.1**
+Version: **2.2**
 
 Turn a prepared task into a reviewable change.
 
@@ -84,6 +84,15 @@ never:
   - widen the scope the plan drew
 ```
 
+### Under a lead
+
+When a lead session launched you, its brief may take over steps of this
+skill: the status changes, `roady task review`, which files to read, and
+the commit — the commit only when the session was given permission to
+commit. Follow the brief where it says so, name each step it took over
+in `50-result.md`, and escalate to the lead what you would otherwise
+escalate to the maintainer.
+
 ---
 
 ## 1. Start
@@ -111,7 +120,9 @@ three things: a hit the tree already had is never yours to explain, a
 failure that predates the branch is not a symptom of your change, and a
 line whose output already contradicts its own expectation is caught now
 rather than after the work. That last one is a preparation defect —
-escalate it rather than repairing the line yourself.
+escalate it rather than repairing the line yourself. The baseline runs
+to its end before the first edit; only the final validation run goes to
+the background.
 
 Generated output the checkout ignores is not part of the change:
 regenerating it to make the branch compile crosses no boundary and
@@ -141,6 +152,11 @@ Follow the plan's checklist. Stay inside its Boundaries — they were settled
 with the user during preparation and are not yours to renegotiate. If the
 work cannot be done inside them, stop and say so rather than stepping over
 them quietly.
+
+Files to Modify is the plan's forecast, not a boundary. A file the change
+needs that the list missed — a caller, a stub, a doc the change makes
+false — is edited and named in the log; only the Boundaries forbid a
+file.
 
 ---
 

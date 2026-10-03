@@ -9,7 +9,7 @@ description: >
 
 # Update Task Skill
 
-Version: **2.1**
+Version: **2.2**
 
 Keep a task honest when the understanding of it changes — and keep the
 tasks around it consistent with that change.
@@ -95,7 +95,9 @@ nothing.
 ## 2. Preserve the reasoning
 
 Do not silently replace what a task used to mean. Keep the previous context
-where it still explains something, and say what changed. Project decisions
+where it still explains something, and say what changed. The directory's
+slug stays as minted when the title changes; a task is reached by its id.
+Project decisions
 belong in `doc/adr/`, not in a task's history.
 
 ---

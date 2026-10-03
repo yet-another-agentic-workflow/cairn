@@ -9,7 +9,7 @@ description: >
 
 # Prepare Task Skill
 
-Version: **2.1**
+Version: **2.2**
 
 Take a task from `backlog` to `ready`: enough context that an execution
 agent can start without rediscovering the intent, and tight enough that it
@@ -37,6 +37,16 @@ expects: status is 'backlog'
 may:      [edit the task's own files, ask the user, read anything]
 must_not: [modify source code, implement the task, decide architecture alone]
 ```
+
+A probe written, run and deleted inside the session, never committed, is
+reading the code, not modifying it.
+
+### Under a lead
+
+Under a lead, the maintainer is not in the session. Close each open
+question with the best-grounded default, list it under `## Open to veto`
+at the top of `30-plan.md`, and run `roady task ready` only if the brief
+says so.
 
 ---
 
