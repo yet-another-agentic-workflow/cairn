@@ -930,6 +930,17 @@ def rust_slices(**overrides) -> dict[str, str]:
             f"{REGISTRY}/crypto/meta.yml": meta(CRYPTO)}
 
 
+# A workspace between `app` and `core`'s, mapping `crypto` to a crate
+# nobody wrote: `app` reaches `crypto` only if this one passes it over.
+INNER = "core/crates/Cargo.toml"
+
+
+def inner_workspace(config: str) -> str:
+    """The inner workspace's manifest, with ``config`` under it."""
+    return (f"[workspace]\n{config}\n\n[workspace.dependencies]\n"
+            'crypto = { path = "elsewhere" }\n')
+
+
 class CargoCrossingTest(RegistryTestCase):
     """A Rust crossing: a manifest's dependency on another slice's crate,
     reaching the file a Rust `via` names."""
@@ -1183,6 +1194,61 @@ class CargoCrossingTest(RegistryTestCase):
                    WORKSPACE.replace("members = [\"crates/*\"]\n",
                                      'members = ["crates/*"]\n'
                                      'exclude = ["crates/ap"]\n')})
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def past_inner(self, config: str) -> list[str]:
+        """What `app` reaches under an inner workspace with ``config``.
+
+        `core/crates` maps `crypto` nowhere, so `crypto`'s root is
+        reached only when that workspace excludes `app` and the search
+        goes on to `core`.
+        """
+        return self.reached(DEPENDS_ON_CRYPTO,
+                            extra={INNER: inner_workspace(config)},
+                            present=(*RUST_TRACKED, INNER))
+
+    def test_an_exclude_naming_the_members_manifest_excludes_it(self):
+        """Cargo tests the path of the member's `Cargo.toml`, not of its
+        directory."""
+        reached = self.past_inner('exclude = ["app/Cargo.toml"]')
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_dot_and_a_trailing_slash_in_an_exclude_name_nothing(self):
+        """Neither is a path component, so `./app/` is `app`."""
+        reached = self.past_inner('exclude = ["./app/"]')
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_member_entry_through_dot_dot_does_not_name_the_member(self):
+        """Cargo keeps `..` as written: `app/../app` is not above
+        `app/Cargo.toml`, so the exclude stands."""
+        reached = self.past_inner(
+            'members = ["app/../app"]\nexclude = ["app"]')
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_an_absolute_exclude_names_the_resolved_directory_it_spells(
+            self):
+        """Joined to the root, an absolute entry stands for itself, and
+        Cargo holds the member's path resolved: the repository is read
+        here through a link, and the entry spells where it leads."""
+        present = (*RUST_TRACKED, INNER)
+        written = self.architecture(
+            rust_slices(), registries=RUST_REGISTRIES,
+            sources={**RUST_SOURCES, APP_MANIFEST: DEPENDS_ON_CRYPTO})
+        link = Path(tempfile.mkdtemp()) / "repository"
+        self.addCleanup(shutil.rmtree, link.parent, ignore_errors=True)
+        link.symlink_to(written.root.resolve())
+        app = written.root.resolve() / "core/crates/app"
+        (link / INNER).write_text(inner_workspace(f'exclude = ["{app}"]'),
+                                  encoding="utf-8")
+        architecture = load_architecture(Configuration.defaults(link),
+                                         present)
+
+        reached = [one.imported
+                   for one in imports.crossings(architecture, present)]
 
         self.assertEqual(reached, [CRYPTO_ROOT])
 

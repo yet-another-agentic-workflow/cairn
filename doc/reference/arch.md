@@ -107,7 +107,15 @@ cargo   a `Cargo.toml`, read with `tomllib`. Each `path` or
         nearest listed ancestor `Cargo.toml` declaring a `[workspace]`
         that does not exclude the crate, since Cargo passes over one
         that does — which may lie outside every source root. A version,
-        `git` or registry dependency names nothing here
+        `git` or registry dependency names nothing here.
+        Excluded is Cargo's `is_excluded`: some `exclude` entry, joined
+        to the workspace's directory, is the crate's `Cargo.toml` or a
+        directory above it, and no `members` entry is. The path tested
+        is the manifest file's, so `x/Cargo.toml` excludes `x`. It is
+        compared component by component: a `.` or a trailing `/` counts
+        for nothing, a `..` stays as written (`x/../x` does not name
+        `x`), an absolute entry stands for itself against the resolved
+        repository, and a glob is not expanded
 ```
 
 An import inside its own slice is not a crossing and is not recorded:

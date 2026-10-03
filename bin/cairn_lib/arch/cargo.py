@@ -132,7 +132,10 @@ def dependencies(root: Path, manifest: str,
     """Every counted dependency of one manifest on a crate this tree holds.
 
     Args:
-        root: the repository root every path is relative to.
+        root: the repository root every path is relative to, resolved
+            as the configuration holds it: Cargo holds a member's path
+            resolved, and an absolute `exclude` entry is compared with
+            the path under this root as written.
         manifest: the `Cargo.toml` to read, repo-relative.
         present: every path the working tree holds, repo-relative. A
             workspace root, a depended-on manifest and a crate root
@@ -223,7 +226,7 @@ def _workspace_root(tree: _Tree, member: _Manifest) -> _Manifest | None:
         return _declaring(tree, _at(member.directory, declared))
     for directory in _ancestors(member.directory):
         found = _declaring(tree, directory)
-        if found is not None and not _excludes(found, member.directory):
+        if found is not None and not _excludes(tree, found, member):
             return found
     return None
 
@@ -234,30 +237,44 @@ def _declaring(tree: _Tree, directory: str) -> _Manifest | None:
     return found if found is not None and _WORKSPACE in found.fields else None
 
 
-def _excludes(workspace: _Manifest, directory: str) -> bool:
-    """Whether a workspace keeps the crate in a directory out of it.
+def _excludes(tree: _Tree, workspace: _Manifest, member: _Manifest) -> bool:
+    """Whether a workspace keeps a member out of it.
 
-    Cargo's `is_excluded`: an `exclude` entry that is the directory or
-    one above it excludes the crate, unless a `members` entry is too.
-    Both are compared as written, relative to the root and component by
-    component, so a glob is not expanded: `members = ["crates/*"]` does
-    not bring back a crate `exclude = ["crates/x"]` keeps out, and
-    `crates/x` does not cover `crates/xy`.
+    Cargo's `is_excluded`: the member is excluded when an `exclude`
+    entry covers its manifest and no `members` entry does. What is
+    tested is the path of the member's `Cargo.toml` file, not its
+    directory, so `exclude = ["x/Cargo.toml"]` excludes crate `x`.
     """
     config = _table(workspace.fields, _WORKSPACE)
-    return (_covers(workspace.directory, config.get("exclude"), directory)
-            and not _covers(workspace.directory, config.get("members"),
-                            directory))
+    root = _absolute(tree, workspace.directory)
+    manifest = _absolute(tree, member.path)
+    return (_covers(root, config.get("exclude"), manifest)
+            and not _covers(root, config.get("members"), manifest))
 
 
-def _covers(root: str, entries: object, directory: str) -> bool:
-    """Whether a listed entry is the directory or one above it."""
+def _covers(root: PurePosixPath, entries: object,
+            manifest: PurePosixPath) -> bool:
+    """Whether an entry joined to the root is the manifest or above it.
+
+    Cargo's `manifest_path.starts_with(root.join(entry))`, compared
+    component by component and with nothing normalised but what a path
+    component drops: a `.` and a trailing `/` are not components, while
+    `..` stays as written, so `x/../x` is not above `x/Cargo.toml`. An
+    absolute entry stands for itself. A glob is not expanded:
+    `members = ["crates/*"]` does not bring back a crate
+    `exclude = ["crates/x"]` keeps out, and `crates/x` does not cover
+    `crates/xy`.
+    """
     if not isinstance(entries, list):
         return False
-    inside = PurePosixPath(normpath(directory))
     return any(isinstance(entry, str)
-               and inside.is_relative_to(_at(root, entry))
+               and manifest.is_relative_to(root / entry)
                for entry in entries)
+
+
+def _absolute(tree: _Tree, path: str) -> PurePosixPath:
+    """A repo-relative path as Cargo holds it: under the resolved root."""
+    return PurePosixPath(tree.root, path)
 
 
 def _ancestors(directory: str) -> Iterator[str]:
