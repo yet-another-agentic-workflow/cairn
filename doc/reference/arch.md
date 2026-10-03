@@ -300,8 +300,9 @@ of the registry is still checked.
 | `2`  | `check` found something                                     |
 
 The launcher's own failures are not answers: a `2` that uv returns
-comes with an `error:` line on stderr, which cairn prints only with
-`1`, and `env` exits `127` when uv is not on the PATH
+comes with a stderr line beginning `error:`, which cairn prints only
+with `1`, and `env` exits `127` when uv is not on the PATH. Nor is a
+usage mistake, which also exits `2`, after a `usage:` line
 ([the README](../../README.md#exit-codes)).
 
 ## Tests

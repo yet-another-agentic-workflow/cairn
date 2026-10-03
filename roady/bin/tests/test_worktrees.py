@@ -255,8 +255,8 @@ class NestedWorktreeTest(WorktreeFixture):
         roady = Path(__file__).resolve().parents[1] / "roady"
         hook = self.main / ".git" / "hooks" / "pre-commit"
         hook.parent.mkdir(exist_ok=True)
-        hook.write_text(f"#!/bin/sh\nexec {sys.executable} {roady} "
-                        f"task check\n", encoding="utf-8")
+        hook.write_text(f"#!/bin/sh\nexec {roady} task check\n",
+                        encoding="utf-8")
         hook.chmod(0o755)
 
     def test_roadmap_store_prints_the_main_checkout_s_store(self):

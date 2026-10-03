@@ -37,9 +37,10 @@ Exit codes:
        decision graph
 
 The launcher's own failures are not answers: a 2 that uv returns comes
-with an ``error:`` line on stderr, which cairn prints only with 1;
+with a stderr line beginning ``error:``, which cairn prints only with 1;
 ``env`` exits 127 when uv is not on the PATH, and an interpreter below
-3.11 is refused with 1.
+3.11 is refused with 1. Nor is a usage mistake, which also exits 2,
+after a ``usage:`` line.
 """
 
 from __future__ import annotations
@@ -52,7 +53,8 @@ from pathlib import Path
 # ``python3 bin/cairn`` never reads it at all.
 if sys.version_info < (3, 11):
     sys.exit("cairn needs Python 3.11 or later, this is %d.%d.%d; "
-             "run bin/cairn itself, which starts it through uv"
+             "run bin/cairn itself, which starts it through uv, or, "
+             "if you did, check UV_PYTHON"
              % sys.version_info[:3])
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))

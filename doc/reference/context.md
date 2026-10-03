@@ -235,8 +235,9 @@ is the other groups'. What it calls:
 
 There is no `2`. Nothing here is a finding: "no slice owns this path" is
 an answer, and `arch check` is where the same fact is a defect. A `2`
-is uv's, with an `error:` line on stderr, and `env` exits `127` when uv
-is not on the PATH ([the README](../../README.md#exit-codes)).
+is uv's, with a stderr line beginning `error:`, or a usage mistake,
+after a `usage:` line; `env` exits `127` when uv is not on the PATH
+([the README](../../README.md#exit-codes)).
 
 ## Tests
 

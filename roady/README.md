@@ -315,9 +315,10 @@ which is why none is `1` — a script could not otherwise tell "not
 acceptable yet" from "git is missing".
 
 The launcher's own failures are not answers: a `2` that uv returns
-comes with an `error:` line on stderr, which roady prints only with
-`1`; `env` exits `127` when uv is not on the PATH, and an interpreter
-below 3.11 is refused with `1`.
+comes with a stderr line beginning `error:`, which roady prints only
+with `1`; `env` exits `127` when uv is not on the PATH, and an
+interpreter below 3.11 is refused with `1`. Nor is a usage mistake,
+which also exits `2`, after a `usage:` line.
 
 ## Tests
 

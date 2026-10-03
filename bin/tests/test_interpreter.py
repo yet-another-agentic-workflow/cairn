@@ -60,16 +60,24 @@ def below_floor(version: tuple, floor: tuple[int, int]) -> str | None:
             f"-m unittest discover -s bin/tests")
 
 
-def run_launcher_reporting(version: tuple) -> subprocess.CompletedProcess:
+def run_launcher_reporting(version: tuple, unimportable: str | None = None
+                           ) -> subprocess.CompletedProcess:
     """Run the real launcher with ``--help`` on an interpreter claiming
-    to be ``version``.
+    to be ``version``, where the package ``unimportable`` names, if any,
+    cannot be imported.
 
     The suite's own interpreter is at or above the floor, so the refusal
     can only be reached by making ``sys.version_info`` say otherwise
     before the launcher's first line runs; everything after that is the
-    launcher's own code.
+    launcher's own code. A real interpreter below the floor may not get
+    through the library's import at all, so a check placed after that
+    import refuses nothing there; blocking the import is what makes the
+    faked one fail the same way.
     """
+    block = (f"sys.modules[{unimportable!r}] = None\n"
+             if unimportable is not None else "")
     program = (f"import runpy, sys\n"
+               f"{block}"
                f"sys.version_info = {tuple(version)!r}\n"
                f"sys.argv = [{str(LAUNCHER)!r}, '--help']\n"
                f"runpy.run_path({str(LAUNCHER)!r}, run_name='__main__')\n")
@@ -131,14 +139,16 @@ class LauncherFloorTest(unittest.TestCase):
     def test_the_launcher_refuses_an_interpreter_below_its_floor(self):
         major, minor = declared_floor(LAUNCHER.read_text(encoding="utf-8"))
 
-        completed = run_launcher_reporting((major, minor - 1, 12))
+        completed = run_launcher_reporting((major, minor - 1, 12),
+                                           unimportable="cairn_lib")
 
         self.assertEqual(1, completed.returncode)
         self.assertEqual("", completed.stdout)
         self.assertEqual(
             f"cairn needs Python {major}.{minor} or later, this is "
             f"{major}.{minor - 1}.12; run bin/cairn itself, which starts "
-            f"it through uv\n", completed.stderr)
+            f"it through uv, or, if you did, check UV_PYTHON\n",
+            completed.stderr)
 
     def test_the_launcher_runs_on_its_floor(self):
         major, minor = declared_floor(LAUNCHER.read_text(encoding="utf-8"))

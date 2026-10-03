@@ -216,9 +216,9 @@ doc/adr/0033-another.md: cycle: ADR-0032 -> ADR-0033 -> ADR-0032
 Nothing found prints `no findings` and exits `0`. Anything found prints
 the findings on stdout and one summary line on stderr, and exits `2` —
 a finding is an answer, not a failure, and a script has to be able to
-tell it from "the records could not be read". A `2` with an `error:`
-line on stderr is uv's, from before `check` ran
-([Exit codes](#exit-codes)).
+tell it from "the records could not be read". A `2` with a stderr line
+beginning `error:` is uv's, from before `check` ran, and one after a
+`usage:` line is a usage mistake ([Exit codes](#exit-codes)).
 
 The `supersedes` edge is exempt from the `supersede` rule about resting
 on a superseded record: pointing at the record it replaced is what that
@@ -412,8 +412,9 @@ say about the one file that broke it.
 | `2`  | `check` found something                                       |
 
 The launcher's own failures are not answers: a `2` that uv returns
-comes with an `error:` line on stderr, which cairn prints only with
-`1`, and `env` exits `127` when uv is not on the PATH
+comes with a stderr line beginning `error:`, which cairn prints only
+with `1`, and `env` exits `127` when uv is not on the PATH. Nor is a
+usage mistake, which also exits `2`, after a `usage:` line
 ([the README](../../README.md#exit-codes)).
 
 ## Tests
