@@ -27,10 +27,11 @@ program does not pay for repetition, and it is a contract.
 from __future__ import annotations
 
 import textwrap
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from ..arch.model import ApprovedException, Slice
 from .answer import Answer
+from .query import Placed
 
 # The label column every section hangs off, and the width the block
 # stays inside — 80 columns, like the code that prints it.
@@ -51,8 +52,16 @@ _Held = tuple[object, tuple[int, ...]]
 _Row = tuple[list[str], tuple[int, ...]]
 
 
-def lines(answers: Sequence[Answer]) -> list[str]:
-    """The whole answer: one block, whatever the number of paths."""
+def lines(answers: Sequence[Answer],
+          placed: Sequence[Placed] = ()) -> list[str]:
+    """The whole answer: one block, whatever the number of paths.
+
+    Args:
+        answers: one per distinct path, in the order asked.
+        placed: the paths as typed, for the root's file a relative path
+            passed over; each is noted under the path it was answered
+            as.
+    """
     total = len(answers)
     records = _gathered(answers, lambda found: found.records,
                         lambda found: found[0].id)
@@ -63,7 +72,7 @@ def lines(answers: Sequence[Answer]) -> list[str]:
     pages = _gathered(answers, lambda found: found.read_next,
                       lambda found: found)
     return [
-        *_header(answers),
+        *_header(answers, _passed_over(placed)),
         *_slice_lines(answers),
         *_section("binds", _record_values(records), total,
                   "no record binds this path"),
@@ -81,13 +90,50 @@ def payload(answers: Sequence[Answer]) -> dict:
     return {"paths": [_answer_payload(answer) for answer in answers]}
 
 
-def _header(answers: Sequence[Answer]) -> list[str]:
-    """The path asked about, or every path, numbered for the items."""
+def _header(answers: Sequence[Answer],
+            notes: Mapping[str, Sequence[str]]) -> list[str]:
+    """The path asked about, or every path, numbered for the items.
+
+    A path's notes go under it, where a reader checking which file was
+    answered is already looking — not on stderr, which an agent reading
+    the answer may never see.
+    """
     if len(answers) == 1:
-        return [answers[0].query, ""]
+        query = answers[0].query
+        return [query, *_noted(notes.get(query, ()), ""), ""]
     width = len(str(len(answers)))
-    return [*(f"{str(number).rjust(width)}  {answer.query}"
-              for number, answer in enumerate(answers, start=1)), ""]
+    written: list[str] = []
+    for number, answer in enumerate(answers, start=1):
+        written.append(f"{str(number).rjust(width)}  {answer.query}")
+        written.extend(_noted(notes.get(answer.query, ()),
+                              " " * (width + 2)))
+    return [*written, ""]
+
+
+def _passed_over(placed: Sequence[Placed]) -> dict[str, list[str]]:
+    """For each path answered, the root's files its spellings passed over.
+
+    Two spellings of one path may pass over the same file; it is noted
+    once.
+    """
+    notes: dict[str, list[str]] = {}
+    for query in placed:
+        if query.passed_over is None:
+            continue
+        note = (f"also: {query.typed} from the root is {query.passed_over};"
+                f" give an absolute path for that one")
+        held = notes.setdefault(query.form, [])
+        if note not in held:
+            held.append(note)
+    return notes
+
+
+def _noted(notes: Sequence[str], indent: str) -> list[str]:
+    """Each note wrapped within the block, hanging under its first word."""
+    return [line for note in notes for line in textwrap.wrap(
+        note, width=_WIDTH, initial_indent=indent,
+        subsequent_indent=indent + " " * len("also: "),
+        break_long_words=False, break_on_hyphens=False)]
 
 
 def _gathered(answers: Sequence[Answer], items_of, key_of) -> list[_Held]:

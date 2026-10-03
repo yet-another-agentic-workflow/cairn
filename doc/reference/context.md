@@ -91,16 +91,15 @@ All four print the same answer, under the first spelling — which is
 also the `path` in `--json` and what roady is asked. Two spellings of
 one file are one query.
 
-**A relative path is read two ways**, from where you stand and from the
-root, because an agent in `frontend/` types both of the last two lines
-and means one file:
+**A relative path means "from where you stand"**, as in every other
+tool, and the root is the fallback — an agent in `frontend/` also types
+the last line, the form every record uses:
 
-| The two readings                        | What is asked                    |
-| --------------------------------------- | -------------------------------- |
-| exactly one exists on disk              | that one                         |
-| both exist and are one file             | that file                        |
-| both exist and are different files      | nothing: refused, both named     |
-| neither exists                          | the one from where you stand     |
+| From where you stand | From the root | What is asked                       |
+| -------------------- | ------------- | ----------------------------------- |
+| exists               | —             | the path from where you stand       |
+| missing              | exists        | the path from the root              |
+| missing              | missing       | the path from where you stand       |
 
 The reading from the root counts only while it stays inside the root:
 `../x` climbs out of where you stand, not out of the root. The last row
@@ -109,15 +108,25 @@ An absolute path is read once. `..` is folded without touching the
 disk, because the file may not exist yet; only a path that then lands
 outside is resolved, for a prefix spelled through a symlink.
 
-**Two real files are never guessed between.** From `backend/`,
-`README.md` is `backend/README.md` and the root's `README.md` at once:
+**When both exist as different files, the answer says which it passed
+over.** From `backend/`, `README.md` is `backend/README.md`, and the
+root has a `README.md` too. The answer is about the first; a note under
+the path names the second:
 
 ```text
-error: README.md is backend/README.md from here and README.md from the root — both exist; give it as an absolute path, or ask from the root ({keepclone}/keepclone) rather than from {keepclone}/keepclone/backend
+backend/README.md
+also: README.md from the root is {keepclone}/keepclone/README.md; give an
+      absolute path for that one
+
+slice      outside every registry — no registry root covers this path
+...
 ```
 
-Spelling it from the root does not settle it while you stand in
-`backend/` — it is the same string; the absolute path does.
+The note is in the block, beside the path it concerns, rather than on
+stderr, where an agent reading the answer might never look; the exit
+code is the answer's. It is in the text only: `--json` carries no note.
+Two readings that are one file — a link to the root's — are noted
+nothing.
 
 **A path outside the checkout is refused**, every such path named, with
 the checkout it was measured against, and nothing else is printed:
@@ -339,7 +348,7 @@ is the other groups'. What it calls:
 | Code | Meaning                                                    |
 | ---- | ---------------------------------------------------------- |
 | `0`  | the command succeeded, whatever it found                    |
-| `1`  | the records could not be read, or a path is refused: outside the checkout, in another worktree, or two files |
+| `1`  | the records could not be read, or a path is refused: outside the checkout, or in another worktree |
 
 There is no `2`. Nothing here is a finding: "no slice owns this path" is
 an answer, and `arch check` is where the same fact is a defect. A `2`

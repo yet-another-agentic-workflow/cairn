@@ -25,7 +25,9 @@ typed in (``query.py``), and before anything is loaded: a path outside
 the checkout is refused rather than answered "outside every registry",
 which would be true of the question and false of the file. So is a path
 in another worktree nested inside this one — lexically inside the root,
-and none of its files — and a relative path that names two files.
+and none of its files. A relative path that names a file from here and
+another from the root is answered from here, and the block says which
+file it passed over.
 """
 
 from __future__ import annotations
@@ -71,11 +73,12 @@ def add_group(groups) -> None:
     parser.add_argument(
         "path", nargs="+",
         help="files or directories, absolute or relative. A relative "
-             "path is read from here and from the root: the reading "
-             "that exists is the one meant; two that exist as "
-             "different files are refused; when neither exists, it is "
-             "read from here. A path outside this checkout, or in "
-             "another worktree nested in it, is refused",
+             "path is read from here when that exists, else from the "
+             "root when that exists, else from here; when both exist "
+             "as different files, the answer is from here and names "
+             "the root's file it passed over. A path outside this "
+             "checkout, or in another worktree nested in it, is "
+             "refused",
     )
     parser.add_argument(
         "--json", action="store_true",
@@ -86,7 +89,8 @@ def add_group(groups) -> None:
 
 def _run_context(arguments) -> int:
     configuration = arguments.configuration
-    asked = _queries(arguments.path, Path.cwd(), configuration.root)
+    placed = _queries(arguments.path, Path.cwd(), configuration.root)
+    asked = [query.form for query in placed]
     queries = list(dict.fromkeys(asked))
     present = tuple(path.as_posix()
                     for path in present_files(configuration.root))
@@ -104,7 +108,7 @@ def _run_context(arguments) -> int:
     else:
         # Two spellings of one file are one question, so they print as
         # one; the merged header would otherwise list a file twice.
-        for line in lines(list(answered.values())):
+        for line in lines(list(answered.values()), placed):
             print(line)
     _report_unreadable(corpus, architecture)
     _warn(tasks.warnings)
@@ -112,17 +116,16 @@ def _run_context(arguments) -> int:
 
 
 def _queries(paths: list[str], working_directory: Path,
-             root: Path) -> list[str]:
-    """Every path as the repository names it, in the order given.
+             root: Path) -> list[Placed]:
+    """Every path placed in the repository, in the order given.
 
     Raises:
-        ContextError: a path names two files, lies outside the checkout,
-            or lies in another worktree nested inside it. Nothing is
+        ContextError: a path lies outside the checkout, or in another
+            worktree nested inside it. Nothing is
             answered then: an answer for the rest, printed above an
             error, is the confident wrong answer this refusal replaces.
     """
     placed = [place(path, working_directory, root) for path in paths]
-    _refuse_rivals(placed, working_directory, root)
     outside = [query.typed for query in placed if query.form is None]
     if outside:
         raise ContextError(
@@ -130,27 +133,7 @@ def _queries(paths: list[str], working_directory: Path,
             f"{', '.join(outside)}"
         )
     _refuse_other_worktrees(placed, root)
-    return [query.form for query in placed]
-
-
-def _refuse_rivals(placed: list[Placed], working_directory: Path,
-                   root: Path) -> None:
-    """Refuse a relative path whose two readings are two real files.
-
-    Guessing would answer for one of them with the same confidence as
-    for the other, and the caller could not tell which it got.
-    """
-    torn = [query for query in placed if query.rivals]
-    if not torn:
-        return
-    readings = "; ".join(
-        f"{query.typed} is {query.rivals[0]} from here and "
-        f"{query.rivals[1]} from the root" for query in torn)
-    raise ContextError(
-        f"{readings} — both exist; give it as an absolute path, or ask "
-        f"from the root ({root}) rather than from "
-        f"{working_directory}"
-    )
+    return placed
 
 
 def _refuse_other_worktrees(placed: list[Placed], root: Path) -> None:

@@ -42,7 +42,7 @@ from cairn_lib.arch.model import (  # noqa: E402
 )
 from cairn_lib.cli import main  # noqa: E402
 from cairn_lib.context.answer import answer  # noqa: E402
-from cairn_lib.context.query import place  # noqa: E402
+from cairn_lib.context.query import Placed, place  # noqa: E402
 from cairn_lib.context.rendering import lines, payload  # noqa: E402
 from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from cairn_lib.provider import Touch, touching  # noqa: E402
@@ -431,6 +431,42 @@ class SeveralPathsTest(unittest.TestCase):
         self.assertRegex(found[start + 2], r"^ {15}\d")
 
 
+class PassedOverTest(unittest.TestCase):
+    """The root's file a relative path passed over, noted in the block."""
+
+    NOTE = "frontend/lib/notes/note_service.dart"
+    THEME = "frontend/lib/core/theme/colours.dart"
+    OTHER = Path("/repo/lib/core/theme/colours.dart")
+
+    def placed(self, typed: str, form: str,
+               passed_over: Path | None = None) -> Placed:
+        return Placed(typed, form, passed_over)
+
+    def test_the_note_goes_under_the_path_it_concerns(self):
+        found = [answer(query, corpus(), architecture(), {})
+                 for query in (self.NOTE, self.THEME)]
+
+        written = lines(found, [self.placed("notes/note_service.dart",
+                                            self.NOTE),
+                                self.placed("lib/core/theme/colours.dart",
+                                            self.THEME, self.OTHER)])
+
+        self.assertEqual(f"2  {self.THEME}", written[1])
+        self.assertTrue(written[2].startswith(
+            "   also: lib/core/theme/colours.dart from the root is"))
+        self.assertTrue(written[3].startswith(f"         {self.OTHER};"))
+        self.assertEqual("", written[4])
+        self.assertLessEqual(max(len(line) for line in written), 79)
+
+    def test_a_path_with_nothing_passed_over_prints_as_before(self):
+        found = [answer(self.NOTE, corpus(), architecture(), {})]
+
+        written = lines(found, [self.placed("note_service.dart",
+                                            self.NOTE)])
+
+        self.assertEqual([self.NOTE, ""], written[:2])
+
+
 class EachItemIsItsOwnTest(unittest.TestCase):
     """Items that share a field are still two items."""
 
@@ -748,23 +784,25 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual("lib/notes/new.dart",
                          self.form("notes/new.dart", here="lib"))
 
-    def test_two_readings_that_exist_as_two_files_are_both_named(self):
+    def test_two_files_both_existing_answer_from_here_keeping_the_other(
+            self):
         self.write(self.root / "lib/notes/note.dart")
         self.write(self.root / "lib/lib/notes/note.dart")
 
         found = place("lib/notes/note.dart", self.root / "lib", self.root)
 
-        self.assertEqual(("lib/lib/notes/note.dart", "lib/notes/note.dart"),
-                         found.rivals)
+        self.assertEqual("lib/lib/notes/note.dart", found.form)
+        self.assertEqual(self.root / "lib/notes/note.dart",
+                         found.passed_over)
 
-    def test_two_readings_that_are_one_file_are_not_rivals(self):
+    def test_two_readings_that_are_one_file_pass_nothing_over(self):
         """lib/shared is a link to the root's shared/."""
         self.write(self.root / "shared/a.dart")
         (self.root / "lib/shared").symlink_to(self.root / "shared")
 
         found = place("shared/a.dart", self.root / "lib", self.root)
 
-        self.assertEqual((), found.rivals)
+        self.assertIsNone(found.passed_over)
         self.assertEqual("lib/shared/a.dart", found.form)
 
     def test_a_path_climbing_out_of_the_root_is_not_read_from_the_root(self):
@@ -843,7 +881,8 @@ class AnotherCheckoutTest(ProjectCommandTestCase):
         self.assertEqual(EXIT_OK, code)
         self.assertIn("app/notes", output)
 
-    def test_a_path_naming_two_files_is_refused_naming_both(self):
+    def test_a_path_naming_two_files_answers_from_here_and_notes_the_other(
+            self):
         twin = self.main / "lib" / self.QUERY
         twin.parent.mkdir(parents=True)
         twin.write_text("// the twin\n", encoding="utf-8")
@@ -852,11 +891,11 @@ class AnotherCheckoutTest(ProjectCommandTestCase):
         code, output, errors = self.run_with_errors(
             "context", self.QUERY, where=self.main / "lib")
 
-        self.assertEqual(EXIT_ERROR, code)
-        self.assertEqual("", output)
-        self.assertIn(f"lib/{self.QUERY} from here", errors)
-        self.assertIn(f"{self.QUERY} from the root", errors)
-        self.assertIn("absolute path", errors)
+        self.assertEqual(EXIT_OK, code)
+        self.assertTrue(output.startswith(
+            f"lib/{self.QUERY}\nalso: {self.QUERY} from the root is"))
+        self.assertIn(str(self.main / self.QUERY), output)
+        self.assertNotIn("also:", errors)
 
 
 if __name__ == "__main__":

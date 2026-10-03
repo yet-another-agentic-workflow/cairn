@@ -9,14 +9,14 @@ as typed, the first two match nothing and the answer is a confident
 "outside every registry". This module turns each into the root-relative
 form, so that every spelling of one file is one question.
 
-**A relative path is read two ways**, from the working directory and
-from the root, because an agent standing in ``frontend/`` types both
-``lib/x.dart`` and ``frontend/lib/x.dart`` and means the same file.
-Whichever reading exists on disk is the one meant. When both exist and
-are different files nothing here can tell which was meant, and the
-query says so rather than guess. When neither exists — the file about
-to be written — the working directory's reading stands, as a shell
-would read it.
+**A relative path means "from here"**, as in every other tool, and the
+root is the fallback: an agent standing in ``frontend/`` also types
+``frontend/lib/x.dart``, the form every record uses. The working
+directory's reading is taken when it exists; otherwise the root's, when
+that exists; otherwise the working directory's again — the file about
+to be written, placed where a shell would place it. When both exist and
+are different files, the working directory's is answered and the other
+is kept, so the answer can say which file it did not answer about.
 
 It refuses nothing itself: it says what each query is, and the caller
 refuses.
@@ -39,19 +39,18 @@ class Placed:
         typed: the path as the caller gave it.
         form: the path relative to the root, POSIX, ``.`` for the root
             itself; None when it lies outside the root.
-        rivals: when the two readings of a relative path are different
-            files that both exist, both of them, the working
-            directory's first, each as the root names it; otherwise
-            empty. A query with rivals has no answer.
+        passed_over: the root's reading, absolute, when it exists too
+            and is a different file from the one answered; otherwise
+            None.
     """
 
     typed: str
     form: str | None
-    rivals: tuple[str, ...] = ()
+    passed_over: Path | None = None
 
 
 def place(query: str, working_directory: Path, root: Path) -> Placed:
-    """Which file ``query`` names, read from here and from the root.
+    """Which file ``query`` names: from here first, then from the root.
 
     Args:
         query: the path as the caller gave it.
@@ -62,11 +61,11 @@ def place(query: str, working_directory: Path, root: Path) -> Placed:
     """
     readings = _readings(query, working_directory, root)
     present = [reading for reading in readings if reading.exists()]
+    chosen = present[0] if present else readings[0]
+    passed_over = None
     if len(present) == 2 and not os.path.samefile(*present):
-        return Placed(query, None, tuple(_spelled(reading, root)
-                                         for reading in present))
-    chosen = present[0] if len(present) == 1 else readings[0]
-    return Placed(query, _below(chosen, root))
+        passed_over = present[1]
+    return Placed(query, _below(chosen, root), passed_over)
 
 
 def _readings(query: str, working_directory: Path,
@@ -105,11 +104,6 @@ def _relative(path: Path, root: Path) -> str | None:
         return path.relative_to(root).as_posix()
     except ValueError:
         return None
-
-
-def _spelled(path: Path, root: Path) -> str:
-    """A reading as the root names it, or whole when it is outside."""
-    return _below(path, root) or str(path)
 
 
 def _normal(path: Path) -> Path:
