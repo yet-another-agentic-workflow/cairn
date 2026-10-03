@@ -3,18 +3,30 @@
 Every other suite builds a configuration and hands it to a loader, so
 the one thing none of them can see is the step before that: the walk up
 from the working directory, and what the file is allowed to say.
+
+The worktree tests build a git repository with worktrees in a temporary
+directory, because what they ask — where a path leaving the checkout
+lands from a worktree nested in it — is a question about git's listing,
+and no worktree may be added to this repository.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
+import stat
+import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from cairn_lib.cli import main  # noqa: E402
 from cairn_lib.configuration import (  # noqa: E402
     CONFIGURATION_DIRECTORY,
     CONFIGURATION_FILE,
@@ -24,6 +36,7 @@ from cairn_lib.configuration import (  # noqa: E402
     for_directory,
     load,
 )
+from cairn_lib.provider import deriving  # noqa: E402
 
 
 def repository(text: str = "") -> Path:
@@ -248,6 +261,154 @@ class RefusalTest(ConfigurationTestCase):
             self.configuration("records:\n  areas: 12\n")
 
         self.assertIn("records.areas", str(raised.exception))
+
+
+def git(directory: Path, *arguments: str) -> str:
+    """Run git in ``directory`` under a fixed identity; fail loudly."""
+    completed = subprocess.run(
+        ["git", "-C", str(directory), "-c", "user.name=Test",
+         "-c", "user.email=test@example.com", *arguments],
+        capture_output=True, text=True, check=True,
+    )
+    return completed.stdout.strip()
+
+
+def normal(path: Path) -> Path:
+    """A path with its ``..`` collapsed, as the disk would read it."""
+    return Path(os.path.normpath(path))
+
+
+class WorktreeTestCase(unittest.TestCase):
+    """A main checkout, a worktree nested in it and one beside it.
+
+    The layout a harness makes: ``<main>/.claude/worktrees/<name>/``
+    carries its own tracked copy of the configuration, so discovery
+    stops there, and ``../friction`` from it is a directory inside the
+    main checkout that nobody created.
+    """
+
+    CONFIGURATION = ("records:\n  adr: doc/adr\n"
+                     "roadmap:\n  store: ../roadmap\n"
+                     "friction:\n  store: ../friction\n")
+
+    def checkouts(self, configuration: str, below: str = "") -> None:
+        self.parent = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.parent, ignore_errors=True)
+        self.main = self.parent / "main"
+        directory = self.main / below / CONFIGURATION_DIRECTORY
+        directory.mkdir(parents=True)
+        (directory / CONFIGURATION_FILE).write_text(configuration,
+                                                    encoding="utf-8")
+        git(self.main, "init", "--quiet")
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "--quiet", "-m", "configured")
+        self.nested = self.main / ".claude" / "worktrees" / "nested"
+        self.sibling = self.parent / "sibling"
+        for worktree in (self.nested, self.sibling):
+            git(self.main, "worktree", "add", "--quiet", "--detach",
+                str(worktree))
+
+
+class AnchorTest(WorktreeTestCase):
+    """A relative path leaving the checkout is read from the main one."""
+
+    def setUp(self):
+        self.checkouts(self.CONFIGURATION)
+
+    def test_a_nested_worktree_prints_the_main_checkouts_friction_store(
+            self):
+        out = StringIO()
+        here = os.getcwd()
+        os.chdir(self.nested)
+        try:
+            with redirect_stdout(out), redirect_stderr(StringIO()):
+                code = main(["friction", "store"])
+        finally:
+            os.chdir(here)
+
+        self.assertEqual(0, code)
+        self.assertEqual(str(self.parent / "friction"), out.getvalue().strip())
+
+    def test_a_nested_worktree_hands_its_provider_the_main_store(self):
+        """What ``context`` and ``adr graph`` pass roady as --roadmap."""
+        self.fake_provider_echoing_its_store()
+
+        answer = deriving(load(self.nested), "P001")
+
+        self.assertEqual((), answer.warnings)
+        self.assertEqual(self.parent / "roadmap",
+                         normal(Path(answer.deriving[0].id)))
+
+    def test_a_sibling_worktree_answers_as_it_always_did(self):
+        found = load(self.sibling)
+
+        self.assertEqual(self.parent / "friction",
+                         normal(found.friction_store))
+        self.assertEqual(self.parent / "roadmap",
+                         normal(found.roadmap_store))
+
+    def test_a_path_inside_the_checkout_is_the_nested_worktrees_own(self):
+        self.assertEqual(self.nested / "doc" / "adr",
+                         load(self.nested).adr)
+
+    def test_the_root_stays_the_nested_worktree(self):
+        self.assertEqual(self.nested, load(self.nested).root)
+
+    def fake_provider_echoing_its_store(self) -> None:
+        """A ``roady`` on the path whose one task is the store it got."""
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory, ignore_errors=True)
+        script = directory / "roady"
+        script.write_text(
+            "#!/bin/sh\nprintf '{\"tasks\": [{\"id\": \"%s\", "
+            "\"status\": \"done\", \"title\": \"t\"}]}' \"$6\"\n",
+            encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
+        path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{directory}{os.pathsep}{path}"
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+
+
+class AnchorEdgeTest(WorktreeTestCase):
+    """What the anchor leaves alone, and when git is not asked."""
+
+    def test_an_absolute_path_is_untouched(self):
+        self.checkouts("roadmap:\n  store: ../roadmap\n"
+                       "friction:\n  store: /srv/inbox\n")
+
+        self.assertEqual(Path("/srv/inbox"),
+                         load(self.nested).friction_store)
+
+    def test_below_the_worktree_top_a_path_inside_the_checkout_stays(self):
+        """Measured against the worktree's top, not the file's
+        directory: '../x' from <top>/sub is <top>/x, still its own."""
+        self.checkouts("friction:\n  store: ../inbox\n"
+                       "roadmap:\n  store: ../../roadmap\n", below="sub")
+
+        found = load(self.nested / "sub")
+
+        self.assertEqual(self.nested / "inbox",
+                         normal(found.friction_store))
+        self.assertEqual(self.parent / "roadmap",
+                         normal(found.roadmap_store))
+
+    def test_outside_any_git_repository_a_path_leaving_it_is_as_before(
+            self):
+        root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / CONFIGURATION_DIRECTORY).mkdir()
+        (root / CONFIGURATION_DIRECTORY / CONFIGURATION_FILE).write_text(
+            "friction:\n  store: ../inbox\n", encoding="utf-8")
+
+        self.assertEqual(root / ".." / "inbox", load(root).friction_store)
+
+    def test_git_is_not_asked_when_every_path_stays_inside(self):
+        self.checkouts("records:\n  adr: doc/adr\n")
+
+        with mock.patch("cairn_lib.configuration.worktrees") as asked:
+            load(self.nested)
+
+        asked.assert_not_called()
 
 
 class ThisRepositoryTest(unittest.TestCase):

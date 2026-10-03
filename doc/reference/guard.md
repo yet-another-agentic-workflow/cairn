@@ -10,6 +10,11 @@ The overview above this reference is [the toolbox](../toolbox.md).
 | ------------------- | ---------------------------------------------- |
 | `cairn guard bash`  | "May this Bash call run?"                      |
 
+Two rules, each a failure that recurred: [the pinned
+toolchain](#the-rule-it-enforces), and [a `pkill -f` that matches its
+own shell](#a-pkill--f-that-matches-its-own-shell). One refusal per
+call — whichever rule fired first in the command.
+
 ## The rule it enforces
 
 > The Flutter toolchain is pinned per package. `fvm` runs in a pinned
@@ -117,6 +122,39 @@ pin is where a refusal sends a call that names no package. Alphabetical
 order would make that choice for the project; declaration order lets the
 project make it.
 
+### A pin of any worktree counts
+
+The hook runs from the session's own checkout, but an agent works in
+others: a sibling worktree, one a harness nests under
+`.claude/worktrees/<name>/`, one made in a scratchpad. Each carries the
+same packages, so `fvm` runs in a pin of **any working tree `git worktree
+list` names** — the hook's pins, placed at the same position in that
+worktree. A directory belongs to the deepest worktree holding it, so a
+nested one is judged as itself, not as part of the main checkout around
+it. A refusal there names its directory and pins as that worktree names
+them, and the correction reaches that worktree's pin:
+
+```text
+called from <sibling>/          fvm flutter test
+                                → cd frontend && fvm flutter test
+```
+
+That worktree's own `.cairn/cairn.yml` is not read: every worktree of
+one repository declares the same pins unless a branch is moving them. A
+separate clone is not a worktree — git cannot tell it from an unrelated
+repository — and is refused as before.
+
+**git is asked only for an `fvm` call this checkout would refuse.** A
+call that passes, and every other refusal, costs no process; the listing
+is what lets a refused call through, never what refuses one. If git
+cannot answer — not installed, not a repository, any failure — the
+refusal stands, phrased as before: this checkout's pins, and a
+correction into them. A guard that went silent on a git error would let
+`fvm` run anywhere.
+
+`flutter` and `dart` are refused everywhere, so no listing is asked for
+them, and their correction still points at this checkout's pin.
+
 It is declared rather than discovered. Reading `.fvmrc` off the disk
 would be the same answer with no key to write, but this runs in front of
 *every* Bash call, and a scope that grows when a stray marker file
@@ -172,6 +210,58 @@ program word to the end of its segment — so a redirection survives and a
 `for` loop around it does not. It is the invocation being corrected, not
 the shell the agent wrapped it in.
 
+## A `pkill -f` that matches its own shell
+
+> `pkill -f` and `pgrep -f` do not run with a pattern that matches the
+> call's own text.
+
+With `-f` the pattern is matched against every process's **full command
+line**, and the shell running the call is one of them: the harness runs
+a Bash call as `bash -c '…'` with the call's text in it, pattern and
+all. A pattern that matches that text matches the shell, so
+`pkill -f "cargo test"` kills the session's own shell with the test run
+— B109 lost its edits that way, F106 hit it too. `pgrep -f` only lists
+it, but a pid list holding the asker is a wrong answer to whatever reads
+it next.
+
+```text
+$ … "tool_input":{"command":"pkill -f \"cargo test\""} … | bin/cairn guard bash
+  "pkill -f matches every process's full command line, and the shell
+   running this call holds 'cargo test' in its own: pkill would kill it.
+   Run instead: pkill -f \"[c]argo test\""
+```
+
+| Shape | Verdict |
+| --- | --- |
+| `pkill`/`pgrep` with `-f`, `--full` or a group holding `f` (`-af`), whose pattern matches the call's text | refused |
+| the same, with a pattern Python's `re` will not compile | refused — doubt |
+| `pkill -f "[c]argo test"` | passes: `[c]argo` matches `cargo`, and its own text is not `cargo` |
+| `pkill "cargo test"`, without `-f` | passes: it matches process names, and the shell's is `bash` |
+| `grep pkill`, `echo "pkill -f x"` | passes: only the program word decides |
+| `pkill -f "$NAME"`, a substitution | passes: the pattern is not known until the shell expands it |
+
+The pattern is found the way getopt finds it: options anywhere, the
+values of `-u`, `-t`, `-P`, `--signal` and the rest skipped, a signal
+such as `-9` or `-TSTP` read as one, `--` ending the options. `-i` is
+read; `-x` is not, because it only narrows the match and over-refusing
+costs one retry.
+
+The regular expression is Python's standing in for the POSIX extended
+expressions procps compiles. They differ at the edges — `[[:alpha:]]`,
+back-references — and a pattern Python will not compile is refused
+rather than guessed at; that refusal carries no correction, because no
+rewrite of it can be shown to pass.
+
+**The correction brackets the first literal letter or digit**, skipping
+escapes, bracket expressions and `(?…)` heads, and keeps the quotes the
+pattern was written in; an unquoted one is quoted, since a bare
+`[c]argo` is a glob the shell may expand. An alternation such as
+`build|test` needs a bracket per branch, so the next literal is
+bracketed until the corrected call passes this rule. It cannot help
+where the text the pattern matches is elsewhere in the call — `cargo
+run & pkill -f "[c]argo run"` still holds `cargo run` — and then the
+refusal stands with a correction that is refused in turn.
+
 ## What it cannot see
 
 Not fixed, and not fixable at this layer:
@@ -181,6 +271,8 @@ Not fixed, and not fixable at this layer:
 | `bash -c "flutter test"` | passes; the program is `bash` |
 | `xargs`, `find -exec`, a script that shells out | passes |
 | `$(cd frontend && fvm …)` | a substitution is one word, and what is inside it is not read |
+| `$(pgrep -f x)`, `xargs pkill -f x`, `sudo pkill -f x` | passes; the program is the substitution, `xargs` or `sudo` |
+| a harness that rewrites the call's text before the shell sees it | a pattern can match the text and not the shell, or the reverse; quote characters are the case to watch |
 | a shell alias or function | passes |
 | a line in a heredoc body | ignored on purpose: a body is data, not commands |
 
@@ -241,10 +333,12 @@ has it. It is `hooks/hooks.json`:
 (one line in the file). It runs the `cairn` on the PATH, and a machine
 without one is a machine that has not installed cairn, which is not
 broken: the hook says nothing and every call runs. The guard finds the
-root by walking up from the working directory, so each worktree is
-judged against its own configuration and `frontend/`. Outside a
-repository cairn can read there is nothing to compare against, and the
-guard stays silent rather than refusing.
+root by walking up from the hook's working directory — the session's
+checkout — and reads its pins there; a call into another worktree of the
+same repository is judged against those pins placed in that worktree
+([above](#a-pin-of-any-worktree-counts)). Outside a repository cairn can
+read there is nothing to compare against, and the guard stays silent
+rather than refusing.
 
 A session that started before the plugin was enabled does not have the
 hook. **Until then the guard is inert** — the mechanism is verified with
@@ -301,17 +395,29 @@ without uv is a broken installation, and it says so.
 
 ```text
 bin/cairn_lib/guard/
-├── command.py   Word, Segment, Violation, segments(), inspect()
-├── payload.py   read_request(), deny() — the harness contract
-└── cli.py       add_group(), the bash handler, the reason text
+├── command.py          Word, Segment, Violation, Checkout, segments(),
+│                       inspect() — the scanner, and the toolchain rule
+├── process_pattern.py  SelfMatch, self_matching() — the pkill -f rule
+├── payload.py          read_request(), deny() — the harness contract
+└── cli.py              add_group(), the bash handler, the reason text
 ```
 
 `command.py` is a pure function over a command string, a working
-directory, a repository root and the pinned directories: no disk, no
-git, no environment, no JSON. `cli.py` reads `toolchain.pins` and hands
-the list in, so the one thing on this path that touches a file stays at
-the edge. That is what makes the table of shapes in `bin/tests/test_guard.py`
-the specification rather than a sample.
+directory, a repository root, the pinned directories and — when the
+caller has asked git — the checkouts of the repository: no disk, no git,
+no environment, no JSON. `process_pattern.py` is one over the command
+string alone, and reuses the scanner rather than carrying a second one.
+`cli.py` reads `toolchain.pins`, asks `repository.py` for the worktrees
+when an `fvm` call was refused, and hands both in, so everything on this
+path that touches a file or a process stays at the edge. That is what
+makes the tables in `bin/tests/test_guard.py` the specification rather
+than a sample.
+
+The pins are read without the anchor every other command applies to a
+path leaving the checkout (see the
+[README](../../README.md#the-configuration)):
+they stay inside it, and the anchor would be a git call on every Bash
+call of a project whose friction store sits beside the checkout.
 
 It carries a hand-written scanner — quotes, backslash escapes, `$(…)`
 and backticks kept inside their word, the operators as tokens. `shlex`
@@ -340,9 +446,14 @@ uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 
 `test_guard.py` drives `inspect()` over a fixture root — the directory
 table, the subshell, the unknown directories, the mentioned-not-run
-cases — and then the command end to end with a payload on a redirected
-stdin, because the contract with the harness is a shape in and a shape
-out and neither is visible from `inspect()`.
+cases, the other worktrees — and `self_matching()` over its own table,
+then the command end to end with a payload on a redirected stdin,
+because the contract with the harness is a shape in and a shape out and
+neither is visible from either function. The worktree cases end to end
+run in a repository built in a temporary directory, with worktrees
+beside it, nested in it and elsewhere; one replaces git's answer to show
+that a failed listing keeps the refusal and that a passing call asks git
+nothing.
 
 One test reads this repository rather than the fixture: the four
 toolchain commands `CLAUDE.md` documents all pass, against the pins the

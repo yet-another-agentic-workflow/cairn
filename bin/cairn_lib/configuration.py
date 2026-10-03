@@ -28,6 +28,24 @@ falls back to today's layout, so a nearly empty file works; an unknown
 key is refused by name, because a silently ignored key makes a
 misconfiguration look like a default.
 
+**A relative path that leaves the checkout is read from the main
+worktree.** One that stays inside — measured against the top of the
+worktree holding the file, not against the file's directory — is that
+worktree's own copy, on its branch. One that leaves it names something
+every worktree shares, a store beside the checkout, so it is resolved
+from the same place in the main worktree, which git lists first from
+every one of them. Without that, a worktree a harness puts inside the
+checkout, ``.claude/worktrees/<name>/``, reads ``../friction`` as a
+directory beside itself that is not there. ``root`` is never moved:
+only the paths are. An absolute path is untouched, and where git cannot
+say — no git, no repository, a bare main — the checkout is its own
+anchor, as it always was. roady follows the same rule for its store
+with its own code.
+
+git is asked only when a declared relative path leaves the root at
+all, so a configuration that keeps everything inside costs no process;
+``Configuration.of`` asks nothing and resolves what it is handed.
+
 The file says where a corpus *starts*, never what it contains. The
 slice registries name their own directories inside the architecture
 schema and the record file names are globs in ``adr/loading.py``;
@@ -40,10 +58,12 @@ the one its questions are answered from.
 
 ``friction.store`` is the one path that points outside the repository
 by design: several worktrees share one project's inbox, so a store
-inside the tree would either silo per worktree or have to be tracked.
-It has no default. A project that records no friction leaves it unset
-and the friction commands say so, rather than inventing a directory
-whose absence would look like an empty inbox.
+inside the tree would either silo per worktree or have to be tracked —
+and the inbox is one per project, which is why a path leaving the
+checkout is anchored at the main worktree. It has no default. A
+project that records no friction leaves it unset and the friction
+commands say so, rather than inventing a directory whose absence would
+look like an empty inbox.
 
 ``toolchain.pins`` names the directories a pinned toolchain runs from —
 where ``.fvmrc`` and the SDK it names live — and is what ``guard bash``
@@ -58,11 +78,13 @@ marker file appeared would be a scope no commit records.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from .documents import MalformedDocument, parse
 from .errors import CairnError
+from .repository import worktrees
 
 # What marks a repository cairn can work on, and what the file is
 # called inside it. The directory is its own marker: ``.cairn/`` is
@@ -78,7 +100,7 @@ ROADY = "roady"
 
 # Every key, and what it means when the file leaves it out. A path is
 # relative to the repository root unless it is absolute, and ``~``
-# expands.
+# expands; one that leaves the checkout is read from the main worktree.
 DEFAULTS = {
     "records": {
         "adr": "doc/adr",
@@ -110,6 +132,23 @@ ADR_AUDIT_LEDGER_FILE = "audit-ledger.yml"
 
 class ConfigurationError(CairnError):
     """The configuration could not be read. The message is for the user."""
+
+
+@dataclass(frozen=True)
+class Anchor:
+    """Where a relative path that leaves the checkout is read from.
+
+    Args:
+        checkout: the top of the worktree holding the root. A path
+            "leaves the checkout" when it leaves this, not the root: a
+            ``.cairn/`` below the top may name a directory elsewhere in
+            its own worktree, and that is still the worktree's own copy.
+        root: the root's place in the main worktree, which is what such
+            a path is resolved against instead of the root.
+    """
+
+    checkout: Path
+    root: Path
 
 
 @dataclass(frozen=True)
@@ -167,13 +206,19 @@ class Configuration:
         return cls.of(root, {})
 
     @classmethod
-    def of(cls, root: Path, document: dict) -> "Configuration":
+    def of(cls, root: Path, document: dict,
+           anchor: Anchor | None = None) -> "Configuration":
         """One parsed configuration document, resolved against ``root``.
+
+        Pure: it asks neither the disk nor git, which is what lets the
+        guard read its pins without the anchor ``load`` would look up.
 
         Args:
             root: the repository the paths hang off.
             document: what the file held, already checked for keys the
                 schema does not declare.
+            anchor: where a relative path leaving the checkout is read
+                from, or None to read every relative path from ``root``.
 
         Raises:
             ConfigurationError: a value is not a string, the toolchain
@@ -184,13 +229,13 @@ class Configuration:
 
         def resolved(section: str, key: str) -> Path:
             return _resolve(root, _value(document, section, key),
-                            f"{section}.{key}")
+                            f"{section}.{key}", anchor)
 
         def optional(section: str, key: str) -> Path | None:
             value = _value(document, section, key)
             if value is None:
                 return None
-            return _resolve(root, value, f"{section}.{key}")
+            return _resolve(root, value, f"{section}.{key}", anchor)
 
         provider = _value(document, "roadmap", "provider")
         if provider != ROADY:
@@ -207,7 +252,7 @@ class Configuration:
             traps=resolved("architecture", "traps"),
             toolchain_pins=_resolve_each(
                 root, _value(document, "toolchain", "pins"),
-                "toolchain.pins"),
+                "toolchain.pins", anchor),
             roadmap_provider=provider,
             roadmap_store=resolved("roadmap", "store"),
             friction_store=optional("friction", "store"),
@@ -249,6 +294,9 @@ def configuration_file(directory: Path) -> Path:
 def load(root: Path) -> Configuration:
     """Read ``root``'s configuration file into a :class:`Configuration`.
 
+    A relative path leaving the checkout is anchored at the main
+    worktree; see the module docstring.
+
     Args:
         root: a repository root, as :func:`discover_root` returns one.
 
@@ -256,6 +304,20 @@ def load(root: Path) -> Configuration:
         ConfigurationError: the file is missing, will not parse, holds
             something other than a mapping, or declares a key or a
             provider this version does not know.
+    """
+    document = read_document(root)
+    return Configuration.of(root, document,
+                            _anchor(root.resolve(), document))
+
+
+def read_document(root: Path) -> dict:
+    """``root``'s configuration file, parsed and checked for keys.
+
+    The half of :func:`load` that reads; what it returns is what
+    :meth:`Configuration.of` resolves.
+
+    Raises:
+        ConfigurationError: as :func:`load`.
     """
     path = configuration_file(root)
     try:
@@ -267,7 +329,7 @@ def load(root: Path) -> Configuration:
     if not isinstance(content, dict):
         raise ConfigurationError(f"{path} does not contain a YAML mapping")
     _refuse_unknown(content, path)
-    return Configuration.of(root, content)
+    return content
 
 
 def for_directory(start: Path) -> Configuration:
@@ -305,7 +367,8 @@ def _value(document: dict, section: str, key: str):
     return DEFAULTS[section][key] if value is None else value
 
 
-def _resolve_each(root: Path, value, name: str) -> tuple[Path, ...]:
+def _resolve_each(root: Path, value, name: str,
+                  anchor: Anchor | None) -> tuple[Path, ...]:
     """One declared list of paths, resolved in the order it was written.
 
     Empty is refused rather than read as "no directory is pinned": a
@@ -318,14 +381,70 @@ def _resolve_each(root: Path, value, name: str) -> tuple[Path, ...]:
             f"{name} is {value!r}; a non-empty list of paths was "
             f"expected"
         )
-    return tuple(_resolve(root, item, name) for item in value)
+    return tuple(_resolve(root, item, name, anchor) for item in value)
 
 
-def _resolve(root: Path, value, name: str) -> Path:
-    """One declared path, absolute and expanded."""
+def _resolve(root: Path, value, name: str, anchor: Anchor | None) -> Path:
+    """One declared path, absolute and expanded.
+
+    A relative one leaving the anchor's checkout hangs off the anchor's
+    root instead of ``root``. The ``..`` it was written with is kept, as
+    it is for one that stays.
+    """
     if not isinstance(value, str):
         raise ConfigurationError(
             f"{name} is {value!r}; a path was expected"
         )
     path = Path(value).expanduser()
-    return path if path.is_absolute() else root / path
+    if path.is_absolute():
+        return path
+    if anchor is not None and not _inside(root / path, anchor.checkout):
+        return anchor.root / path
+    return root / path
+
+
+def _anchor(root: Path, document: dict) -> Anchor | None:
+    """Where a path leaving ``root``'s checkout is read from, if any.
+
+    None, and no git, when no declared relative path leaves ``root``.
+    None as well when git cannot say: no git, no repository, a bare
+    main, or a root no listed worktree holds — each resolves as it
+    always did, from the root.
+    """
+    if not any(not _inside(root / value, root)
+               for value in _relative_values(document)):
+        return None
+    try:
+        listed = worktrees(root)
+    except CairnError:
+        return None
+    checkout = listed.holding(root)
+    if listed.main is None or checkout is None:
+        return None
+    return Anchor(checkout=checkout,
+                  root=listed.counterpart(root, listed.main))
+
+
+def _relative_values(document: dict) -> tuple[str, ...]:
+    """Every relative path the document declares, defaults included.
+
+    A value that is not a string is left to :meth:`Configuration.of`,
+    which refuses it by name.
+    """
+    found: list[str] = []
+    for section, keys in DEFAULTS.items():
+        for key in keys:
+            value = _value(document, section, key)
+            items = value if isinstance(value, list) else [value]
+            found.extend(item for item in items if isinstance(item, str)
+                         and not Path(item).expanduser().is_absolute())
+    return tuple(found)
+
+
+def _inside(path: Path, directory: Path) -> bool:
+    """Whether ``path``, its ``..`` collapsed, is ``directory`` or in it.
+
+    Lexical, because a store nobody has created yet still has an
+    answer, and resolving a symlink would ask the disk.
+    """
+    return Path(os.path.normpath(path)).is_relative_to(directory)

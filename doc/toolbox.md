@@ -61,12 +61,14 @@ git for the commands that ask what the repository holds.
 Claude Code runs this before every Bash call an agent makes. It refuses
 `fvm` outside the directories the project pins its toolchain in —
 `frontend/` and `mobile/` unless `toolchain.pins` in `.cairn/cairn.yml`
-says otherwise — and `flutter` or `dart` unpinned anywhere, and
-every refusal carries the command to send instead — so an agent that
-reads the refusal corrects itself in one turn instead of retrying. Doubt
-counts as a refusal: `cd $TARGET` in front of `fvm` leaves the directory
-unknown. It refuses what would run and never what is merely mentioned, so
-grepping the docs for `flutter test` passes.
+says otherwise, in any worktree of the repository — and `flutter` or
+`dart` unpinned anywhere. It also refuses `pkill -f` and `pgrep -f` with
+a pattern that matches the call's own text, which would match the shell
+running it. Every refusal carries the command to send instead — so an
+agent that reads the refusal corrects itself in one turn instead of
+retrying. Doubt counts as a refusal: `cd $TARGET` in front of `fvm`
+leaves the directory unknown. It refuses what would run and never what
+is merely mentioned, so grepping the docs for `flutter test` passes.
 
 It is inert until the maintainer approves the project hook, per worktree;
 `/hooks` lists what a session actually loaded. Run by hand it answers

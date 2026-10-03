@@ -19,6 +19,14 @@ Three consequences shape it:
       one line of why, then the command to send instead, already
       relative to where the refused call was made. The agent corrects
       itself without a round trip to the maintainer.
+
+Two rules answer, the toolchain's (``command.py``) and the
+self-matching pattern's (``process_pattern.py``), and the refusal is
+whichever fired first in the command. git is asked one thing, and only
+on an ``fvm`` call the guard's own checkout would refuse: which other
+worktrees share the repository, so that a pin of any of them counts.
+A call that passes in the guard's own checkout never pays for it, and
+a listing that fails keeps the refusal it was asked about.
 """
 
 from __future__ import annotations
@@ -26,11 +34,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ..configuration import Configuration, discover_root, load
+from ..configuration import (Configuration, discover_root,
+                             read_document)
 from ..errors import CairnError
 from ..exits import EXIT_OK
-from .command import Violation, inspect
-from .payload import deny, read_request
+from ..repository import Worktrees, worktrees
+from .command import Checkout, Violation, inspect
+from .payload import Request, deny, read_request
+from .process_pattern import SelfMatch, self_matching
 
 __all__ = ["add_group", "reason_for"]
 
@@ -48,16 +59,23 @@ def add_group(groups) -> None:
     _add_bash_command(commands)
 
 
-def reason_for(violation: Violation) -> str:
+def reason_for(refusal: Violation | SelfMatch) -> str:
     """What the model reads when a call is refused.
 
     Args:
-        violation: the segment that must not run.
+        refusal: the segment that must not run, by either rule.
 
     Returns:
-        Two lines: why, and the command to send instead.
+        Two lines: why, and the command to send instead. One, when a
+        pattern holds nothing a correction could bracket.
     """
-    return f"{_why(violation)}\nRun instead: {violation.correction}"
+    if isinstance(refusal, SelfMatch):
+        why = _why_self_matching(refusal)
+    else:
+        why = _why(refusal)
+    if refusal.correction is None:
+        return why
+    return f"{why}\nRun instead: {refusal.correction}"
 
 
 def _run_bash(arguments) -> int:
@@ -71,18 +89,71 @@ def _run_bash(arguments) -> int:
         request = read_request(sys.stdin)
         if request is None:
             return EXIT_OK
-        root = discover_root(Path.cwd())
-        violation = inspect(request.command, request.cwd, root,
-                            _pins(root))
-        if violation is not None:
-            print(deny(reason_for(violation)))
+        refusal = _first_refusal(request,
+                                 discover_root(Path.cwd()))
+        if refusal is not None:
+            print(deny(reason_for(refusal)))
     except Exception:  # noqa: BLE001  (see the docstring)
         return EXIT_OK
     return EXIT_OK
 
 
+def _first_refusal(request: Request,
+                   root: Path) -> Violation | SelfMatch | None:
+    """Whichever rule fired earliest in the command, if either did."""
+    found = [refusal for refusal in (_toolchain(request, root),
+                                     self_matching(request.command))
+             if refusal is not None]
+    return min(found, key=lambda refusal: refusal.position, default=None)
+
+
+def _toolchain(request: Request, root: Path) -> Violation | None:
+    """The toolchain rule, in this checkout and then in every other.
+
+    Asked of this checkout alone first, so that a call it passes costs
+    no git. Only an ``fvm`` refusal asks which worktrees there are, and
+    a listing that cannot be had keeps that refusal: the git question
+    may let a call through, never turn a refusal into silence.
+    """
+    pins = _pins(root)
+    violation = inspect(request.command, request.cwd, root, pins)
+    if violation is None or not violation.pinned:
+        return violation
+    try:
+        checkouts = _checkouts(worktrees(root), root, pins)
+    except Exception:  # noqa: BLE001  (see the docstring)
+        return violation
+    if not checkouts:
+        return violation
+    return inspect(request.command, request.cwd, root, pins, checkouts)
+
+
+def _checkouts(listed: Worktrees, root: Path,
+               pins: tuple[Path, ...]) -> tuple[Checkout, ...]:
+    """Every listed worktree, with this root and its pins placed in it.
+
+    The hook's own pins at the same relative position, not each
+    worktree's own configuration: every worktree of one repository
+    declares the same pins unless a branch is moving them, and a second
+    file per refused call buys only that case. Empty when no listed
+    worktree holds the root, which leaves nothing to place.
+    """
+    if listed.holding(root) is None:
+        return ()
+    return tuple(
+        Checkout(worktree=worktree,
+                 root=listed.counterpart(root, worktree),
+                 pins=tuple(listed.counterpart(pin, worktree) or pin
+                            for pin in pins))
+        for worktree in listed.checkouts)
+
+
 def _pins(root: Path) -> tuple[Path, ...]:
     """Where this repository pins its toolchain.
+
+    Read without the anchor ``load`` would look up: pins stay inside
+    the checkout, and the anchor would be a git call on every Bash call
+    whose configuration names a store beside the checkout.
 
     A configuration that will not parse must not turn the guard off:
     guarding against the default directories is worth more than
@@ -92,9 +163,24 @@ def _pins(root: Path) -> tuple[Path, ...]:
     is run.
     """
     try:
-        return load(root).toolchain_pins
+        return Configuration.of(root, read_document(root)).toolchain_pins
     except CairnError:
         return Configuration.defaults(root).toolchain_pins
+
+
+def _why_self_matching(refusal: SelfMatch) -> str:
+    """The sentence naming what is wrong with a self-matching pattern."""
+    if not refusal.compiles:
+        return (f"{refusal.program} -f matches every process's full "
+                f"command line, and the pattern '{refusal.pattern}' "
+                f"does not compile here, so it cannot be shown not to "
+                f"match the shell running this call.")
+    effect = ("would kill it" if refusal.program == "pkill"
+              else "would list it")
+    return (f"{refusal.program} -f matches every process's full command "
+            f"line, and the shell running this call holds "
+            f"'{refusal.pattern}' in its own: {refusal.program} "
+            f"{effect}.")
 
 
 def _why(violation: Violation) -> str:
@@ -121,10 +207,13 @@ def _add_bash_command(commands) -> None:
     parser = commands.add_parser(
         "bash",
         help="refuse a Bash call that runs the Flutter toolchain "
-             "outside its pin",
+             "outside its pin, or a pkill -f that matches its own shell",
         description="Read a PreToolUse payload on stdin. Prints a deny "
                     "object when the call would run fvm outside the "
-                    "directories toolchain.pins names, or flutter or "
-                    "dart without fvm; prints nothing otherwise.",
+                    "directories toolchain.pins names in any worktree "
+                    "of the repository, flutter or dart without fvm, "
+                    "or pkill -f or pgrep -f with a pattern that "
+                    "matches the call's own text; prints nothing "
+                    "otherwise.",
     )
     parser.set_defaults(run=_run_bash, reads_records=False)

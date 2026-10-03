@@ -167,6 +167,19 @@ expands. A key the tool does not know is refused by name rather than
 ignored, because a silently dropped key makes a misconfiguration look
 like a default.
 
+**A relative path that leaves the checkout is read from the main
+worktree.** Whether it leaves is measured against the top of the
+worktree holding the file; one that stays inside is that worktree's own
+copy. One that leaves — `../roadmap`, `../friction` — names something
+every worktree shares, so it is resolved from the same place in the
+main worktree, the one `git worktree list` names first. A worktree a
+harness nests at `.claude/worktrees/<name>/` then finds the store beside
+the main checkout rather than a directory beside itself that nobody
+created. The root stays the working directory's; an absolute path is
+untouched; with no git, no repository or a bare main, the path resolves
+from the root as it always did. git is asked only when a declared path
+leaves the root at all. roady resolves its `store` by the same rule.
+
 The file says where a corpus *starts*, never what it holds. The slice
 registries name their own directories inside the architecture schema and
 the record file names are globs in `adr/loading.py`; neither is a key
@@ -217,9 +230,10 @@ cairn's own roadmap is a sibling directory, named by `store:` in
 `.cairn/roady.yml` and printed by `roady/bin/roady roadmap store`, read by
 roady. A store is single and shared and never a branch of the thing it
 describes: branching one is what produced cross-worktree id collisions
-and a status stuck on a branch until merge. Every working tree of this
-repository is a sibling of that store, so the declared path resolves
-identically from each one.
+and a status stuck on a branch until merge. The declared path leaves the
+checkout, so both tools read it from the main worktree, and it resolves
+identically from each working tree — a sibling of the main checkout or
+one nested inside it.
 
 ## The commit hook
 
@@ -235,7 +249,8 @@ git config core.hooksPath .githooks
 
 `guard bash` runs before every Bash call an agent makes, and refuses one
 that would run a pinned toolchain outside the directories the project
-pins it in. It answers a
+pins it in, in any worktree of the repository, or a `pkill -f` whose
+pattern matches the shell running it. It answers a
 `PreToolUse` payload on stdin and prints a refusal naming the command to
 send instead, so the agent corrects itself. What is refused, what
 passes, and what the guard cannot see is in
@@ -290,7 +305,7 @@ bin/
 │   ├── provider.py       the seam: the two questions roady answers
 │   ├── errors.py         CairnError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
-│   ├── repository.py     what the working tree holds
+│   ├── repository.py     what the working tree holds; which worktrees
 │   ├── adr/              the decision graph; see doc/reference/adr.md
 │   ├── arch/             the registries and the traps; doc/reference/arch.md
 │   ├── context/          the join, over three groups and the seam
@@ -302,8 +317,9 @@ bin/
     └── test_*.py         unittest, no third-party test dependency
 ```
 
-`repository.py` belongs to no group and asks git one question: which
-files are in this working tree? `documents.py` is the other of the two: every
+`repository.py` belongs to no group and asks git two questions: which
+files are in this working tree, and which working trees share this
+repository? `documents.py` is the other of the two: every
 record here is YAML, so it holds the one import guard and picks
 libyaml's parser where the binding was built — about eight times faster
 than the pure-Python one on this project's schemas, which shows on

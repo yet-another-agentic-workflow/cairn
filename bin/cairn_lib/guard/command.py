@@ -6,13 +6,15 @@ that repository pins its toolchain in — no disk, no git, no
 environment. That is what lets the table of shapes in
 ``bin/tests/test_guard.py`` be the specification.
 
-Three rules, and no fourth:
+The Flutter toolchain's rules, three and no fourth:
 
     fvm      may run only with an effective working directory inside a
              pin, because that is where the Flutter SDK pin lives.
              Which directories those are is the project's answer,
              ``toolchain.pins`` in its configuration; this module is
-             handed the list and never looks for it.
+             handed the list and never looks for it. A pin of any
+             checkout of the repository counts, when the caller hands
+             the checkouts in: every worktree carries the same packages.
     flutter  may not run at all in command position, nor may ``dart``:
              the pin is not optional, and ``fvm flutter`` is one word
              ``fvm`` with ``flutter`` as its argument, so this never
@@ -29,6 +31,10 @@ cannot be established — ``cd $TARGET``, a substitution, a shell whose
 own directory the payload does not report — is rejected, because a guard
 that any drifted shell walks past does not stop the pattern. The cost is
 one retry, and the rejection carries the command to send instead.
+
+The scanner — :func:`segments` and :class:`Word` — is shared with the
+guard's other rule, ``process_pattern.py``; the rules are this
+module's.
 """
 
 from __future__ import annotations
@@ -71,12 +77,14 @@ class Word:
     ``start`` is where the word begins in the segment's source, which is
     what lets a rejection quote the call back with the pin inserted
     rather than rebuild it from these words and lose the quoting the
-    agent wrote.
+    agent wrote. ``end`` is where it stops, so one word of the call can
+    be replaced as it was written, quotes and all.
     """
 
     text: str
     literal: bool
     start: int = 0
+    end: int = 0
 
 
 @dataclass(frozen=True)
@@ -152,6 +160,9 @@ class Violation:
             picked is not always the one the agent wanted.
         correction: the whole command to send instead, already relative
             to where the next call will start.
+        position: which segment of the command it is, counting from 0,
+            so that the guard's rules can agree on which refusal came
+            first.
     """
 
     program: str
@@ -159,10 +170,31 @@ class Violation:
     directory: str | None
     pins: tuple[str, ...]
     correction: str
+    position: int = 0
+
+
+@dataclass(frozen=True)
+class Checkout:
+    """One working tree of the repository, as the toolchain rule sees it.
+
+    Args:
+        worktree: the top of the working tree; a directory is in this
+            checkout when it is at or below it, and in the deepest
+            checkout that holds it.
+        root: where the repository's configuration sits in it, which a
+            refusal names directories against.
+        pins: the project's pins, placed in this checkout, in the order
+            the project declared them.
+    """
+
+    worktree: Path
+    root: Path
+    pins: tuple[Path, ...]
 
 
 def inspect(command: str, cwd: str | None, root: Path,
-            pins: tuple[Path, ...]) -> Violation | None:
+            pins: tuple[Path, ...],
+            checkouts: tuple[Checkout, ...] = ()) -> Violation | None:
     """The first thing in ``command`` that must not run, if there is one.
 
     Args:
@@ -174,23 +206,30 @@ def inspect(command: str, cwd: str | None, root: Path,
         pins: the directories the toolchain may run from, absolute and
             in the order the project declared them. The first is where
             a correction sends a call that is in none of them.
+        checkouts: every working tree of the repository, when the caller
+            has asked. A directory in one of them is judged against that
+            checkout's pins, named against its root, and corrected
+            towards its pins; one in none of them, or unknown, against
+            ``root`` and ``pins``. Empty, ``root`` alone.
 
     Returns:
         The violation to answer with, or None when nothing in the
         command is this guard's business.
     """
+    own = Checkout(worktree=root, root=root, pins=pins)
     start = _known_directory(cwd)
     directory = start
     stack: list[PurePosixPath | None] = []
-    for segment in segments(command):
+    for position, segment in enumerate(segments(command)):
         for _ in range(segment.opens):
             stack.append(directory)
         program = segment.program
         if program is not None:
-            violation = _violation(segment, program, directory, root,
-                                   start, pins)
+            checkout = _checkout_of(directory, checkouts, own)
+            violation = _violation(segment, program, directory, start,
+                                   checkout)
             if violation is not None:
-                return violation
+                return replace(violation, position=position)
             if program.text == "cd":
                 directory = _moved(directory, segment.operands)
         for _ in range(segment.closes):
@@ -215,34 +254,52 @@ def segments(command: str) -> tuple[Segment, ...]:
     return tuple(_cut(_without_heredoc_bodies(command)))
 
 
+def _checkout_of(directory: PurePosixPath | None,
+                 checkouts: tuple[Checkout, ...],
+                 own: Checkout) -> Checkout:
+    """The checkout a directory is judged in: the deepest holding it.
+
+    A nested worktree sits inside the main checkout too, and its files
+    are its own. An unknown directory, or one no checkout holds, is
+    judged as it always was, in the repository the guard was asked in.
+    """
+    if directory is None:
+        return own
+    holding = [checkout for checkout in checkouts
+               if _holds(_posix(checkout.worktree), directory)]
+    return max(holding, key=lambda checkout: len(checkout.worktree.parts),
+               default=own)
+
+
 def _violation(segment: Segment, program: Word,
-               directory: PurePosixPath | None, root: Path,
+               directory: PurePosixPath | None,
                start: PurePosixPath | None,
-               pins: tuple[Path, ...]) -> Violation | None:
+               checkout: Checkout) -> Violation | None:
     """Whether this segment's program may run where it would run."""
     if program.text == PINNED_PROGRAM:
-        if _pin_holding(directory, pins) is not None:
+        if _pin_holding(directory, checkout.pins) is not None:
             return None
-        return _refused(segment, program, directory, root, start, pins,
+        return _refused(segment, program, directory, start, checkout,
                         pinned=True)
     if program.text in UNPINNED_PROGRAMS:
-        return _refused(segment, program, directory, root, start, pins,
+        return _refused(segment, program, directory, start, checkout,
                         pinned=False)
     return None
 
 
 def _refused(segment: Segment, program: Word,
-             directory: PurePosixPath | None, root: Path,
-             start: PurePosixPath | None, pins: tuple[Path, ...],
+             directory: PurePosixPath | None,
+             start: PurePosixPath | None, checkout: Checkout,
              pinned: bool) -> Violation:
     """One refusal, with the command that would have been right."""
     return Violation(
         program=program.text,
         pinned=pinned,
-        directory=_named(directory, root),
-        pins=tuple(_named(_posix(pin), root) for pin in pins),
+        directory=_named(directory, checkout.root),
+        pins=tuple(_named(_posix(pin), checkout.root)
+                   for pin in checkout.pins),
         correction=_correction(segment, not pinned, directory, start,
-                               pins),
+                               checkout.pins),
     )
 
 
@@ -334,10 +391,14 @@ def _pin_holding(directory: PurePosixPath | None,
     if directory is None:
         return None
     for pin in pins:
-        here = _posix(pin)
-        if directory == here or here in directory.parents:
+        if _holds(_posix(pin), directory):
             return pin
     return None
+
+
+def _holds(here: PurePosixPath, directory: PurePosixPath) -> bool:
+    """Whether ``directory`` is ``here`` or below it."""
+    return directory == here or here in directory.parents
 
 
 def _posix(path: Path) -> PurePosixPath:
@@ -426,7 +487,8 @@ def _cut(command: str) -> list[Segment]:
             start = index
             continue
         if character in "()":
-            words.append(Word(text=character, literal=True, start=index))
+            words.append(Word(text=character, literal=True, start=index,
+                              end=index + 1))
             index += 1
             continue
         word, index = _word_at(command, index)
@@ -488,7 +550,8 @@ def _word_at(command: str, index: int) -> tuple[Word, int]:
         text.append(character)
         literal = literal and not _expands(character)
         index += 1
-    return Word(text="".join(text), literal=literal, start=start), index
+    return Word(text="".join(text), literal=literal, start=start,
+                end=index), index
 
 
 def _until(command: str, index: int, closing: str) -> tuple[str, int]:
@@ -527,6 +590,7 @@ def _segment(words: list[Word], source: str, offset: int) -> Segment:
     """
     lead = len(source) - len(source.lstrip())
     base = offset + lead
-    placed = tuple(replace(word, start=word.start - base)
+    placed = tuple(replace(word, start=word.start - base,
+                           end=word.end - base)
                    for word in words)
     return Segment(words=placed, source=source.strip())
