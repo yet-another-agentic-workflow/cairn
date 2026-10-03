@@ -543,35 +543,39 @@ def _run_transition(configuration: Configuration, task_id: str,
 
 
 def _account(configuration: Configuration, change: transition.Transition,
-             written: str | None) -> Account | None:
+             written: str | None) -> Account:
     """What the store commit carried of this task, and what it left.
 
     Read back from git after the write, never from the transition: a
     line built from what the command meant would print the same whether
-    the staging worked or not. None where nothing was written.
+    the staging worked or not.
     """
-    if written is None:
-        return None
     return _read_account(configuration, change.paths, written,
                          change.paths, change.task_id, change.status)
 
 
 def _read_account(configuration: Configuration,
-                  directories: Sequence[str], written: str,
+                  directories: Sequence[str], written: str | None,
                   paths: Sequence[str], task_id: str,
                   status: str) -> Account:
-    """Both halves of one store commit, as git answers them.
+    """Both halves of one store write, as git answers them.
 
-    ``paths`` are what the command committed; what it can leave is
-    those and the task's directory in every tier, which a command
-    committing less than that directory leaves a filled field or a
-    description in.
+    ``paths`` are what the command committed, or would have; what it
+    can leave is those and the task's directory in every tier, which a
+    command committing less than that directory leaves a filled field
+    or a description in. With no commit written nothing is carried,
+    and the left half is read all the same: a write that commits
+    nothing has not thereby left nothing.
     """
     store = configuration.store
+    uncommitted = uncommitted_files(store, (*paths, *directories))
+    if written is None:
+        return carried.account(directories, (), (), uncommitted, task_id,
+                               status)
     return carried.account(
         directories, committed_files(store, written, paths),
-        committed_deletions(store, written, paths),
-        uncommitted_files(store, (*paths, *directories)), task_id, status)
+        committed_deletions(store, written, paths), uncommitted, task_id,
+        status)
 
 
 def report_status_change(configuration: Configuration,
@@ -614,20 +618,43 @@ def _commit_command(configuration: Configuration,
 def report_commit(configuration: Configuration,
                   change: transition.Transition,
                   written: str | None,
-                  account: Account | None) -> None:
+                  account: Account) -> None:
     """The commit that was written and what it carried, or why there
     was none.
 
     Nothing to commit is an answer rather than a failure, so it goes to
     stdout with an exit code of zero: re-running a transition after the
-    maintainer asked for edits is ordinary. That one sentence says both
-    halves of the account — nothing carried, nothing left.
+    maintainer asked for edits is ordinary.
     """
     if written is None:
-        print(f"nothing to commit; {change.task_id} is already "
-              f"{change.status} and its files are unchanged")
+        report_nothing_committed(
+            configuration, f"{change.task_id} is already {change.status}",
+            account)
         return
     report_committed(configuration, written, account)
+
+
+def report_nothing_committed(configuration: Configuration, already: str,
+                             account: Account) -> None:
+    """The sentence saying a write committed nothing, and what is left.
+
+    With nothing left, one sentence says both halves — nothing carried,
+    nothing left — and claims the files unchanged. With something left
+    that claim would be false, so the sentence stops short of it and the
+    ``left`` lines follow. A transition never reaches the second shape,
+    since its commit takes whatever the reading would name; ``place``,
+    committing less than the task's directory, does.
+
+    Args:
+        configuration: where the store is, for a fallback commit line.
+        already: what was already so — "<ID> is already <status>".
+        account: the reading of git after the write; nothing carried.
+    """
+    if not account.left:
+        print(f"nothing to commit; {already} and its files are unchanged")
+        return
+    print(f"nothing to commit; {already}")
+    report_left(configuration, account.left)
 
 
 def report_committed(configuration: Configuration, written: str,
@@ -827,7 +854,7 @@ def _run_place(arguments) -> int:
     written = _commit_placement(configuration, roadmap, task, paths)
     report_placement_commit(
         configuration, task.id, written,
-        _placement_account(configuration, task, paths, written))
+        _placement_account(configuration, roadmap, task, placed, written))
     return EXIT_OK
 
 
@@ -868,32 +895,35 @@ def _changed_by(roadmap: Roadmap, placed: Placement) -> tuple[str, ...]:
                  if write.path.read_text(encoding="utf-8") != write.text)
 
 
-def _placement_account(configuration: Configuration, task: Task,
-                       paths: Sequence[str],
-                       written: str | None) -> Account | None:
+def _placement_account(configuration: Configuration, roadmap: Roadmap,
+                       task: Task, placed: Placement,
+                       written: str | None) -> Account:
     """What the place commit carried and left, read back from git.
 
-    What it left is read over the task's directory too: ``place``
-    commits ``00-meta.yml`` only when the milestone changes, and the
-    description never, so a session ending in it leaves both behind
-    whenever they were filled — which is what the line has to say.
+    Read over every file the placement planned to write — the commit
+    holds only those it changed, so the carried half is the same — and
+    over the task's directory: ``place`` commits ``00-meta.yml`` only
+    when the milestone changes, and the description never, so a session
+    ending in it leaves both behind whenever they were filled, and a
+    placement that changed nothing can still sit beside an edit to the
+    list it would have written. Either is what the line has to say.
     """
-    if written is None:
-        return None
     directories = transition.tier_directories(
         PurePosixPath(task.path).name)
-    return _read_account(configuration, directories, written, paths,
+    planned = tuple(write.path.relative_to(roadmap.root).as_posix()
+                    for write in placed.writes)
+    return _read_account(configuration, directories, written, planned,
                          task.id, task.status)
 
 
 def report_placement_commit(configuration: Configuration, task_id: str,
                             written: str | None,
-                            account: Account | None) -> None:
-    """The place commit and its account, or the one sentence saying
-    there was nothing to commit — which says both halves."""
+                            account: Account) -> None:
+    """The place commit and its account, or the sentence saying there
+    was nothing to commit, and what is left beside it."""
     if written is None:
-        print(f"nothing to commit; {task_id} is already placed there "
-              f"and its files are unchanged")
+        report_nothing_committed(
+            configuration, f"{task_id} is already placed there", account)
         return
     report_committed(configuration, written, account)
 

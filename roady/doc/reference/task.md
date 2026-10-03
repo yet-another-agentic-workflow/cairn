@@ -512,6 +512,11 @@ for a task in no milestone — commits nothing and says so, exit `0`:
 nothing to commit; F014 is already placed there and its files are unchanged
 ```
 
+With an uncommitted edit to the task, or to a list it would have
+written, the sentence stops before "unchanged" and `left` lines name
+each file — see [It says what it carried, and what it
+left](#it-says-what-it-carried-and-what-it-left).
+
 **Committed, as `task new` commits its skeleton**, because a milestone
 order nobody commits is one no other worktree sees: every session that
 created a task used to end with the order modified in the shared store
@@ -935,8 +940,20 @@ the store by construction.
 
 **Always printed, `left nothing` included**: a line that is sometimes
 absent cannot be told from a roady that never prints it, or from a
-check that did not run. A transition with nothing to commit prints its
-one sentence instead, which already says both halves.
+check that did not run. A write with nothing to commit prints its one
+sentence instead, which says both halves — but only when git shows
+nothing left under the task's directory and the paths it would have
+written. Where it shows something, the sentence drops "its files are
+unchanged" and the `left` lines follow:
+
+```text
+nothing to commit; F014 is already placed there
+  left tasks/<id>-<slug>/00-meta.yml: roady task start F014 commits it
+```
+
+A transition never prints that shape: it commits the task's whole
+directory, so it takes whatever a `left` line would name. `place`,
+committing less, does.
 
 **What commits a left file is the task's next transition**, by its
 status — every transition commits the task's whole directory:

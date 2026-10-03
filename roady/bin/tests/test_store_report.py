@@ -363,8 +363,31 @@ class TransitionReportTest(StoreFixture):
         code, output, _ = self.roady("task", "ready", "T001")
 
         self.assertEqual(EXIT_OK, code)
-        self.assertIn("nothing to commit", output)
+        self.assertIn("nothing to commit; T001 is already ready and its "
+                      "files are unchanged", output.splitlines())
         self.assertEqual([], account_lines(output))
+
+    def test_a_transition_to_the_status_it_has_commits_an_edit_beside_it(
+            self):
+        """Never "unchanged" over a file git shows: the commit names the
+        whole directory, so it takes what a left line would name."""
+        cases = (("ready", "ready"), ("start", "in-progress"),
+                 ("review", "review"))
+        for verb, status in cases:
+            with self.subTest(verb=verb):
+                self.setUp()
+                self.arrange(("T001", status, WORKING_SET_TIER))
+                self.task_file("10-description.md").write_text(
+                    "# edited\n", encoding="utf-8")
+
+                code, output, errors = self.roady("task", verb, "T001")
+
+                self.assertEqual(EXIT_OK, code, msg=errors)
+                self.assertNotIn("nothing to commit", output)
+                self.assertEqual(["10-description.md"],
+                                 carried_line(output))
+                self.assertIn("  left nothing", output.splitlines())
+                self.assertEqual("", self.status("tasks"))
 
     def test_another_task_s_staged_change_is_neither_committed_nor_named(
             self):
@@ -568,11 +591,34 @@ class PlaceReportTest(StoreFixture):
                                           "--after", "T001")
 
         self.assertEqual(EXIT_OK, code, msg=errors)
+        lines = output.splitlines()
         self.assertIn("nothing to commit; T002 is already placed there",
-                      output)
-        self.assertNotIn("commit --", output)
+                      lines)
+        self.assertFalse([line for line in lines
+                          if line.startswith("  git -C")])
+        self.assertIn("  left milestones/v1-slug/meta.yml: no roady "
+                      "command commits it; git -C ../store commit -- "
+                      "milestones/v1-slug/meta.yml", lines)
         self.assertEqual(before, self.head())
         self.assertEqual(" M milestones/v1-slug/meta.yml", self.status())
+
+    def test_a_no_op_beside_an_edit_to_the_task_does_not_call_it_unchanged(
+            self):
+        meta = self.task_file("00-meta.yml")
+        meta.write_text(meta.read_text(encoding="utf-8") + "impact: 5\n",
+                        encoding="utf-8")
+        before = self.head()
+
+        code, output, errors = self.roady("task", "place", "T001",
+                                          "--first")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertNotIn("unchanged", output)
+        self.assertEqual(["nothing to commit; T001 is already placed there",
+                          "  left tasks/T001-slug/00-meta.yml: roady task "
+                          "start T001 commits it"],
+                         output.splitlines()[-2:])
+        self.assertEqual(before, self.head())
 
     def test_another_task_s_uncommitted_edit_is_neither_committed_nor_named(
             self):
