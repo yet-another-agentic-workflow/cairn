@@ -481,7 +481,7 @@ the eight characters typed — the one asking is usually an agent
 pasting a phrase, and a pattern language would answer a question it did
 not ask. A term of nothing or of whitespace alone is refused, exit `1`,
 rather than list every task. A term starting with `-` follows `--`,
-which ends the options wherever `--roadmap` stands:
+which ends the options, so `--roadmap`, if given, goes before it:
 `roady roadmap search -- -f`.
 
 **Any run of whitespace is one space**, in the term and in the files
