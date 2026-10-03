@@ -20,10 +20,13 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import warnings
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -38,7 +41,11 @@ from cairn_lib.guard.command import (  # noqa: E402
     segments,
 )
 from cairn_lib.guard.payload import read_request  # noqa: E402
-from cairn_lib.guard.process_pattern import self_matching  # noqa: E402
+from cairn_lib.guard.process_pattern import (  # noqa: E402
+    Verdict,
+    self_matching,
+)
+from cairn_lib.guard.shell import Shell  # noqa: E402
 
 ROOT = Path("/repo")
 FRONTEND = "/repo/frontend"
@@ -355,6 +362,21 @@ class SegmentationTest(unittest.TestCase):
 
         self.assertEqual(1, len(cut))
 
+    def test_an_escaped_double_quote_does_not_close_the_string(self):
+        cut = segments(r'echo "a\"b && c" && ls')
+
+        self.assertEqual(['a"b && c'],
+                         [word.text for word in cut[0].operands])
+        self.assertEqual("ls", cut[1].program.text)
+
+    def test_inside_double_quotes_a_backslash_escapes_only_five(self):
+        """POSIX: ``"``, ``\\``, ``$``, a backtick, a newline. Before
+        anything else the backslash is itself."""
+        cut = segments('echo "\\\\" "\\$" "\\`" "\\n" "a\\\nb"')
+
+        self.assertEqual(["\\", "$", "`", "\\n", "ab"],
+                         [word.text for word in cut[0].operands])
+
 
 def placed(worktree: str) -> Checkout:
     """A checkout of the ``/repo`` repository, the default pins in it."""
@@ -427,12 +449,25 @@ class AnyCheckoutTest(unittest.TestCase):
 
         self.assertEqual(refusal(command), across(command))
 
+    def test_a_bare_flutter_is_corrected_into_its_own_worktrees_pin(self):
+        """Not into the hook's checkout, which the nested one sits in."""
+        for cwd, corrected in (
+                (f"{NESTED}/frontend", "fvm flutter test"),
+                (f"{NESTED}/mobile/lib", "cd .. && fvm flutter test"),
+                (NESTED, "cd frontend && fvm flutter test"),
+                (f"{SIBLING}/backend",
+                 "cd ../frontend && fvm flutter test")):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(corrected,
+                                 across("flutter test", cwd).correction)
+
 
 class SelfMatchingPatternTest(unittest.TestCase):
     """``pkill -f`` and ``pgrep -f`` whose pattern matches their shell.
 
-    The shell running a call has the call's text as its command line,
-    so a pattern that matches the text matches the shell.
+    The shell running a call is Claude Code's wrapper with the call
+    inside it, so a pattern the call holds matches the shell; the
+    wrapper's own text is ``ShellModelTest``'s.
     """
 
     def test_a_pattern_the_call_holds_is_refused_in_every_spelling(self):
@@ -440,8 +475,11 @@ class SelfMatchingPatternTest(unittest.TestCase):
                         'pgrep -f "cargo test"',
                         'pgrep -af "cargo test"',
                         'pkill --full "cargo test"',
+                        'pkill --fu "cargo test"',
                         'pkill -u r -f "cargo test"',
                         'pkill --signal KILL -f "cargo test"',
+                        'pkill --signal=KILL -f "cargo test"',
+                        'pkill --sig KILL -f "cargo test"',
                         'pkill "cargo test" -f',
                         "pkill -TSTP -f 'cargo test'",
                         "/usr/bin/pkill -f cargo",
@@ -449,6 +487,27 @@ class SelfMatchingPatternTest(unittest.TestCase):
                         "cargo run & sleep 5; pkill -f 'cargo run'"):
             with self.subTest(command=command):
                 self.assertIsNotNone(self_matching(command))
+
+    def test_a_double_dash_ends_the_options_and_what_follows_is_the_pattern(
+            self):
+        self.assertEqual("-cargo",
+                         self_matching("pkill -f -- -cargo").pattern)
+
+    def test_a_single_quoted_pattern_is_read_as_written_backtick_and_all(
+            self):
+        self.assertEqual("a`b", self_matching("pkill -f 'a`b'").pattern)
+
+    def test_a_signal_is_read_in_any_case_and_swallows_nothing(self):
+        for signal_word in ("-int", "-cont", "-chld", "-pwr", "-xcpu",
+                            "-SigTerm", "-9"):
+            with self.subTest(signal=signal_word):
+                found = self_matching(f"pkill {signal_word} -f cargo")
+
+                self.assertEqual("cargo", found.pattern)
+
+    def test_the_first_operand_is_the_pattern(self):
+        self.assertEqual("cargo",
+                         self_matching("pkill -f cargo '^zzz'").pattern)
 
     def test_the_value_of_an_option_is_not_the_pattern(self):
         """'root' names a user, which the call's text holds; the
@@ -471,18 +530,29 @@ class SelfMatchingPatternTest(unittest.TestCase):
 
         self.assertEqual("pkill -f '[c]argo'", found.correction)
 
+    def test_an_alternation_gets_one_bracket_per_branch(self):
+        found = self_matching("pkill -f 'build|test'")
+
+        self.assertEqual("pkill -f '[b]uild|[t]est'", found.correction)
+
+    def test_an_alternation_inside_a_group_is_part_of_one_branch(self):
+        found = self_matching("cargo test; pkill -f 'cargo (run|test)'")
+
+        self.assertEqual("pkill -f '[c]argo (run|test)'", found.correction)
+
     def test_the_correction_passes_and_matches_what_the_call_matched(
             self):
-        """An escape, a bracket expression and a group head are skipped,
-        not bracketed."""
+        """An escape, a bracket expression — ``]`` first in it a member
+        — and a ``{m,n}`` bound are skipped, not bracketed."""
         lines = ("cargo test --release", "/x/.cargo/bin/serve",
-                 "worker 3 run", "CARGO", "zq", "other")
+                 "worker 3 run", "CARGO", "zq", "]argo", "build", "other")
         for command in ('pkill -f "cargo test"',
                         'pgrep -f "worker.*run"',
                         r"pkill -f '\.cargo'",
-                        r"pkill -f '\d+|cargo'",
                         "pkill -f '[xyz]q|cargo'",
-                        "pkill -f '(?i)cargo'"):
+                        "pkill -f '[]c]argo'",
+                        "pkill -f '.{2}rgo'",
+                        "pkill -f 'build|test'"):
             with self.subTest(command=command):
                 found = self_matching(command)
                 corrected = found.correction
@@ -492,6 +562,15 @@ class SelfMatchingPatternTest(unittest.TestCase):
                 self.assertEqual(
                     [bool(re.search(found.pattern, line)) for line in lines],
                     [bool(re.search(bracketed, line)) for line in lines])
+
+    def test_a_correction_still_matching_under_ignore_case_is_withheld(
+            self):
+        """``[C]ARGO`` misses the user name ``cargo`` only when case
+        counts, and with ``-i`` it does not."""
+        found = self_matching("pkill -if -u cargo CARGO")
+
+        self.assertEqual(Verdict.MATCHES, found.verdict)
+        self.assertIsNone(found.correction)
 
     def test_what_is_not_a_self_matching_call_passes(self):
         for command in ('pkill -f "[c]argo test"',
@@ -514,12 +593,112 @@ class SelfMatchingPatternTest(unittest.TestCase):
     def test_a_pattern_that_will_not_compile_is_refused(self):
         found = self_matching('pkill -f "*cargo"')
 
-        self.assertIsNotNone(found)
-        self.assertFalse(found.compiles)
+        self.assertEqual(Verdict.UNCOMPILED, found.verdict)
+        self.assertIsNone(found.correction)
 
     def test_the_refusal_says_which_segment_it_is(self):
         self.assertEqual(1, self_matching(
             'cd /tmp && pkill -f "cargo test"').position)
+
+
+class ShellModelTest(unittest.TestCase):
+    """The pattern is judged against the shell's command line, which is
+    Claude Code's wrapper with the call inside it, not the call alone."""
+
+    def test_the_call_sits_in_the_wrapper_as_eval_quotes_it(self):
+        for line in Shell().command_lines("echo 'a'"):
+            with self.subTest(line=line[:16]):
+                self.assertIn("&& eval 'echo '\"'\"'a'\"'\"''", line)
+
+    def test_a_pattern_matching_only_the_wrapper_is_refused_uncorrected(
+            self):
+        """No bracketing frees these: the wrapper holds the text."""
+        for pattern in ("bash", "[b]ash", "[c]laude", "[e]val",
+                        "^/bin/bash -c source", "^bash", "dev/[n]ull",
+                        "[<] /dev/null"):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.MATCHES, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_a_pattern_anchored_on_the_call_does_not_match_the_shell(self):
+        self.assertIsNone(self_matching('cargo test && pkill -f "^cargo"'))
+
+    def test_the_wrappers_directories_are_this_machines(self):
+        """The configuration and temporary directories are handed in."""
+        here = Shell(configuration="/srv/someone/.claude",
+                     temporary="/srv/scratch")
+        for pattern in ("[s]omeone/[.]claude/shell", "[s]rv/scratch/"):
+            with self.subTest(pattern=pattern):
+                command = f"pkill -f '{pattern}'"
+
+                self.assertIsNotNone(self_matching(command, here))
+                self.assertIsNone(self_matching(command))
+
+
+class ForeignPatternTest(unittest.TestCase):
+    """Where Python's ``re`` and glibc's ERE read a pattern differently,
+    the guard cannot tell, and refuses without a correction."""
+
+    FOREIGN = (r"\d+cargo", r"\x41", r"\w+", r"\s", r"\bcargo",
+               r"(a)\1", "[[:alpha:]]+", "[^[:space:]]", "[[.a.]]",
+               r"[\d]", "[a&&b]x", "[a||b]x", "(?i)cargo",
+               "cargo.*?test", "a++", "x{1,2}?")
+
+    def test_each_is_refused_as_foreign_with_no_correction(self):
+        for pattern in self.FOREIGN:
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.FOREIGN, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_none_of_them_is_compiled_so_re_warns_about_none(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for pattern in self.FOREIGN:
+                self_matching(f"pkill -f '{pattern}'")
+
+        self.assertEqual([], [str(warning.message) for warning in caught])
+
+    def test_a_backslash_before_punctuation_is_read_alike_and_judged(
+            self):
+        self.assertEqual(Verdict.MATCHES,
+                         self_matching(r"pkill -f '\.cargo'").verdict)
+
+
+# Exponential backtracking for ``re``: the wrapper holds a run of x and
+# no y after it. Twenty-eight x took 16.7 s unbounded.
+CATASTROPHIC = "echo " + "x" * 28 + "; pkill -f '(x+x+)+y'"
+
+
+class BoundedSearchTest(unittest.TestCase):
+    """The guard runs before every Bash call; a search may not stall it."""
+
+    def test_a_catastrophic_pattern_is_refused_as_slow_within_a_second(
+            self):
+        began = time.monotonic()
+        found = self_matching(CATASTROPHIC)
+        took = time.monotonic() - began
+
+        self.assertEqual(Verdict.SLOW, found.verdict)
+        self.assertIsNone(found.correction)
+        self.assertLess(took, 1.0)
+
+    def test_the_bound_leaves_the_alarm_as_it_found_it(self):
+        def theirs(signum, frame):
+            pass
+
+        before = signal.signal(signal.SIGALRM, theirs)
+        self.addCleanup(signal.signal, signal.SIGALRM, before)
+        signal.setitimer(signal.ITIMER_REAL, 60)
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+
+        self_matching(CATASTROPHIC)
+
+        self.assertIs(theirs, signal.getsignal(signal.SIGALRM))
+        self.assertGreater(signal.getitimer(signal.ITIMER_REAL)[0], 50)
 
 
 class PayloadTest(unittest.TestCase):
@@ -708,6 +887,13 @@ class WorktreeHookTest(HookTestCase):
         self.assertIn("Run instead: cd frontend && fvm flutter test",
                       reason(printed))
 
+    def test_a_bare_flutter_in_a_nested_worktree_is_corrected_there(self):
+        _, printed = self.answer_from(self.main, "flutter test",
+                                      self.nested / "frontend")
+
+        self.assertTrue(reason(printed).endswith(
+            "\nRun instead: fvm flutter test"))
+
     def test_a_listing_that_fails_keeps_the_refusal(self):
         for failure in (CairnError("no git"), RuntimeError("a bug")):
             with self.subTest(failure=type(failure).__name__):
@@ -720,12 +906,22 @@ class WorktreeHookTest(HookTestCase):
                 self.assertEqual(0, code)
                 self.assertIn('"deny"', printed)
 
-    def test_a_call_not_refused_for_fvm_asks_git_nothing(self):
+    def test_a_listing_that_fails_corrects_a_bare_flutter_as_before(self):
+        """Into the hook's own checkout: today's answer, not silence."""
+        with mock.patch("cairn_lib.guard.cli.worktrees",
+                        side_effect=CairnError("no git")):
+            _, printed = self.answer_from(self.main, "flutter test",
+                                          self.nested / "frontend")
+
+        self.assertIn("Run instead: cd ../../../../frontend && "
+                      "fvm flutter test", reason(printed))
+
+    def test_a_call_that_passes_asks_git_nothing(self):
         """Not even for the configuration, whose friction store leaves
         the checkout and would be anchored by any other command."""
         for command, cwd in (("ls -l", self.main),
                              ("fvm flutter test", self.main / "frontend"),
-                             ("flutter test", self.main)):
+                             ('pkill -f "[c]argo test"', self.main)):
             with self.subTest(command=command):
                 with mock.patch("cairn_lib.repository._git_output") as git:
                     self.answer_from(self.main, command, cwd)
@@ -773,6 +969,58 @@ class SelfMatchingHookTest(HookTestCase):
         self.assertIn("pkill -f matches", reason(pkill_first))
         self.assertIn("fvm runs only from", reason(fvm_first))
 
+    def test_pgreps_refusal_says_it_would_list_the_shell(self):
+        root = self.repository()
+
+        _, printed = self.answer_from(root, 'pgrep -f "cargo test"', root)
+
+        self.assertIn("pgrep -f matches", reason(printed))
+        self.assertIn("pgrep would list it", reason(printed))
+
+    def test_a_refusal_without_a_correction_says_why_there_is_none(self):
+        root = self.repository()
+
+        _, printed = self.answer_from(root, "pkill -f bash", root)
+
+        self.assertNotIn("Run instead", reason(printed))
+        self.assertIn("No bracketing", reason(printed))
+
+    def test_a_doubt_names_its_reason(self):
+        root = self.repository()
+        for command, words in ((CATASTROPHIC, "took longer than"),
+                               (r"pkill -f '\d+'", "procps reads"),
+                               ('pkill -f "*cargo"', "does not compile")):
+            with self.subTest(command=command):
+                _, printed = self.answer_from(root, command, root)
+
+                self.assertIn(words, reason(printed))
+                self.assertNotIn("Run instead", reason(printed))
+
+    def test_the_wrapper_is_built_from_this_machines_environment(self):
+        root = self.repository()
+        for variable, value, pattern in (
+                ("HOME", "/srv/someone", "[s]omeone/[.]claude/shell"),
+                ("CLAUDE_CONFIG_DIR", "/srv/configured",
+                 "[c]onfigured/shell-snapshots"),
+                ("TMPDIR", "/srv/scratch", "[s]cratch/claude-")):
+            with self.subTest(variable=variable):
+                command = f"pkill -f '{pattern}'"
+
+                refused = self.answer_in({variable: value}, root, command)
+                passed = self.answer_in({}, root, command)
+
+                self.assertIn('"deny"', refused)
+                self.assertEqual("", passed)
+
+    def answer_in(self, environment: dict, root: Path,
+                  command: str) -> str:
+        """The answer under a plain environment plus ``environment``."""
+        plain = {"HOME": "/home/other", "TMPDIR": "/tmp"}
+        with mock.patch.dict(os.environ, {**plain, **environment}):
+            if "CLAUDE_CONFIG_DIR" not in environment:
+                os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            return self.answer_from(root, command, root)[1]
+
     def test_every_input_still_exits_zero(self):
         root = self.repository()
         for command in ('pkill -f "*cargo"', "pgrep -f x", "pkill -f"):
@@ -780,6 +1028,15 @@ class SelfMatchingHookTest(HookTestCase):
                 code, _ = self.answer_from(root, command, root)
 
                 self.assertEqual(0, code)
+
+    def test_a_bug_in_the_pattern_rule_is_silence_and_exit_zero(self):
+        root = self.repository()
+        with mock.patch("cairn_lib.guard.cli.self_matching",
+                        side_effect=RuntimeError("a bug")):
+            code, printed = self.answer_from(root, "pkill -f cargo", root)
+
+        self.assertEqual(0, code)
+        self.assertEqual("", printed)
 
 
 class ThisRepositoryTest(unittest.TestCase):

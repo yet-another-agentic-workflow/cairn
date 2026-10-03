@@ -62,13 +62,17 @@ Claude Code runs this before every Bash call an agent makes. It refuses
 `fvm` outside the directories the project pins its toolchain in —
 `frontend/` and `mobile/` unless `toolchain.pins` in `.cairn/cairn.yml`
 says otherwise, in any worktree of the repository — and `flutter` or
-`dart` unpinned anywhere. It also refuses `pkill -f` and `pgrep -f` with
-a pattern that matches the call's own text, which would match the shell
-running it. Every refusal carries the command to send instead — so an
-agent that reads the refusal corrects itself in one turn instead of
-retrying. Doubt counts as a refusal: `cd $TARGET` in front of `fvm`
-leaves the directory unknown. It refuses what would run and never what
-is merely mentioned, so grepping the docs for `flutter test` passes.
+`dart` unpinned anywhere, judging and correcting each against the pins
+of the worktree the call runs in. It also refuses `pkill -f` and
+`pgrep -f` with a pattern that matches the command line of the shell
+running the call — Claude Code's wrapper, with the call inside it. A
+refusal carries the command to send instead wherever one can be shown
+to pass — so an agent that reads it corrects itself in one turn instead
+of retrying; a pattern no bracketing frees (`bash`, `.`), or one whose
+match cannot be told, is refused with the reason alone. Doubt counts as
+a refusal: `cd $TARGET` in front of `fvm` leaves the directory unknown.
+It refuses what would run and never what is merely mentioned, so
+grepping the docs for `flutter test` passes.
 
 It is inert until the maintainer approves the project hook, per worktree;
 `/hooks` lists what a session actually loaded. Run by hand it answers

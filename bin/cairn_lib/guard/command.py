@@ -21,6 +21,10 @@ The Flutter toolchain's rules, three and no fourth:
              sees the pinned form.
     else     not this guard's business.
 
+Either refusal is phrased and corrected in the checkout the call runs
+in, when the caller has handed the checkouts in: a bare ``flutter`` in
+another worktree is sent to that worktree's pin, not this one's.
+
 Only the **first word of a segment** decides, so ``grep -rn "flutter
 test" doc/`` and ``echo "run dart format"`` pass. A guard that rejected
 reading would be turned off within a day, and then it would guard
@@ -533,9 +537,9 @@ def _word_at(command: str, index: int) -> tuple[Word, int]:
             text.append(quoted)
             continue
         if character == '"':
-            quoted, index = _until(command, index + 1, '"')
+            quoted, raw, index = _double_quoted(command, index + 1)
             text.append(quoted)
-            literal = literal and not _expands(quoted)
+            literal = literal and not _expands(raw)
             continue
         if character == "$" and command.startswith("$(", index):
             substitution, index = _balanced(command, index + 2)
@@ -560,6 +564,32 @@ def _until(command: str, index: int, closing: str) -> tuple[str, int]:
     if end < 0:
         return command[index:], len(command)
     return command[index:end], end + 1
+
+
+def _double_quoted(command: str, index: int) -> tuple[str, str, int]:
+    """A double-quoted string's text, what was written, and where the
+    string ended.
+
+    Inside double quotes a backslash escapes only ``"``, ``\\``, ``$``,
+    a backtick and a newline (POSIX); before anything else it is itself.
+    So ``"a\\"b"`` is ``a"b``, one string, not ``a\\`` and an open
+    quote. An escaped newline is a continuation and leaves nothing.
+    What was written is returned too: an escaped ``$`` is still a ``$``
+    to whoever asks whether the shell would change the word.
+    """
+    text: list[str] = []
+    start = index
+    while index < len(command) and command[index] != '"':
+        character = command[index]
+        escaped = command[index + 1:index + 2]
+        if character == "\\" and escaped in ('"', "\\", "$", "`", "\n"):
+            text.append("" if escaped == "\n" else escaped)
+            index += 2
+            continue
+        text.append(character)
+        index += 1
+    end = index + 1 if index < len(command) else index
+    return "".join(text), command[start:index], end
 
 
 def _balanced(command: str, index: int) -> tuple[str, int]:

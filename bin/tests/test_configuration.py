@@ -410,6 +410,17 @@ class AnchorEdgeTest(WorktreeTestCase):
 
         asked.assert_not_called()
 
+    def test_the_provider_is_a_name_and_never_asks_git(self):
+        """'../roady' would leave the root, were it a path."""
+        root = repository("roadmap:\n  provider: ../roady\n")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+
+        with mock.patch("cairn_lib.configuration.worktrees") as asked:
+            with self.assertRaises(ConfigurationError):
+                load(root)
+
+        asked.assert_not_called()
+
 
 class ThisRepositoryTest(unittest.TestCase):
     """The backstop the fixtures cannot give: the real repository."""

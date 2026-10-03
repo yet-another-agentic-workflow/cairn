@@ -70,7 +70,7 @@ class Worktrees:
         inside both, and it is the nested one whose files those are.
         """
         found = [checkout for checkout in self.checkouts
-                 if _inside(directory, checkout)]
+                 if inside(directory, checkout)]
         return max(found, key=lambda path: len(path.parts), default=None)
 
     def counterpart(self, directory: Path, checkout: Path) -> Path | None:
@@ -125,11 +125,12 @@ def _worktree_records(listing: str) -> tuple[tuple[str, bool], ...]:
     return tuple(records)
 
 
-def _inside(path: Path, directory: Path) -> bool:
+def inside(path: Path, directory: Path) -> bool:
     """Whether ``path``, its ``..`` collapsed, is ``directory`` or in it.
 
     Lexical, because the question is asked of paths that need not exist
-    yet — a store nobody has created still has an answer.
+    yet — a store nobody has created still has an answer — and
+    resolving a symlink would ask the disk.
     """
     return _normal(path).is_relative_to(directory)
 

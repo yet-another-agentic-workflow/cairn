@@ -23,14 +23,20 @@ Three consequences shape it:
 Two rules answer, the toolchain's (``command.py``) and the
 self-matching pattern's (``process_pattern.py``), and the refusal is
 whichever fired first in the command. git is asked one thing, and only
-on an ``fvm`` call the guard's own checkout would refuse: which other
-worktrees share the repository, so that a pin of any of them counts.
-A call that passes in the guard's own checkout never pays for it, and
-a listing that fails keeps the refusal it was asked about.
+on a toolchain call the guard's own checkout would refuse: which other
+worktrees share the repository, so that a call in any of them is judged
+and corrected against that worktree's pins. A call that passes in the
+guard's own checkout never pays for it, and a listing that fails keeps
+the refusal it was asked about.
+
+The environment is read for one thing: where the wrapper Claude Code
+puts around a call points on this machine, which is part of the command
+line a ``pkill -f`` pattern is judged against.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -41,9 +47,22 @@ from ..exits import EXIT_OK
 from ..repository import Worktrees, worktrees
 from .command import Checkout, Violation, inspect
 from .payload import Request, deny, read_request
-from .process_pattern import SelfMatch, self_matching
+from .process_pattern import (SEARCH_SECONDS, SelfMatch, Verdict,
+                              self_matching)
+from .shell import Shell
 
 __all__ = ["add_group", "reason_for"]
+
+# Why a pattern's match with the shell could not be told, as the
+# refusal says it.
+_DOUBTS = {
+    Verdict.UNCOMPILED: "does not compile here",
+    Verdict.FOREIGN: "uses syntax procps reads otherwise than this "
+                     "guard's Python does (a backslash before a letter "
+                     "or digit, a POSIX class, (?…), a lazy or "
+                     "possessive quantifier)",
+    Verdict.SLOW: f"took longer than {SEARCH_SECONDS:g} s to match here",
+}
 
 
 def add_group(groups) -> None:
@@ -66,8 +85,8 @@ def reason_for(refusal: Violation | SelfMatch) -> str:
         refusal: the segment that must not run, by either rule.
 
     Returns:
-        Two lines: why, and the command to send instead. One, when a
-        pattern holds nothing a correction could bracket.
+        Two lines: why, and the command to send instead. One, when no
+        correction can be shown to pass.
     """
     if isinstance(refusal, SelfMatch):
         why = _why_self_matching(refusal)
@@ -101,24 +120,40 @@ def _run_bash(arguments) -> int:
 def _first_refusal(request: Request,
                    root: Path) -> Violation | SelfMatch | None:
     """Whichever rule fired earliest in the command, if either did."""
-    found = [refusal for refusal in (_toolchain(request, root),
-                                     self_matching(request.command))
+    found = [refusal for refusal in (
+                 _toolchain(request, root),
+                 self_matching(request.command, _shell(os.environ)))
              if refusal is not None]
     return min(found, key=lambda refusal: refusal.position, default=None)
+
+
+def _shell(environment) -> Shell:
+    """Where the harness's wrapper points: its configuration directory,
+    ``CLAUDE_CONFIG_DIR`` or ``~/.claude``, and the temporary directory
+    its runtime names, ``TMPDIR`` or ``/tmp``."""
+    home = environment.get("HOME", "")
+    configuration = (environment.get("CLAUDE_CONFIG_DIR")
+                     or f"{home}/.claude")
+    temporary = environment.get("TMPDIR") or "/tmp"
+    return Shell(configuration=configuration.rstrip("/"),
+                 temporary=temporary.rstrip("/") or "/")
 
 
 def _toolchain(request: Request, root: Path) -> Violation | None:
     """The toolchain rule, in this checkout and then in every other.
 
     Asked of this checkout alone first, so that a call it passes costs
-    no git. Only an ``fvm`` refusal asks which worktrees there are, and
-    a listing that cannot be had keeps that refusal: the git question
-    may let a call through, never turn a refusal into silence.
+    no git. A refusal asks which worktrees there are, and is answered
+    again against the one the call runs in: ``fvm`` may pass there, and
+    a bare ``flutter`` is corrected into that worktree's pin rather
+    than this one's. A listing that cannot be had keeps the first
+    refusal: the git question may let a call through or move its
+    correction, never turn a refusal into silence.
     """
     pins = _pins(root)
     violation = inspect(request.command, request.cwd, root, pins)
-    if violation is None or not violation.pinned:
-        return violation
+    if violation is None:
+        return None
     try:
         checkouts = _checkouts(worktrees(root), root, pins)
     except Exception:  # noqa: BLE001  (see the docstring)
@@ -169,18 +204,22 @@ def _pins(root: Path) -> tuple[Path, ...]:
 
 
 def _why_self_matching(refusal: SelfMatch) -> str:
-    """The sentence naming what is wrong with a self-matching pattern."""
-    if not refusal.compiles:
-        return (f"{refusal.program} -f matches every process's full "
-                f"command line, and the pattern '{refusal.pattern}' "
-                f"does not compile here, so it cannot be shown not to "
-                f"match the shell running this call.")
+    """The sentences naming what is wrong with a self-matching pattern."""
+    opening = (f"{refusal.program} -f matches every process's full "
+               f"command line")
+    if refusal.verdict is not Verdict.MATCHES:
+        return (f"{opening}, and the pattern '{refusal.pattern}' "
+                f"{_DOUBTS[refusal.verdict]}, so it cannot be shown not "
+                f"to match the shell running this call.")
     effect = ("would kill it" if refusal.program == "pkill"
               else "would list it")
-    return (f"{refusal.program} -f matches every process's full command "
-            f"line, and the shell running this call holds "
-            f"'{refusal.pattern}' in its own: {refusal.program} "
-            f"{effect}.")
+    why = (f"{opening}, and '{refusal.pattern}' matches the one of the "
+           f"shell running this call — Claude Code's wrapper, with the "
+           f"call inside it: {refusal.program} {effect}.")
+    if refusal.correction is None:
+        return (f"{why} No bracketing of the pattern's letters frees "
+                f"it from that line.")
+    return why
 
 
 def _why(violation: Violation) -> str:
@@ -213,7 +252,7 @@ def _add_bash_command(commands) -> None:
                     "directories toolchain.pins names in any worktree "
                     "of the repository, flutter or dart without fvm, "
                     "or pkill -f or pgrep -f with a pattern that "
-                    "matches the call's own text; prints nothing "
-                    "otherwise.",
+                    "matches the command line of the shell running "
+                    "the call; prints nothing otherwise.",
     )
     parser.set_defaults(run=_run_bash, reads_records=False)

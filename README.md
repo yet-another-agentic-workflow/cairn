@@ -251,8 +251,9 @@ git config core.hooksPath .githooks
 that would run a pinned toolchain outside the directories the project
 pins it in, in any worktree of the repository, or a `pkill -f` whose
 pattern matches the shell running it. It answers a
-`PreToolUse` payload on stdin and prints a refusal naming the command to
-send instead, so the agent corrects itself. What is refused, what
+`PreToolUse` payload on stdin and prints a refusal naming why and,
+wherever one can be shown to pass, the command to send instead, so the
+agent corrects itself. What is refused, what
 passes, and what the guard cannot see is in
 [doc/reference/guard.md](doc/reference/guard.md).
 

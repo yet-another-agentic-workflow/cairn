@@ -78,13 +78,12 @@ marker file appeared would be a scope no commit records.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from .documents import MalformedDocument, parse
 from .errors import CairnError
-from .repository import worktrees
+from .repository import inside, worktrees
 
 # What marks a repository cairn can work on, and what the file is
 # called inside it. The directory is its own marker: ``.cairn/`` is
@@ -122,6 +121,9 @@ DEFAULTS = {
         "store": None,
     },
 }
+
+# The one key above that is not a path.
+_NOT_PATHS = (("roadmap", "provider"),)
 
 # The schema of the corpus, read from the corpus directory. Not a key
 # of its own: one directory is what a project points at, and the file
@@ -398,7 +400,7 @@ def _resolve(root: Path, value, name: str, anchor: Anchor | None) -> Path:
     path = Path(value).expanduser()
     if path.is_absolute():
         return path
-    if anchor is not None and not _inside(root / path, anchor.checkout):
+    if anchor is not None and not inside(root / path, anchor.checkout):
         return anchor.root / path
     return root / path
 
@@ -411,7 +413,7 @@ def _anchor(root: Path, document: dict) -> Anchor | None:
     main, or a root no listed worktree holds — each resolves as it
     always did, from the root.
     """
-    if not any(not _inside(root / value, root)
+    if not any(not inside(root / value, root)
                for value in _relative_values(document)):
         return None
     try:
@@ -428,23 +430,18 @@ def _anchor(root: Path, document: dict) -> Anchor | None:
 def _relative_values(document: dict) -> tuple[str, ...]:
     """Every relative path the document declares, defaults included.
 
-    A value that is not a string is left to :meth:`Configuration.of`,
-    which refuses it by name.
+    Only the keys that are paths: ``roadmap.provider`` names a tool, and
+    a name that happened to read as a path leaving the root would cost
+    a git call for nothing. A value that is not a string is left to
+    :meth:`Configuration.of`, which refuses it by name.
     """
     found: list[str] = []
     for section, keys in DEFAULTS.items():
         for key in keys:
+            if (section, key) in _NOT_PATHS:
+                continue
             value = _value(document, section, key)
             items = value if isinstance(value, list) else [value]
             found.extend(item for item in items if isinstance(item, str)
                          and not Path(item).expanduser().is_absolute())
     return tuple(found)
-
-
-def _inside(path: Path, directory: Path) -> bool:
-    """Whether ``path``, its ``..`` collapsed, is ``directory`` or in it.
-
-    Lexical, because a store nobody has created yet still has an
-    answer, and resolving a symlink would ask the disk.
-    """
-    return Path(os.path.normpath(path)).is_relative_to(directory)
