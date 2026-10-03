@@ -15,11 +15,11 @@ directories claim, and a task and a milestone that contradict each other
 that touches several: a reviewed task set done, archived, and both
 committed in the store, naming the commit that did the work.
 
-No command here takes ``--roadmap``. ``check`` enforces this
-repository's own convention, and the prefix another roadmap would vary
-is the thing being enforced; ``new``, ``organize``, ``place`` and
-``accept`` write this repository's tree, which a foreign roadmap is not
-part of. ``path``, which only reads, is the exception.
+``--roadmap`` is the entry point's, not this group's: every command
+takes it, and it arrives as ``configuration.store``. It names the store
+a command reads and writes, and nothing else — ``check`` still scans the
+working tree it was run in, and ``accept`` still lands that tree's
+branch.
 
 Two prefixes are in play and they are not interchangeable.
 ``tasks_prefix`` is the store as the **worked** repository spells it,
@@ -146,11 +146,12 @@ def tasks_prefix(configuration: Configuration) -> str:
     """The task directory as a scanned file would have to spell it.
 
     Relative to the **worked** repository, because what is scanned with
-    it are that repository's own files. It is not the prefix a sweep
-    wants; see :func:`store_sweep`.
+    it are that repository's own files — and spelled the same from every
+    worktree of it, because they are the same files. It is not the
+    prefix a sweep wants; see :func:`store_sweep`.
     """
     store = configuration.store
-    return configuration.relative(store / TASKS_DIRECTORY)
+    return configuration.spelled(store / TASKS_DIRECTORY)
 
 
 def store_sweep(configuration: Configuration) -> Sweep:
@@ -222,10 +223,9 @@ def _validated_slug(text: str) -> str:
 
 def _run_path(arguments) -> int:
     configuration = arguments.configuration
-    roadmap_root = _roadmap_root(arguments)
-    print(task_directory(arguments.id, roadmap_root,
+    print(task_directory(arguments.id, configuration.store,
                          configuration.root))
-    _report_aging(roadmap_root, arguments.id)
+    _report_aging(configuration.store, arguments.id)
     return EXIT_OK
 
 
@@ -248,15 +248,6 @@ def _report_aging(roadmap_root: Path, task_id: str) -> None:
         print(f"warning: {finding.line}", file=sys.stderr)
 
 
-def _roadmap_root(arguments) -> Path:
-    """The store this invocation reads: ``--roadmap``, or the configured
-    one. The flag is what cairn passes, so that the store a project
-    declares is the store its questions are answered from."""
-    if arguments.roadmap is None:
-        return arguments.configuration.store
-    return arguments.roadmap.resolve()
-
-
 def _run_touching(arguments) -> int:
     """Which unfinished tasks are already in each of these paths.
 
@@ -265,7 +256,7 @@ def _run_touching(arguments) -> int:
     ``context`` asks, and the reason it is a command: the two tools
     ship separately, and the answer is a statement about tasks.
     """
-    roadmap = load_roadmap(_roadmap_root(arguments))
+    roadmap = load_roadmap(arguments.configuration.store)
     scanned = mentions(roadmap)
     found = [(query, touching(scanned, query))
              for query in arguments.path]
@@ -309,7 +300,7 @@ def _run_deriving(arguments) -> int:
     The reverse of an edge only ever written forward. cairn's ``adr
     graph`` prints it beside the edges it computes itself.
     """
-    roadmap = load_roadmap(_roadmap_root(arguments))
+    roadmap = load_roadmap(arguments.configuration.store)
     found = deriving_tasks(roadmap, arguments.id)
     if arguments.json:
         print(json.dumps({"tasks": [{"id": link.id,
@@ -325,12 +316,13 @@ def _run_deriving(arguments) -> int:
 def working_tree(configuration: Configuration, command: str) -> Path:
     """The checkout this command acts on, or why there is not one.
 
-    ``check`` scans a working tree and ``accept`` reads its branch.
-    They are the only two commands that do, and they are the only two
-    that cannot run from inside a store — which has no checkout above
-    it and must not name one on a command's behalf: a project is worked
-    by several worktrees at once, and the one a stored path named would
-    be somebody else's.
+    ``accept`` lands a working tree's branch and ``check
+    --install-hook`` configures its git. They are the two that cannot
+    run from inside a store — which has no checkout above it and must
+    not name one on a command's behalf: a project is worked by several
+    worktrees at once, and the one a stored path named would be
+    somebody else's. ``check`` itself runs there, and leaves out only
+    the scan a working tree is needed for.
 
     Raised rather than refused. A :class:`Refusal` is an answer about
     the task — "F074 is ready, not review" — and this is the wrong
@@ -368,19 +360,61 @@ def _run_organize(arguments) -> int:
 
 
 def _run_check(arguments) -> int:
+    """The four rules over the board, or over the tasks named.
+
+    The store read goes to stderr first, because a clean board reads as
+    success whichever board it was — and a worktree that found the
+    wrong one used to say ``no findings`` like any other.
+    """
     configuration = arguments.configuration
-    root = working_tree(configuration, "check")
+    print(f"store: {configuration.store.resolve()}", file=sys.stderr)
     if arguments.install_hook:
-        print(install_hook(root))
-        return EXIT_OK
-    prefix = tasks_prefix(configuration)
-    references = path_references(root, present_files(root), prefix)
+        return _install_hook(configuration, arguments.id)
     roadmap = load_roadmap(configuration.store)
-    swept = store_sweep(configuration)
-    duplicates = conflicts(swept.claims)
-    return report_findings(configuration, references,
-                           misplaced(roadmap), duplicates,
-                           disagreements(roadmap))
+    named = {_task(roadmap, task_id).id for task_id in arguments.id}
+    found = (_path_references(configuration), misplaced(roadmap),
+             conflicts(store_sweep(configuration).claims),
+             disagreements(roadmap))
+    return report_findings(configuration,
+                           *(_about(findings, named)
+                             for findings in found))
+
+
+def _install_hook(configuration: Configuration,
+                  task_ids: Sequence[str]) -> int:
+    """Turn the hook on for the working tree this was run in."""
+    root = working_tree(configuration, "check --install-hook")
+    if task_ids:
+        raise TaskError(
+            f"'task check --install-hook' turns the hook on for every "
+            f"commit and takes no task id; {', '.join(task_ids)} was "
+            f"named"
+        )
+    print(install_hook(root))
+    return EXIT_OK
+
+
+def _path_references(configuration: Configuration) -> tuple:
+    """Every task the working tree names by its path.
+
+    A store is not a working tree, so there is nothing of the work's to
+    scan, and scanning the store's own files would be a rule nobody has
+    checked those files against. Said on stderr, so that a clean answer
+    from a store is not read as a scan that found nothing.
+    """
+    root = configuration.root
+    if root is None:
+        print(f"path references not scanned: {configuration.store} is "
+              f"a store, not a working tree", file=sys.stderr)
+        return ()
+    return path_references(root, present_files(root),
+                           tasks_prefix(configuration))
+
+
+def _about(findings: Sequence, task_ids: set[str]) -> tuple:
+    """The findings about these tasks, or every one when none is named."""
+    return tuple(finding for finding in findings
+                 if not task_ids or finding.task_id in task_ids)
 
 
 def _run_ready(arguments) -> int:
@@ -893,23 +927,7 @@ def _add_path_command(commands) -> None:
     parser.add_argument(
         "id", help="the task id, in any case: F048 and f048 both work",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_path)
-
-
-def _add_roadmap_option(parser) -> None:
-    """The three read-only commands work on a named store; say it once.
-
-    The writing commands take none, on purpose: they write this
-    repository's own store, and a flag pointing them at another one
-    would make a rule enforced here enforceable elsewhere by accident.
-    """
-    parser.add_argument(
-        "--roadmap", type=Path, default=None,
-        help="roadmap root directory (default: the store the "
-             "configuration names, doc/roadmap/ unless it says "
-             "otherwise)",
-    )
 
 
 def _add_touching_command(commands) -> None:
@@ -930,7 +948,6 @@ def _add_touching_command(commands) -> None:
         "--json", action="store_true",
         help="print the answer as JSON, with what matched",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_touching)
 
 
@@ -948,7 +965,6 @@ def _add_deriving_command(commands) -> None:
         "--json", action="store_true",
         help="print the answer as JSON",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_deriving)
 
 
@@ -971,6 +987,11 @@ def _add_check_command(commands) -> None:
         help="report every task named by its path, every task in the "
              "wrong tier, every id claimed twice, and every task and "
              "milestone that disagree",
+    )
+    parser.add_argument(
+        "id", nargs="*",
+        help="report only the findings about these tasks, in any case; "
+             "every finding when none is named",
     )
     parser.add_argument(
         "--install-hook", action="store_true",

@@ -37,6 +37,15 @@ under a message about somebody else's task.
 Every command runs through ``_git_output``, which fails when git fails.
 An exit code is never an answer here — ``task/hook.py`` is the one place
 that needs one, and it says so.
+
+**A hook's environment names one repository, and every call here names
+its own.** git exports ``GIT_DIR`` and ``GIT_INDEX_FILE`` to a hook run
+in a linked worktree, and a git call that inherits them is answered by
+that worktree's repository whatever ``-C`` says — so a question about
+the store, asked from ``task check`` in a pre-commit hook, came back
+answered by the repository being committed. Every call runs without
+them but one: ``present_files`` is asked about the tree being committed,
+and the index that commit is built from is the one it reads.
 """
 
 from __future__ import annotations
@@ -56,6 +65,10 @@ ABBREVIATED_HASH = 7
 # somebody here can move; a ref under the second belongs to a remote.
 LOCAL_BRANCH_PREFIX = "refs/heads/"
 REMOTE_BRANCH_PREFIX = "refs/remotes/"
+
+# What git exports to a hook to name the repository it runs for. Each
+# one, inherited, overrides the tree a call names with ``-C``.
+HOOK_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 
 
 @dataclass(frozen=True)
@@ -137,6 +150,10 @@ def present_files(root: Path) -> tuple[Path, ...]:
     still holds but the tree has lost is not one of them, which is why
     the deleted list is subtracted rather than trusted away.
 
+    The one reader that keeps a hook's environment: in a pre-commit
+    hook ``root`` is the tree being committed, and the index git names
+    there is the one the commit is built from.
+
     Args:
         root: a git working tree; the repository being worked on.
 
@@ -148,9 +165,9 @@ def present_files(root: Path) -> tuple[Path, ...]:
             tree.
     """
     listing = _git_output(root, "ls-files", "-z", "--cached", "--others",
-                          "--exclude-standard")
+                          "--exclude-standard", inherit_hook=True)
     gone = frozenset(_names(_git_output(root, "ls-files", "-z",
-                                        "--deleted")))
+                                        "--deleted", inherit_hook=True)))
     # Sorted and de-duplicated because git answers neither: the union
     # comes back others-then-cached rather than in one order, and
     # ``--cached`` prints a line per stage while a merge is conflicted.
@@ -407,6 +424,30 @@ def worktrees(root: Path) -> tuple[Worktree, ...]:
                  if _WORKTREE_KEY in record)
 
 
+def main_worktree(root: Path) -> Path | None:
+    """The main working tree of the repository ``root`` is in.
+
+    git lists it first from every worktree of one repository, nested
+    or beside it, so every one of them gets the same answer — which is
+    what makes it an anchor several worktrees can agree on.
+
+    Args:
+        root: a directory inside any of the repository's working trees.
+
+    Returns:
+        The main worktree's directory, or ``None`` when the repository
+        is bare and has no main working tree.
+
+    Raises:
+        RoadyError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    first = _worktree_records(root)[0]
+    if _BARE_KEY in first:
+        return None
+    return Path(first[_WORKTREE_KEY])
+
+
 def run_git(root: Path, *arguments: str) -> str:
     """Run one git command that has to succeed, and return its stdout.
 
@@ -580,6 +621,7 @@ def commit_paths(root: Path, message: str, name: str, email: str,
 # What ``git worktree list --porcelain`` calls the lines this reads.
 _WORKTREE_KEY = "worktree"
 _BRANCH_KEY = "branch"
+_BARE_KEY = "bare"
 
 
 def _worktree_records(root: Path) -> tuple[dict[str, str], ...]:
@@ -650,6 +692,7 @@ def _git_status(root: Path, *arguments: str) -> int:
         completed = subprocess.run(
             ["git", "-C", str(root), *arguments],
             capture_output=True, text=True, check=False,
+            env=_environment(),
         )
     except FileNotFoundError as error:
         raise RoadyError(
@@ -660,20 +703,23 @@ def _git_status(root: Path, *arguments: str) -> int:
 
 
 def _git_output(root: Path, *arguments: str,
-                environment: dict[str, str] | None = None) -> str:
+                environment: dict[str, str] | None = None,
+                inherit_hook: bool = False) -> str:
     """Run one git command that has to succeed, and return its stdout.
 
     ``environment`` is added to this process's, and wins over it. Only
     the writer that commits as somebody else passes one: an identity
     given as ``-c user.name`` loses to a ``GIT_AUTHOR_NAME`` already in
     the environment, which is exactly the case inside a git hook.
+
+    ``inherit_hook`` keeps the variables naming a hook's repository;
+    see the module docstring for the one reader that passes it.
     """
     try:
         completed = subprocess.run(
             ["git", "-C", str(root), *arguments],
             capture_output=True, text=True, check=False,
-            env=None if environment is None else {**os.environ,
-                                                  **environment},
+            env=_environment(environment or {}, inherit_hook),
         )
     except FileNotFoundError as error:
         raise RoadyError(
@@ -686,3 +732,15 @@ def _git_output(root: Path, *arguments: str,
             f"{completed.stderr.strip()}"
         )
     return completed.stdout
+
+
+def _environment(added: dict[str, str] | None = None,
+                 inherit_hook: bool = False) -> dict[str, str]:
+    """This process's environment for one git call, plus ``added``.
+
+    Without ``inherit_hook`` the call is answered by the tree its
+    ``-C`` names and by no repository a hook was started for.
+    """
+    inherited = {name: value for name, value in os.environ.items()
+                 if inherit_hook or name not in HOOK_VARIABLES}
+    return {**inherited, **(added or {})}

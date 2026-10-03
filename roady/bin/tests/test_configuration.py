@@ -9,7 +9,9 @@ the way up.
 
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -316,6 +318,124 @@ class RefusalTest(ConfigurationTestCase):
             load(self.repository("store: 12\n"))
 
         self.assertIn("store", str(raised.exception))
+
+
+class AnchorTest(ConfigurationTestCase):
+    """Which store a worktree names, wherever the worktree sits.
+
+    Repositories with git behind them, because the answer for a store
+    leaving the checkout is the main worktree's, and git is what says
+    which worktree that is.
+    """
+
+    def git(self, where: Path, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(where), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=True,
+        )
+        return completed.stdout.strip()
+
+    def main_checkout(self, store: str, below: str = "") -> Path:
+        """A committed repository; ``below`` puts its ``.cairn/`` in a
+        directory under the top rather than at it."""
+        main = self.directory() / "work"
+        holder = main / below
+        holder.mkdir(parents=True)
+        self.declaring(holder, f"store: {store}\n")
+        self.git(main, "init", "--quiet")
+        self.git(main, "add", "-A")
+        self.git(main, "commit", "--quiet", "-m", "the configuration")
+        return main
+
+    def worktree(self, main: Path, where: Path) -> Path:
+        self.git(main, "worktree", "add", "--quiet", str(where), "-b",
+                 where.name)
+        return where
+
+    def nested(self, main: Path) -> Path:
+        """Where Claude Code puts a worktree: two levels inside."""
+        return self.worktree(main,
+                             main / ".claude" / "worktrees" / "agent1")
+
+    def store_from(self, directory: Path) -> Path:
+        return Path(os.path.normpath(for_directory(directory).store))
+
+    def test_a_nested_worktree_names_the_main_checkout_s_store(self):
+        main = self.main_checkout("../roadmap")
+
+        found = self.store_from(self.nested(main))
+
+        self.assertEqual(main.parent / "roadmap", found)
+        self.assertEqual(self.store_from(main), found)
+
+    def test_a_worktree_beside_the_main_checkout_answers_as_before(self):
+        main = self.main_checkout("../roadmap")
+        beside = self.worktree(main, main.parent / "agent2")
+
+        self.assertEqual(main.parent / "roadmap", self.store_from(beside))
+
+    def test_a_worktree_far_from_the_main_checkout_names_its_store(self):
+        main = self.main_checkout("../roadmap")
+        elsewhere = self.worktree(main, self.directory() / "agent3")
+
+        self.assertEqual(main.parent / "roadmap",
+                         self.store_from(elsewhere))
+
+    def test_a_store_inside_the_checkout_stays_each_worktree_s_own(self):
+        main = self.main_checkout("doc/roadmap")
+        nested = self.nested(main)
+
+        self.assertEqual(nested / "doc" / "roadmap",
+                         self.store_from(nested))
+
+    def test_a_store_leaving_a_lower_cairn_but_not_the_checkout_stays(
+            self):
+        """`.cairn/` below the top: `../roadmap` is still inside the
+        checkout, so every worktree keeps its own copy of it."""
+        main = self.main_checkout("../roadmap", below="tools")
+        nested = self.nested(main)
+
+        self.assertEqual(main / "roadmap", self.store_from(main / "tools"))
+        self.assertEqual(nested / "roadmap",
+                         self.store_from(nested / "tools"))
+
+    def test_a_lower_cairn_leaving_the_checkout_anchors_at_the_same_place(
+            self):
+        main = self.main_checkout("../../roadmap", below="tools")
+
+        found = self.store_from(self.nested(main) / "tools")
+
+        self.assertEqual(main.parent / "roadmap", found)
+
+    def test_an_absolute_store_is_left_alone_in_a_nested_worktree(self):
+        main = self.main_checkout("/srv/roadmap")
+
+        self.assertEqual(Path("/srv/roadmap"),
+                         self.store_from(self.nested(main)))
+
+    def test_outside_any_git_repository_the_checkout_is_the_anchor(self):
+        root = self.repository("store: ../roadmap\n")
+
+        self.assertEqual(root.parent / "roadmap", self.store_from(root))
+
+    def test_a_worktree_of_a_bare_repository_is_its_own_anchor(self):
+        """A bare main has no working tree for a store to sit beside."""
+        source = self.main_checkout("../roadmap")
+        bare = source.parent / "bare.git"
+        self.git(source.parent, "clone", "--quiet", "--bare",
+                 str(source), str(bare))
+        linked = self.directory() / "linked"
+        self.git(bare, "worktree", "add", "--quiet", str(linked))
+
+        self.assertEqual(linked.parent / "roadmap",
+                         self.store_from(linked))
+
+    def test_the_root_stays_the_worktree_the_command_was_run_in(self):
+        main = self.main_checkout("../roadmap")
+        nested = self.nested(main)
+
+        self.assertEqual(nested, for_directory(nested).root)
 
 
 class ThisRepositoryTest(unittest.TestCase):

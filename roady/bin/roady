@@ -14,10 +14,15 @@ Usage:
     bin/roady roadmap next [--json]
     bin/roady roadmap status [--details] [--sort KEYS] [--quiet]
     bin/roady roadmap overview [--output FILE] [--quiet]
-    bin/roady roadmap <command> --roadmap other/roadmap
     bin/roady task path <ID>
     bin/roady task touching <path>... [--json]
-    bin/roady task check [--install-hook]
+    bin/roady task check [<ID>...] [--install-hook]
+    bin/roady --roadmap other/roadmap <group> <command>
+
+``--roadmap`` names the store, for every command, before the group,
+between group and command or after the command. Without it the store is
+the one ``.cairn/roady.yml`` names, read from the main worktree when it
+lies outside the checkout.
 
 Exit codes:
     0  the command succeeded

@@ -216,12 +216,12 @@ IN_A_WORKTREE = Landing(
 
 
 def run_command(*argv) -> tuple[int, str, str]:
-    """Drive the real entry point in the fixture store; keep the two
+    """Drive the real entry point in the fixture project; keep the two
     streams apart.
 
-    The writing commands take no ``--roadmap``: they write the store of
-    the repository they are run in, which is what running them there is
-    for.
+    Run *in* the project rather than handed ``--roadmap``, because which
+    repository a command works on is the working directory's, and that
+    is half of what these tests are about.
     """
     output, errors = io.StringIO(), io.StringIO()
     here = os.getcwd()
@@ -1914,12 +1914,41 @@ class FromInsideTheStoreTest(unittest.TestCase):
         self.assertEqual("board",
                          self.git(self.store, "log", "-1", "--format=%an"))
 
-    def test_check_refuses_and_says_which_tree_it_needed(self):
+    def test_check_answers_a_clean_board_from_the_store(self):
         code, output, errors = self.run_in(self.store, "task", "check")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertEqual("no findings\n", output)
+
+    def test_check_reports_a_misplaced_task_from_the_store(self):
+        write_task(self.store, "T002", "done")
+
+        code, output, errors = self.run_in(self.store, "task", "check")
+
+        self.assertEqual(EXIT_FINDINGS, code, errors)
+        self.assertIn("T002-slug: done, belongs in", output)
+
+    def test_check_from_the_store_says_the_path_scan_did_not_run(self):
+        _, _, errors = self.run_in(self.store, "task", "check")
+
+        self.assertIn("path references not scanned", errors)
+        self.assertIn("is a store", errors)
+
+    def test_check_names_the_store_it_read_from_both_places(self):
+        for where in (self.root, self.store):
+            with self.subTest(where=where.name):
+                _, output, errors = self.run_in(where, "task", "check")
+
+                self.assertEqual(f"store: {self.store}",
+                                 errors.splitlines()[0])
+                self.assertEqual("no findings\n", output)
+
+    def test_installing_the_hook_still_refuses_in_the_store(self):
+        code, output, errors = self.run_in(self.store, "task", "check",
+                                           "--install-hook")
 
         self.assertEqual(EXIT_ERROR, code)
         self.assertIn("working tree", errors)
-        self.assertIn(str(self.store), errors)
         self.assertEqual("", output)
 
     def test_accept_refuses_and_says_which_tree_it_needed(self):
@@ -1933,7 +1962,7 @@ class FromInsideTheStoreTest(unittest.TestCase):
     def test_the_refusal_does_not_name_a_checkout_to_use_instead(self):
         """A project is worked by several worktrees; naming one would be
         naming somebody else's."""
-        _, _, errors = self.run_in(self.store, "task", "check")
+        _, _, errors = self.run_in(self.store, "task", "accept", "T001")
 
         self.assertNotIn(str(self.root), errors)
 
@@ -1941,6 +1970,73 @@ class FromInsideTheStoreTest(unittest.TestCase):
         code, _, errors = self.run_in(self.root, "task", "check")
 
         self.assertEqual(EXIT_OK, code, errors)
+
+
+class CheckByIdTest(unittest.TestCase):
+    """`task check <ID>...`: the findings about those tasks, alone.
+
+    T001 is finished and still in the working set; T002 is where it
+    belongs. The board has one finding, and it is T001's.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        (self.root / ".cairn").mkdir()
+        (self.root / ".cairn" / "roady.yml").write_text(
+            "store: doc/roadmap\n", encoding="utf-8")
+        store = self.root / "doc" / "roadmap"
+        write_task(store, "T001", "done")
+        write_task(store, "T002", "ready")
+        write_milestone(store, "v1", "  - T001", "  - T002")
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"],
+                       check=True)
+
+    def check(self, *task_ids: str) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main(["task", "check", *task_ids])
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_naming_the_task_with_a_finding_reports_it(self):
+        code, output, errors = self.check("t001")
+
+        self.assertEqual(EXIT_FINDINGS, code, errors)
+        self.assertEqual(1, len(output.splitlines()))
+        self.assertIn("T001-slug: done", output)
+
+    def test_another_task_s_finding_alone_exits_zero(self):
+        code, output, errors = self.check("T002")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertEqual("no findings\n", output)
+
+    def test_naming_no_task_reports_the_whole_board(self):
+        code, output, _ = self.check()
+
+        self.assertEqual(EXIT_FINDINGS, code)
+        self.assertIn("T001-slug: done", output)
+
+    def test_an_id_the_store_does_not_hold_fails_and_names_it(self):
+        code, output, errors = self.check("T002", "T999")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertIn("T999", errors)
+        self.assertEqual("", output)
+
+    def test_installing_the_hook_with_an_id_is_refused(self):
+        code, output, errors = self.check("T001", "--install-hook")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertIn("--install-hook", errors)
+        self.assertIn("T001", errors)
+        self.assertEqual("", output)
 
 
 class RepositoryNameTest(unittest.TestCase):

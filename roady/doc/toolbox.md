@@ -240,10 +240,13 @@ in the repository, and a task and a milestone that contradict each other.
 Every finding names the command that repairs it. The pre-commit hook runs
 this same check, so running it yourself only moves a refusal earlier,
 where it is cheap — which is the whole reason an agent should run it
-before proposing a commit rather than after one is refused.
+before proposing a commit rather than after one is refused. Ids narrow
+the answer to those tasks' findings; the store it read is the first
+line on stderr.
 
 ```sh
 bin/roady task check
+bin/roady task check F048
 ```
 
 ### `bin/roady task check --install-hook`
@@ -374,8 +377,10 @@ cd "$(bin/roady roadmap store)" && bin/roady roadmap status
 
 The store is a place commands run, not only a path they print: standing
 in the task directory `task path` gave you, the board answers as it does
-from any worktree. `task check` and `task accept` are the two that
-refuse there, because they read a working tree and a store is not one.
+from any worktree, and every worktree — one inside the checkout too —
+prints the same store. `task accept` and `task check --install-hook`
+are the two that refuse there, because they need a working tree and a
+store is not one; `task check` runs and skips its path scan.
 
 ### `bin/roady skills list`
 

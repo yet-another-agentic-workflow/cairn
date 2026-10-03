@@ -1,8 +1,10 @@
 """The ``roadmap`` group: questions about the backlog.
 
-Every command is a subcommand of this group's parser, sharing the loader
-and the ``--roadmap`` option, so a future ``roadmap validate`` or
-``roadmap burndown`` is a new ``add_parser`` call plus a handler.
+Every command is a subcommand of this group's parser, sharing the
+loader, so a future ``roadmap validate`` or ``roadmap burndown`` is a
+new ``add_parser`` call plus a handler. ``--roadmap`` is not declared
+here: the entry point's parser class gives it to every command, and the
+store it names arrives as ``configuration.store``.
 
 Each handler loads the roadmap through ``_load``, so no command can
 invent its own idea of what a task is. Loading happens per command rather
@@ -17,7 +19,6 @@ import json
 import sys
 from pathlib import Path
 
-from ..configuration import OVERVIEW_UNDER_STORE
 from ..exits import EXIT_ERROR, EXIT_OK
 from .aging import Aging, read_aging
 from .holders import read_holders
@@ -62,20 +63,8 @@ def add_group(groups) -> None:
 
 
 def _load(arguments) -> Roadmap:
-    """Every command works on one loaded roadmap; read it the same way.
-
-    ``--roadmap`` overrides where that is; without it the store the
-    configuration names is read, which is what the option's help text
-    calls the default.
-    """
-    return load_roadmap(_roadmap_root(arguments))
-
-
-def _roadmap_root(arguments) -> Path:
-    """The roadmap directory this invocation works on."""
-    if arguments.roadmap is not None:
-        return arguments.roadmap.resolve()
-    return arguments.configuration.store
+    """Every command works on one loaded roadmap; read it the same way."""
+    return load_roadmap(arguments.configuration.store)
 
 
 def _run_next(arguments) -> int:
@@ -132,32 +121,23 @@ def _run_store(arguments) -> int:
     declared '../roadmap' would otherwise be printed with the checkout
     still in it, and every path a reader built from it too.
     """
-    print(_roadmap_root(arguments).resolve())
+    print(arguments.configuration.store.resolve())
     return EXIT_OK
 
 
 def _run_overview(arguments) -> int:
+    """Write the CSV where ``--output`` says, or where the store does.
+
+    The store's own ``overview`` is the default for whichever store was
+    read, the one ``--roadmap`` named included.
+    """
     roadmap = _load(arguments)
-    output_path = arguments.output or _overview_file(arguments,
-                                                     roadmap)
+    output_path = arguments.output or arguments.configuration.overview
     fields = write_overview(roadmap, output_path)
     _report_warnings(roadmap, arguments.quiet)
     print(f"{len(roadmap.tasks)} tasks, {len(fields)} columns "
           f"-> {output_path}")
     return EXIT_OK
-
-
-def _overview_file(arguments, roadmap: Roadmap) -> Path:
-    """Where the CSV lands when ``--output`` does not say.
-
-    The configuration's own answer, unless ``--roadmap`` pointed the
-    command at a different store — in which case the overview belongs
-    beside that one rather than beside the configured one.
-    """
-    configured = arguments.configuration
-    if roadmap.root == configured.store:
-        return configured.overview
-    return roadmap.root / OVERVIEW_UNDER_STORE
 
 
 def _report_warnings(roadmap: Roadmap, quiet: bool,
@@ -192,7 +172,6 @@ def _add_status_command(commands) -> None:
         "--quiet", action="store_true",
         help="suppress consistency warnings",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_status)
 
 
@@ -204,7 +183,6 @@ def _add_next_command(commands) -> None:
         "--json", action="store_true",
         help="print the recommendation as JSON",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_next)
 
 
@@ -221,7 +199,6 @@ def _add_overview_command(commands) -> None:
         "--quiet", action="store_true",
         help="suppress consistency warnings",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_overview)
 
 
@@ -233,9 +210,10 @@ def _add_store_command(commands) -> None:
                     ".cairn/roady.yml, absolute. It is a sibling of "
                     "the checkout rather than a folder in it, so this "
                     "is how the workflow and the rules beside it are "
-                    "found. Printing it does not create it.",
+                    "found. A store outside the checkout is read from "
+                    "the main worktree, so every worktree prints the "
+                    "same one. Printing it does not create it.",
     )
-    _add_roadmap_option(parser)
     parser.set_defaults(run=_run_store)
 
 
@@ -245,13 +223,3 @@ def _sort_specification(text: str) -> tuple[str, ...]:
         return parse_sort(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from error
-
-
-def _add_roadmap_option(parser: argparse.ArgumentParser) -> None:
-    """Every command works on a roadmap directory; name it once here."""
-    parser.add_argument(
-        "--roadmap", type=Path, default=None,
-        help="roadmap root directory (default: the store the "
-             "configuration names, doc/roadmap/ unless it says "
-             "otherwise)",
-    )

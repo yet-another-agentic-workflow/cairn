@@ -164,8 +164,8 @@ A directory that is already there is refused rather than written into:
 two tasks in one directory is the collision this command exists to
 prevent.
 
-`new` takes no `--roadmap`, for `organize`'s reason: it writes this
-repository's tree and reads this repository's refs.
+`--roadmap` names the store it allocates in and writes to, as on every
+command; the sweep is then that store's repository's.
 
 ## task path
 
@@ -199,8 +199,9 @@ error: no task with id 'F999' in doc/roadmap
 1
 ```
 
-`--roadmap` points at another roadmap directory, as on every `roadmap`
-command. A roadmap outside this repository answers with an absolute
+`--roadmap` points at another store, as on every command, and may stand
+before the group as well: `roady --roadmap ../roadmap task path F048`.
+A roadmap outside this repository answers with an absolute
 path, because a shortened one would resolve somewhere else. The
 comparison is made on a normalised path: a store declared `../roadmap`
 arrives with the checkout still in it, and stripping the root off that
@@ -347,9 +348,8 @@ nothing, and on a tracked one with an uncommitted edit it leaves the
 index holding the old content: the edit stays unstaged and the move
 still shows as a rename.
 
-`organize` takes no `--roadmap`, for `check`'s reason below: it moves
-directories in this repository's git index, and a foreign roadmap is not
-in it.
+`--roadmap` names the store whose directories it moves; the moves are
+staged in that store's git, which is the only git they were ever in.
 
 ## task place
 
@@ -448,17 +448,22 @@ hook refuses rather than one that looks correct. Nothing rolls back, for
 `accept`'s reason: code running after something already went wrong is
 code nobody has run.
 
-`place` stages nothing, and it takes no `--roadmap`, for `organize`'s
-reason. It has no `--dry-run` either: `accept` has one because it writes
-a commit, while this edits two files a `git diff` shows.
+`place` stages nothing; `--roadmap` names the store whose two files it
+edits. It has no `--dry-run`: `accept` has one because it writes a
+commit, while this edits two files a `git diff` shows.
 
 ## task check
 
 ```sh
 $ bin/roady task check ; echo $?
+store: {keepclone}/roadmap
 no findings
 0
 ```
+
+The first line is stderr's: the store it read, absolute, before
+anything else. A clean board reads as success whichever board it was,
+so the answer says which. stdout is unchanged — `no findings`, exactly.
 
 Four kinds of finding, one line each on stdout and what to do about each
 on stderr:
@@ -487,6 +492,26 @@ Exit codes: `0` nothing found, `2` findings, `1` the check could not run.
 The second kind is what makes the hook block a commit mid-edit: a status
 flipped to `done` without the move is exactly the tree the tiers exist to
 prevent, and the message names the command that fixes it.
+
+### One task, or a few
+
+```sh
+$ bin/roady task check F048 F073 ; echo $?
+```
+
+Ids limit the answer to the findings about those tasks, and only those
+decide the exit code: another task's finding standing alone is `0`. The
+whole board is still read — a duplicate is a fact about two directories
+— and an id the store does not hold is an error (`1`), as for `path`.
+`--install-hook` takes none.
+
+### From inside the store
+
+`check` runs there too. The tier, duplicate and milestone halves read
+only the store; the path-reference half reads a working tree, and a
+store is not one, so it is skipped and stderr says `path references not
+scanned`. Scanning the store's own files instead would be a rule nobody
+has checked them against — a plan quotes paths.
 
 ### Two findings lead with the id
 
@@ -585,8 +610,20 @@ list, which is what makes the hook catch a new file on its first commit.
 A file that does not decode as UTF-8 is skipped, and so is one git lists
 that the working tree no longer holds. Neither can carry a finding.
 
-`check` takes no `--roadmap`: it enforces this repository's convention,
-and the prefix another roadmap would vary is the thing being enforced.
+The prefix it looks for is the store as a file in this repository would
+spell it — the declared `../roadmap/tasks`, not the absolute path —
+measured from where the store was read from. The files are the same in
+every worktree of the repository, so the prefix is too: a worktree
+inside the checkout scans for what the main checkout scans for, and a
+hook cannot pass in one what it stops in the other. `--roadmap` names
+the store whose rules are read; the files scanned stay the working
+tree's.
+
+In a pre-commit hook git exports `GIT_DIR` and `GIT_INDEX_FILE` naming
+the worktree being committed. The scan keeps them — that is the tree and
+the index being committed — and every git call about the store runs
+without them, or the duplicate sweep would be answered by the worked
+repository and miss a duplicate on a store branch.
 
 The tier half reads the roadmap through the same loader `path` uses, and
 compares each task's directory with the tier its status implies. It is
@@ -733,10 +770,10 @@ not name a checkout on your behalf, because a project is worked by
 several at once.
 ```
 
-`check` refuses the same way, for the same reason — it scans a working
-tree. They are the only two commands in this group that do; `path`,
-`new`, `organize`, `place`, `ready`, `review`, `touching` and `deriving`
-all answer from a store.
+`check --install-hook` refuses the same way, for the same reason — it
+configures a working tree's git. They are the only two in this group
+that do; `check` itself, `path`, `new`, `organize`, `place`, `ready`,
+`review`, `touching` and `deriving` all answer from a store.
 
 **The refusal does not name a checkout to use instead**, and that is
 deliberate. Three to five worktrees share one store, and any checkout a
@@ -1079,10 +1116,10 @@ uncommitted task directory, a checked-out branch whose directory was
 renamed but not committed, a detached worktree, a branch nobody holds,
 and a worktree deleted from disk without being pruned.
 
-`accept` is why no test drives the CLI on a path that writes: the
-command takes no `--roadmap`, on purpose, so a test that ran it would
-accept a real task. `new` and `place` inherit that, and it is why the CLI
-is exercised only on the paths that refuse or rehearse — an unknown type,
+`accept` is why no test drives the CLI on a path that writes against
+the fixture project: run there, it would accept a fixture task in this
+repository. `new` and `place` inherit that, and it is why the CLI is
+exercised there only on the paths that refuse or rehearse — an unknown type,
 a slug that is not one, a milestone with no position, and `--dry-run`,
 which is asserted to leave the working tree exactly as it found it. Every
 write is exercised through `create`, `perform` and `place`'s `plan`

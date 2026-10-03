@@ -100,19 +100,34 @@ store is single and shared and never a branch of the thing it describes,
 which is what `../<project>-roadmap` is for. The store's own file is
 optional; without it the defaults apply.
 
+**Every worktree names the same store.** A relative `store` that leaves
+the checkout — measured against the top of the worktree holding the
+file — is read from the same place in the **main** worktree, the one
+git lists first from every worktree of the repository. So a worktree
+beside the main checkout, one far away and one a harness puts inside it
+(`<repo>/.claude/worktrees/<name>/`) all print the main checkout's
+`../roadmap`. A `store` that stays inside the checkout (`doc/roadmap`)
+is each worktree's own copy, on its own branch. Without git, or with a
+bare main, the checkout is its own anchor.
+
 `identity` is who roady commits as when it writes to a store of its own.
 
-`--roadmap` overrides the store on the read-only commands, and is also
-the fallback: asked about a store on the command line, roady answers in
-a repository that has no `roady.yml` at all. That is how `cairn context`
-reaches it. Only "no repository found" falls back — a file that is there
-and will not be read has to reach the user.
+`--roadmap <store>` names the store instead, for every command, before
+the group, between group and command or after the command. It replaces
+the store and nothing else: the store's own `roady.yml` supplies
+`identity` and `overview`, and the repository worked on stays the
+working directory's. It is also the fallback: asked about a store on
+the command line, roady answers in a repository that has no `roady.yml`
+at all. That is how `cairn context` reaches it. Only "no repository
+found" falls back — a file that is there and will not be read has to
+reach the user.
 
 **The working directory is the only thing that says which repository.**
 Not a stored path, not a flag's default, not an inferred sibling. A
 project is worked by several worktrees at once, and a command that
 resolved to any tree but the one it was run in would answer for
-somebody else's branch with no error to notice.
+somebody else's branch with no error to notice. The main worktree
+anchors the *store*, never the repository.
 
 ## Running from inside the store
 
@@ -133,22 +148,28 @@ without finding one falls back to the store it passed. A directory is a
 store because its `roady.yml` says so, never because of the files it
 happens to hold.
 
-**Two commands read a working tree, and they refuse:**
+**`task check` runs there, over the board alone.** The tier, duplicate
+id and milestone rules read only the store; the path-reference scan
+reads a working tree, and there is none, so it is skipped and stderr
+says so. The store it read is the first line on stderr, from anywhere.
+
+**Two commands need a working tree, and they refuse:**
 
 ```text
-$ cd "$(roady roadmap store)" && roady task check
-error: 'task check' reads a working tree, and /…/roadmap is a store
+$ cd "$(roady roadmap store)" && roady task accept F074
+error: 'task accept' reads a working tree, and /…/roadmap is a store
 rather than one. Run it from the worktree holding the work; roady will
 not name a checkout on your behalf, because a project is worked by
 several at once.
 ```
 
-`task accept` says the same. Neither names a checkout to use instead —
-that is the whole point. Nothing is written per clone, nothing points at
-anything, and a fresh clone of a store works with no setup step.
+`task check --install-hook` says the same. Neither names a checkout to
+use instead — that is the whole point. Nothing is written per clone,
+nothing points at anything, and a fresh clone of a store works with no
+setup step.
 
 **This repository has one too**, at cairn's root: one `.cairn/`
-per repository, one file per tool, naming `../cairn-roadmap`.
+per repository, one file per tool, naming `../roadmap`.
 
 ## The store
 
@@ -271,7 +292,8 @@ python3 -m unittest discover -s bin/tests
 **`bin/tests/project/` is a store, not a stub.** A schema, an epic, a
 milestone, one task in each of the three tiers, and one task carrying
 `derives_from`. Every test that reads a store reads it, and the command
-tests run *in* it, because the writing commands take no `--roadmap`.
+tests run *in* it, because which repository a command works on is the
+working directory's.
 
 A project's own board is guarded by its own pre-commit hook running
 `roady task check`. That is where "the hook misses `--no-verify`"

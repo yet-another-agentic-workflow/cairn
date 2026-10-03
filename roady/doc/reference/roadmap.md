@@ -16,7 +16,11 @@ The overview above this reference is [the toolbox](../toolbox.md).
 ```sh
 bin/roady roadmap --help
 bin/roady roadmap <command> --roadmap path/to/roadmap
+bin/roady --roadmap path/to/roadmap roadmap <command>
 ```
+
+`--roadmap` names the store, on every command and in any position. The
+named store's own `roady.yml` supplies its `overview`.
 
 Every command reads the roadmap through the same loader, so they agree on
 what a task is, which status it has, and which inconsistencies are worth
@@ -460,8 +464,16 @@ rules (`00-RULES.md`) and the schema every record is read against all
 live there, so a document that needs one of them says which file, and
 this says where.
 
-`--roadmap` overrides which store, as everywhere else in the group;
-printing the one you just named is how a script checks it resolves.
+**Every worktree prints the same store**, wherever it sits. A declared
+`../roadmap` leaves the checkout, so it is read from the same place in
+the main worktree — the one git lists first from every worktree — and a
+worktree Claude Code puts inside the checkout prints
+`{cairn}/roadmap` like the main checkout does, not a
+`.claude/worktrees/roadmap` that is not there. A store declared inside
+the checkout is each worktree's own copy and is printed as such.
+
+`--roadmap` overrides which store, as on every command; printing the one
+you just named is how a script checks it resolves.
 
 ### Run from inside the store
 

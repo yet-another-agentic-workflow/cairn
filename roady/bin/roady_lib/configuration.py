@@ -34,6 +34,18 @@ needs no working tree, rather than naming a checkout to borrow one from
 — and why a directory is a store because it says so, not because of the
 files it happens to hold.
 
+**The store is not a repository, and every worktree names the same
+one.** A relative ``store`` that stays inside the checkout — measured
+against the top of the worktree holding the file — is that worktree's
+own copy, on that worktree's branch. One that leaves it is resolved
+from the same place in the **main** worktree instead, which git lists
+first from every worktree of one repository: a worktree a harness puts
+inside the checkout reads ``../roadmap`` from where the main checkout
+does, rather than finding a directory beside itself that is not there.
+Only the store is anchored there; ``root`` stays the working
+directory's. Where git cannot say — no git, no repository, a bare one
+— the checkout is its own anchor, as before.
+
 ``load`` reads both files into one frozen :class:`Configuration` of
 absolute paths, which is what every command is handed.
 
@@ -46,11 +58,13 @@ identity starts being used.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 from .documents import MalformedDocument, parse
 from .errors import RoadyError
+from .repository import main_worktree, repository_root
 
 # What marks a repository roady can work on, and what the file is
 # called inside it. The directory is shared with cairn, one file per
@@ -107,7 +121,7 @@ class Origin:
 
     Exactly one field is set. ``repository`` is a checkout, and every
     command works there. ``store`` is a board with no checkout above
-    it: the two commands that read a working tree refuse, and the rest
+    it: the two commands that need a working tree refuse, and the rest
     answer, because a board's questions were never about a checkout.
     """
 
@@ -129,6 +143,7 @@ class Configuration:
     store: Path
     overview: Path
     identity: Identity
+    anchor: Path | None = None
 
     def relative(self, path: Path) -> str:
         """``path`` as this repository names it: POSIX, without a root.
@@ -137,12 +152,32 @@ class Configuration:
         a shortened one would resolve somewhere else. That is also what
         makes every command that prints a task path print the same
         string from every worktree of one project: a store is outside
-        all of them, and so is everything when there is no root.
+        all of them, and so is everything when there is no root. That
+        form is normalised, so a store anchored at the main worktree
+        prints without the ``..`` it was declared with.
         """
         if self.root is None:
             return path.as_posix()
         try:
             return path.relative_to(self.root).as_posix()
+        except ValueError:
+            return Path(os.path.normpath(path)).as_posix()
+
+    def spelled(self, path: Path) -> str:
+        """``path`` as a file in this repository would write it.
+
+        Relative to ``anchor``, where the store was declared from: the
+        root, or for a store anchored at the main worktree the same
+        place in it. The files are the same in every worktree, so the
+        spelling a scan looks for has to be too — a nested worktree
+        scanning for an absolute path would pass what the main checkout
+        catches.
+        """
+        anchor = self.anchor or self.root
+        if anchor is None:
+            return path.as_posix()
+        try:
+            return path.relative_to(anchor).as_posix()
         except ValueError:
             return path.as_posix()
 
@@ -161,7 +196,7 @@ class Configuration:
                 working directory is the store itself. None is not a
                 missing value waiting for a default — it is the answer
                 "there is no working tree here", and it is what ``task
-                check`` and ``task accept`` refuse on.
+                accept`` and ``task check --install-hook`` refuse on.
             repository: what the marker file held, already checked for
                 keys the schema does not declare.
             store_document: what the store's own file held, or None
@@ -172,13 +207,34 @@ class Configuration:
                 key is declared to hold.
         """
         root = None if root is None else root.resolve()
-        store = store_of(root, repository)
+        store, anchor = _located(root, repository)
+        return cls.of_store(root, store, store_document, anchor)
+
+    @classmethod
+    def of_store(cls, root: Path | None, store: Path,
+                 store_document: dict | None = None,
+                 anchor: Path | None = None) -> "Configuration":
+        """A repository's root and a store already resolved.
+
+        What ``--roadmap`` builds: the store it names, read with its own
+        file, and the root the working directory is in — the flag
+        replaces the store and nothing else.
+
+        Args:
+            root: resolved, or None when the working directory is a
+                store.
+            store: absolute.
+            store_document: what the store's own file held, or None.
+            anchor: where a relative store was resolved from, when that
+                was not ``root``.
+        """
         declared = _value(store_document or {}, STORE_DEFAULTS,
                           "overview")
         overview = (store / OVERVIEW_UNDER_STORE if declared is None
                     else _resolve(store, declared, "overview"))
         return cls(root=root, store=store, overview=overview,
-                   identity=_identity(store_document or {}))
+                   identity=_identity(store_document or {}),
+                   anchor=anchor or root)
 
 
 def configuration_file(directory: Path) -> Path:
@@ -189,14 +245,61 @@ def configuration_file(directory: Path) -> Path:
 def store_of(root: Path | None, repository: dict) -> Path:
     """Where a repository's marker file says its store is.
 
+    A relative value leaving the checkout is anchored at the main
+    worktree; see the module docstring. git is asked only then, so a
+    store inside the checkout or an absolute one needs no git at all.
+
     Args:
         root: the repository root, already resolved, or None. With no
             root the declared value has to be absolute, which is what
             :func:`for_store` passes.
         repository: its parsed marker document.
     """
-    return _resolve(root, _value(repository, REPOSITORY_DEFAULTS,
-                                 "store"), "store")
+    store, _ = _located(root, repository)
+    return store
+
+
+def _located(root: Path | None,
+             repository: dict) -> tuple[Path, Path | None]:
+    """The store, and the directory its relative value was read from."""
+    value = _value(repository, REPOSITORY_DEFAULTS, "store")
+    store = _resolve(root, value, "store")
+    if root is None or _declared_absolute(value) or _inside(store, root):
+        return store, root
+    anchor = _anchor(root, store)
+    return anchor / store.relative_to(root), anchor
+
+
+def _declared_absolute(value: str) -> bool:
+    """Whether the file named the store outright, ``~`` included."""
+    return Path(value).expanduser().is_absolute()
+
+
+def _anchor(root: Path, store: Path) -> Path:
+    """Where a store leaving ``root`` is read from: ``root``'s place in
+    the main worktree, or ``root`` itself when it stays in the checkout.
+
+    Measured against the top of the worktree rather than against
+    ``root``: a ``.cairn/`` below the top may name a store elsewhere in
+    its own checkout, and that is still the worktree's own copy.
+    """
+    try:
+        top = repository_root(root)
+        main = main_worktree(root)
+    except RoadyError:
+        return root
+    if main is None or _inside(store, top) or not _inside(root, top):
+        return root
+    return main / root.relative_to(top)
+
+
+def _inside(path: Path, directory: Path) -> bool:
+    """Whether ``path``, its ``..`` collapsed, is ``directory`` or in it.
+
+    Lexical, because a store that has not been created yet still has
+    an answer, and resolving a symlink would ask the disk.
+    """
+    return Path(os.path.normpath(path)).is_relative_to(directory)
 
 
 def discover(start: Path) -> Origin:
@@ -251,9 +354,10 @@ def load(root: Path) -> Configuration:
     if repository is None:
         raise ConfigurationError(f"Cannot read {path}: no such file")
     _refuse_unknown(repository, path, REPOSITORY_DEFAULTS)
-    store = store_of(root.resolve(), repository)
-    return Configuration.of(root, repository,
-                            store_configuration(store))
+    root = root.resolve()
+    store, anchor = _located(root, repository)
+    return Configuration.of_store(root, store, store_configuration(store),
+                                  anchor)
 
 
 def store_configuration(store: Path) -> dict:

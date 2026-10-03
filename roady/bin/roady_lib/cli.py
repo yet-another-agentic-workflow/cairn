@@ -14,6 +14,13 @@ says so with ``reads_records=False`` and is not handed one — the skills
 ship with the tool, so asking for them outside a repository is a fair
 question rather than a missing configuration.
 
+``--roadmap`` is the entry point's, too: one option meaning the store,
+declared by the parser class every group and every command is built
+from, so it is accepted before the group, between group and command and
+after the command — and a command added later takes it without asking.
+It replaces the store and nothing else; which repository a command
+works on stays the working directory's.
+
 roady is one half of a pair and shares no code with the other. cairn asks
 it one question — which unfinished tasks touch a path — by running
 ``roady task touching``, which is a command rather than an import on
@@ -41,6 +48,27 @@ from .task import cli as task_cli
 GROUPS = (roadmap_cli, skills_cli, task_cli)
 
 
+class RoadyParser(argparse.ArgumentParser):
+    """A parser that declares ``--roadmap``, in every position.
+
+    ``add_subparsers`` builds its parsers from the class of the parser
+    it is called on, so every group and command parser is one of these
+    and declares the option itself. ``SUPPRESS`` leaves it out of the
+    namespace when it is not given, which is what keeps a command
+    parser from overwriting a value given before the group.
+    """
+
+    def __init__(self, *arguments, **keywords):
+        super().__init__(*arguments, **keywords)
+        self.add_argument(
+            "--roadmap", type=Path, default=argparse.SUPPRESS,
+            metavar="STORE",
+            help="the store to read and write, instead of the one "
+                 ".cairn/roady.yml names; the repository worked on "
+                 "stays the working directory's",
+        )
+
+
 def main(argv: list[str]) -> int:
     """Run one command. Returns the process exit code."""
     arguments = _parse_arguments(argv)
@@ -54,7 +82,11 @@ def main(argv: list[str]) -> int:
 
 
 def _configuration(arguments) -> Configuration:
-    """The repository's own, or the one ``--roadmap`` implies.
+    """The repository's own, with the store ``--roadmap`` names.
+
+    The flag replaces the store, read with its own ``roady.yml``, and
+    keeps the root discovery found — ``None`` when the working
+    directory is a store.
 
     A project may hold work records without holding roady's
     configuration: cairn asks ``task touching`` about a store it names
@@ -68,15 +100,20 @@ def _configuration(arguments) -> Configuration:
     standing in for it would hand back a guessed repository while the
     file that needs repairing went unmentioned.
     """
+    named = getattr(arguments, "roadmap", None)
     try:
-        return for_directory(Path.cwd())
+        found = for_directory(Path.cwd())
     except NoConfiguration:
-        named = getattr(arguments, "roadmap", None)
         if named is None:
             raise
         store = named.resolve()
         return Configuration.of(store.parent, {"store": str(store)},
                                 store_configuration(store))
+    if named is None:
+        return found
+    store = named.resolve()
+    return Configuration.of_store(found.root, store,
+                                  store_configuration(store))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -88,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     ``--help`` text instead would make a documentation test depend on
     argparse's line wrapping.
     """
-    parser = argparse.ArgumentParser(
+    parser = RoadyParser(
         prog="roady",
         description="Read the work records: the roadmap, and the tasks "
                     "in it.",

@@ -22,8 +22,7 @@ bin/cairn adr --help
 Every command takes `--json`. No command takes a corpus directory: the
 records are this repository's, `for` and `check` join them against the
 files this working tree holds, and the conventions being enforced are
-this repository's own — the same reason roady's writing commands take
-no `--roadmap`.
+this repository's own.
 
 All six read one corpus through the same loader, so they agree on what
 a record is, which fields it has, and which of them are edges. The edge

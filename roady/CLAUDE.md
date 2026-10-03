@@ -16,16 +16,26 @@ holds here, and this file carries only what is roady's alone.
 - **The store is in this repository.** It is usually a sibling
   directory, and every path roady prints is relative to the repository
   it was run in, not to the store.
+- **The store sits beside the worktree.** A worktree can be anywhere —
+  Claude Code puts its own inside the checkout — so a relative `store`
+  leaving the checkout is read from the same place in the **main**
+  worktree, and every worktree names one store. One inside the checkout
+  is each worktree's own copy.
 - **The working directory is the only thing that says which
   repository.** Never a stored path, a flag's default or an inferred
   sibling: a project is worked by several worktrees at once, and a
   command resolving to any tree but the one it was run in would answer
-  for another agent's branch with no error to notice. Only `task check`
-  and `task accept` read a working tree at all, and they are the only
-  two that refuse when the working directory is a store — where every
-  other command answers, because the board was never about a checkout.
-  A store nested inside its own repository resolves to the repository,
-  so nothing refuses there.
+  for another agent's branch with no error to notice. The main worktree
+  anchors the store and never the repository. Only `task accept` and
+  `task check --install-hook` refuse when the working directory is a
+  store; `task check` answers there and skips the one scan that needs a
+  working tree. A store nested inside its own repository resolves to
+  the repository, so nothing refuses there.
+- **A hook's git environment is not the store's.** git exports
+  `GIT_DIR` and `GIT_INDEX_FILE` to a hook in a linked worktree, and a
+  git call inheriting them is answered by that repository whatever `-C`
+  names. `repository.py` drops them from every call but the one reading
+  the tree being committed.
 - **The configuration is in one of two files.** `.cairn/roady.yml`
   naming a `store` marks a repository; the same filename naming none is
   a store's own, and carries `identity` and `overview`. Nothing is
@@ -53,10 +63,12 @@ in `bin/tests/test_touching.py` and `bin/tests/test_deriving.py`.
 
 ## Writing to a store
 
-`task new`, `task organize`, `task place` and `task accept` write. They
-take no `--roadmap`: they write the store of the repository they are run
-in, and a flag pointing them elsewhere would make a rule enforced here
-enforceable somewhere else by accident.
+`task new`, `task organize`, `task place`, `task ready`, `task review`
+and `task accept` write. Like every command they take `--roadmap`, which
+has one meaning everywhere — the store — and replaces nothing else: the
+repository a command works on, and the branch `accept` lands, stay the
+working directory's. It is declared once, by the parser class in
+`cli.py`; a new command gets it from there and must not declare its own.
 
 `task accept` is the one command that writes to two repositories'
 histories — the store's, and the work's. It commits the store under the
