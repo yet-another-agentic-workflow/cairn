@@ -105,10 +105,9 @@ says who else is in the code.
 
 The query does not have to exist, which is the main case — you are about
 to create the file. Any form names it: absolute, or relative — from
-where you stand, falling back to the root when only the root's reading
-exists, or for a new file only its directory; when both are there as
-different places, the answer is from where you stand and notes the
-root's reading under the path. A path outside the
+where you stand, or from the root when more of the path exists from
+there; when both get equally far, the answer is from where you stand
+and notes the root's reading under the path. A path outside the
 checkout, or in another worktree nested in it, is refused. Several paths are one
 answer, with what they share printed once. It names what to open next
 rather than inlining it, and it over-returns rather than miss one.

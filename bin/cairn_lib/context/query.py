@@ -11,19 +11,22 @@ form, so that every spelling of one file is one question.
 
 **A relative path means "from here"**, as in every other tool, and the
 root is the fallback: an agent standing in ``frontend/`` also types
-``frontend/lib/x.dart``, the form every record uses. The working
-directory's reading is taken when it exists; otherwise the root's, when
-that exists. When neither exists — the file about to be written — the
-same is asked of the directory it would be written in, because that is
-what says which of the two places was meant: ``lib/new.dart`` typed in
-``lib/`` is the root's, there being no ``lib/lib/``. When no such
-directory exists either, it is read from here, as a shell would.
+``frontend/lib/x.dart``, the form every record uses. Which of the two
+was meant is read off the disk: under each base, how many leading
+components of the path exist — all of them when the file does. The
+reading that gets further is the one meant, and a tie is from here.
+That one count covers the file that exists and the file about to be
+written alike: ``lib/new.dart`` typed in ``lib/`` is the root's, there
+being no ``lib/lib/``, and so is ``lib/newdir/x.dart``.
 
-When both readings are there and are different places, the working
-directory's is answered and the other is kept, so the answer can say
-which one it did not answer about — unless the root's holds the
-working directory's: ``.`` from a subdirectory is that subdirectory,
-and nobody means the root by it.
+When the two tie and got anywhere at all, both are plausible: the
+working directory's is answered and the other is kept, so the answer
+can say which one it did not answer about. Not when they are one place
+through a link, and not when the root's holds the working directory's:
+``lib`` typed in ``lib/`` beside a ``lib/lib/`` is answered as that,
+and the root's ``lib`` already holds it. A tie at nothing —
+``new.dart`` or ``.`` from ``lib/`` — is a new name or the directory
+itself, and is not noted.
 
 It refuses nothing itself: it says what each query is, and the caller
 refuses.
@@ -34,7 +37,6 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 __all__ = ["Placed", "place"]
 
@@ -47,10 +49,9 @@ class Placed:
         typed: the path as the caller gave it.
         form: the path relative to the root, POSIX, ``.`` for the root
             itself; None when it lies outside the root.
-        passed_over: the root's reading, absolute, when it was there too
-            — the file, or for a new one its directory — and is another
-            place than the one answered and does not hold it; otherwise
-            None.
+        passed_over: the root's reading, absolute, when it got as far
+            as the one answered, and that is somewhere, another place
+            than the one answered and not holding it; otherwise None.
     """
 
     typed: str
@@ -69,41 +70,48 @@ def place(query: str, working_directory: Path, root: Path) -> Placed:
             :class:`~cairn_lib.configuration.Configuration` holds it.
     """
     readings = _readings(query, working_directory, root)
-    judged = _judged_by(readings)
-    present = [reading for reading in readings if judged(reading).exists()]
-    chosen = present[0] if present else readings[0]
+    if len(readings) == 1:
+        return Placed(query, _below(readings[0], root))
+    here, from_root = readings
+    parts = Path(os.path.normpath(query)).parts
+    depth = _reach(working_directory, parts)
+    root_depth = _reach(root, parts)
+    if root_depth > depth:
+        return Placed(query, _below(from_root, root))
     passed_over = None
-    if len(present) == 2 and _apart(*present, judged):
-        passed_over = present[1]
-    return Placed(query, _below(chosen, root), passed_over)
+    if (root_depth == depth >= 1
+            and _apart(here, from_root,
+                       working_directory.joinpath(*parts[:depth]),
+                       root.joinpath(*parts[:depth]))):
+        passed_over = from_root
+    return Placed(query, _below(here, root), passed_over)
 
 
-def _judged_by(readings: tuple[Path, ...]) -> Callable[[Path], Path]:
-    """What says whether a reading is there: itself, or its directory.
+def _reach(base: Path, parts: tuple[str, ...]) -> int:
+    """How many leading ``parts`` exist on disk under ``base``."""
+    found = 0
+    for part in parts:
+        base = base / part
+        if not base.exists():
+            break
+        found += 1
+    return found
 
-    A file that exists in either reading is judged by itself. A new one
-    is judged by the directory it would be written in, which is the
-    only part of it that can already say where it belongs.
-    """
-    if any(reading.exists() for reading in readings):
-        return lambda reading: reading
-    return lambda reading: reading.parent
 
-
-def _apart(here: Path, from_root: Path,
-           judged: Callable[[Path], Path]) -> bool:
+def _apart(here: Path, from_root: Path, reached_here: Path,
+           reached_from_root: Path) -> bool:
     """Whether the root's reading is a place the answer did not cover.
 
-    Not when the root's reading holds this one — ``.`` from ``lib/`` is
-    ``lib``, inside the root, and nobody means the root by it — and not
-    when both are one place through a link. The other way round cannot
-    happen: both readings are folded, a path that climbs out of the
-    root has no root's reading, and any other is deeper below the
-    working directory than below the root.
+    Not when the root's reading holds this one — ``lib`` from ``lib/``
+    beside a ``lib/lib/`` is inside the root's ``lib`` — and not when
+    as far as both got is one place through a link. The other way
+    round cannot happen: both readings are folded, a path that climbs
+    out of the root has no root's reading, and any other is deeper
+    below the working directory than below the root.
     """
     if here.is_relative_to(from_root):
         return False
-    return not os.path.samefile(judged(here), judged(from_root))
+    return not os.path.samefile(reached_here, reached_from_root)
 
 
 def _readings(query: str, working_directory: Path,

@@ -712,6 +712,20 @@ class PathFormsTest(ProjectCommandTestCase):
 
         self.assertTrue(output.startswith("lib/new.dart\n\n"))
 
+    def test_a_new_file_in_a_new_directory_typed_repo_relative_is_the_roots(
+            self):
+        """lib/ is the root's; nothing of lib/lib/newdir/ exists."""
+        _, output = self.run_command("context", "lib/newdir/x.dart",
+                                     where=PROJECT / "lib")
+
+        self.assertTrue(output.startswith("lib/newdir/x.dart\n\n"))
+
+    def test_a_new_bare_name_in_a_subdirectory_is_from_here_unnoted(self):
+        _, output = self.run_command("context", "new.dart",
+                                     where=PROJECT / "lib")
+
+        self.assertTrue(output.startswith("lib/new.dart\n\n"))
+
     def test_dot_from_a_subdirectory_is_that_directory_and_notes_nothing(
             self):
         """Nobody means the root by `.`; the root holds it anyway."""
@@ -811,16 +825,44 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual("lib/notes/note.dart",
                          self.form("notes/note.dart", here="lib"))
 
-    def test_a_new_file_whose_directory_neither_reading_has_is_from_here(
-            self):
+    def test_a_path_neither_reading_has_any_of_is_from_here(self):
         self.assertEqual("lib/notes/new.dart",
                          self.form("notes/new.dart", here="lib"))
+
+    def test_a_new_bare_name_is_from_here_and_notes_nothing(self):
+        """The root's reading reaches nothing either; it is a new name."""
+        found = place("NewThing.kt", self.root / "lib", self.root)
+
+        self.assertEqual("lib/NewThing.kt", found.form)
+        self.assertIsNone(found.passed_over)
 
     def test_a_new_file_whose_directory_only_the_root_has_is_the_roots(
             self):
         found = place("lib/new.dart", self.root / "lib", self.root)
 
         self.assertEqual("lib/new.dart", found.form)
+        self.assertIsNone(found.passed_over)
+
+    def test_a_new_file_reaching_deeper_from_the_root_is_the_roots(self):
+        """From backend/: backend/src/sync is the root's, newpkg/ is new."""
+        (self.root / "backend/src/sync").mkdir(parents=True)
+
+        found = place("backend/src/sync/newpkg/New.kt",
+                      self.root / "backend", self.root)
+
+        self.assertEqual("backend/src/sync/newpkg/New.kt", found.form)
+        self.assertIsNone(found.passed_over)
+
+    def test_an_existing_file_from_here_beats_a_shorter_reach_from_the_root(
+            self):
+        """From backend/: the root has a src/ too, and none of the rest."""
+        self.write(self.root / "backend/src/sync/Service.kt")
+        (self.root / "src").mkdir()
+
+        found = place("src/sync/Service.kt", self.root / "backend",
+                      self.root)
+
+        self.assertEqual("backend/src/sync/Service.kt", found.form)
         self.assertIsNone(found.passed_over)
 
     def test_a_new_file_whose_directory_both_have_is_from_here_noting_the_root(
@@ -843,11 +885,21 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual("lib/shared/new.dart", found.form)
         self.assertIsNone(found.passed_over)
 
-    def test_a_reading_inside_the_roots_passes_nothing_over(self):
+    def test_dot_from_a_subdirectory_is_it_and_passes_nothing_over(self):
         """`.` from lib/ is lib, and the root's `.` holds it."""
         found = place(".", self.root / "lib", self.root)
 
         self.assertEqual("lib", found.form)
+        self.assertIsNone(found.passed_over)
+
+    def test_a_reading_inside_the_roots_passes_nothing_over(self):
+        """From lib/, with a lib/lib/: both get one component far, and
+        the root's lib holds lib/lib."""
+        (self.root / "lib/lib").mkdir()
+
+        found = place("lib", self.root / "lib", self.root)
+
+        self.assertEqual("lib/lib", found.form)
         self.assertIsNone(found.passed_over)
 
     def test_two_files_both_existing_answer_from_here_keeping_the_other(
