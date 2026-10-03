@@ -228,10 +228,13 @@ def _add_search_command(commands) -> None:
         help="list every task whose files hold a term, as "
              "'<id> <status> <title>'",
         description="Read every file of every task, in all three "
-                    "tiers, for one fixed string, case ignored; quote "
-                    "a phrase. One line per task on stdout, by id. The "
-                    "store searched is the first line on stderr, and "
-                    "no match is an empty answer, exit 0.",
+                    "tiers, for one fixed string, case ignored and "
+                    "any run of whitespace, a line break too, taken as "
+                    "one space; quote a phrase, and put '--' before a "
+                    "term starting with '-': 'roadmap search -- -f'. "
+                    "One line per task on stdout, by id. The store "
+                    "searched is the first line on stderr, and no "
+                    "match is an empty answer, exit 0.",
     )
     parser.add_argument("term", help="the word or phrase to look for")
     parser.set_defaults(run=_run_search)

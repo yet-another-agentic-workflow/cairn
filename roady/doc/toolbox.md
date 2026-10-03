@@ -119,14 +119,17 @@ bin/roady roadmap overview --output gen/v1.csv
 Is this already on the board? One line per task whose files hold the
 term — id, status, title — read from every file of every task in all
 three tiers, so a duplicate captured under another title, or finished
-long ago, is still found. The term is a fixed string with case ignored,
-and the store searched is the first line on stderr, because an empty
-answer reads as "no duplicate" whichever board it came from. It is the
-search `task-create` runs before writing anything.
+long ago, is still found. The term is a fixed string with case lowered
+and any run of whitespace taken as one space, so a phrase its file
+wraps across a line break is found too; `--` goes before a term
+starting with `-`. The store searched is the first line on stderr,
+because an empty answer reads as "no duplicate" whichever board it came
+from. It is the search `task-create` runs before writing anything.
 
 ```sh
 bin/roady roadmap search trash
 bin/roady roadmap search "pull cursor"
+bin/roady roadmap search -- --roadmap
 ```
 
 ### `bin/roady task new`

@@ -151,6 +151,29 @@ class EveryFileTest(BoardFixture):
         starts = {line.index("Title of") for line in output.splitlines()}
         self.assertEqual(1, len(starts), output)
 
+    def test_the_columns_line_up_whatever_the_id_s_width(self):
+        self.task("", "F1000-wide", "ready",
+                  {"10-description.md": "The trash, again.\n"})
+
+        _, output, _ = self.search("trash")
+
+        starts = {line.index("Title of") for line in output.splitlines()}
+        self.assertEqual(["F001", "F002", "F003", "F1000"],
+                         self.ids(output))
+        self.assertEqual(1, len(starts), output)
+
+    def test_a_task_without_a_title_ends_its_line_at_the_status(self):
+        untitled = self.store / "tasks" / "F005-untitled"
+        untitled.mkdir()
+        (untitled / "00-meta.yml").write_text(
+            "id: F005\nstatus: ready\n", encoding="utf-8")
+        (untitled / "10-description.md").write_text(
+            "An untitled trash.\n", encoding="utf-8")
+
+        _, output, _ = self.search("untitled trash")
+
+        self.assertEqual("F005  ready\n", output)
+
 
 class FixedStringTest(BoardFixture):
 
@@ -179,6 +202,158 @@ class FixedStringTest(BoardFixture):
         self.assertEqual(EXIT_ERROR, code)
         self.assertEqual("", output)
         self.assertIn("empty", errors)
+
+    def test_a_term_of_whitespace_alone_is_refused_as_the_empty_one_is(
+            self):
+        for term in (" ", "\t", " \n "):
+            with self.subTest(term=term):
+                code, output, errors = self.search(term)
+
+                self.assertEqual(EXIT_ERROR, code)
+                self.assertEqual("", output)
+                self.assertIn("error:", errors)
+                self.assertIn("empty", errors)
+
+    def test_a_term_starting_with_a_dash_follows_two_dashes_in_every_place(
+            self):
+        """``--roadmap`` before the group, between group and command,
+        and after the command: ``--`` ends the options in each."""
+        self.task("", "T004-flagged", "ready",
+                  {"10-description.md": "Pass -f to force it.\n"})
+        store = str(self.store)
+        placings = (
+            ("--roadmap", store, "roadmap", "search", "--", "-f"),
+            ("roadmap", "--roadmap", store, "search", "--", "-f"),
+            ("roadmap", "search", "--roadmap", store, "--", "-f"),
+        )
+        for argv in placings:
+            with self.subTest(argv=argv):
+                code, output, errors = run_in(self.parent, *argv)
+
+                self.assertEqual(EXIT_OK, code, errors)
+                self.assertEqual(["T004"], self.ids(output))
+
+
+class WhitespaceTest(BoardFixture):
+    """A phrase is found however its file wraps it."""
+
+    def setUp(self):
+        super().setUp()
+        self.task("", "B006-wrapped", "ready",
+                  {"10-description.md":
+                   "A pull that fails halfway resets the sync\n"
+                   "  cursor, so the next pull starts over.\n"})
+        self.task("", "B007-unwrapped", "ready",
+                  {"10-description.md": "Keep the sync cursor.\n"})
+
+    def test_a_phrase_wrapped_across_a_line_break_is_found(self):
+        code, output, errors = self.search("resets the sync cursor")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertEqual(["B006"], self.ids(output))
+
+    def test_a_run_of_whitespace_in_the_term_matches_one_space(self):
+        _, output, _ = self.search("the  sync\tcursor")
+
+        self.assertEqual(["B006", "B007"], self.ids(output))
+
+    def test_whitespace_is_not_a_wildcard_between_words(self):
+        _, output, _ = self.search("synccursor")
+
+        self.assertEqual([], self.ids(output))
+
+
+class CaseTest(BoardFixture):
+    """Case is lowered, as ``grep -i`` lowers it, and never folded."""
+
+    def setUp(self):
+        super().setUp()
+        self.task("", "T001-street", "ready",
+                  {"10-description.md": "Die Straße ist gesperrt.\n"})
+        self.task("", "T002-change", "ready",
+                  {"10-description.md": "Eine Änderung am Konto.\n"})
+
+    def test_an_upper_case_umlaut_finds_its_lower_case(self):
+        _, output, _ = self.search("ÄNDERUNG")
+
+        self.assertEqual(["T002"], self.ids(output))
+
+    def test_a_double_s_does_not_find_a_sharp_s(self):
+        _, output, _ = self.search("STRASSE")
+
+        self.assertEqual([], self.ids(output))
+
+    def test_a_sharp_s_finds_itself_and_not_every_double_s(self):
+        self.task("", "T003-class", "ready",
+                  {"10-description.md": "A class with a pass.\n"})
+
+        _, output, _ = self.search("ß")
+
+        self.assertEqual(["T001"], self.ids(output))
+
+
+class UnreadableTest(BoardFixture):
+    """What a task holds that is not text, or cannot be read."""
+
+    def setUp(self):
+        super().setUp()
+        self.directory = self.task("", "F001-attached", "ready",
+                                   {"10-description.md": "A trash can.\n"})
+
+    def lock(self, path: Path) -> None:
+        """Take every permission from ``path`` until the test ends."""
+        if os.geteuid() == 0:
+            self.skipTest("root reads a file whatever its mode")
+        mode = path.stat().st_mode
+        path.chmod(0)
+        self.addCleanup(path.chmod, mode)
+
+    def test_a_file_that_is_not_utf_8_is_searched_rather_than_refused(
+            self):
+        (self.directory / "scan.bin").write_bytes(
+            b"\xff\xfe\x00 caf\xe9 receipt\n")
+
+        code, output, errors = self.search("receipt")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertEqual(["F001"], self.ids(output))
+
+    def test_an_unreadable_file_is_an_error_naming_it(self):
+        locked = self.directory / "40-log.md"
+        locked.write_text("trash\n", encoding="utf-8")
+        self.lock(locked)
+
+        code, output, errors = self.search("nowhere else")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn("error:", errors)
+        self.assertIn(str(locked), errors)
+
+    def test_an_unreadable_file_is_an_error_after_a_file_that_matched(
+            self):
+        locked = self.directory / "40-log.md"
+        locked.write_text("trash\n", encoding="utf-8")
+        self.lock(locked)
+
+        code, output, errors = self.search("a trash can")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn(str(locked), errors)
+
+    def test_an_unreadable_directory_is_an_error_naming_it(self):
+        locked = self.directory / "notes"
+        locked.mkdir()
+        (locked / "sketch.md").write_text("trash\n", encoding="utf-8")
+        self.lock(locked)
+
+        code, output, errors = self.search("nowhere else")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn("error:", errors)
+        self.assertIn(str(locked), errors)
 
 
 class OrderTest(BoardFixture):

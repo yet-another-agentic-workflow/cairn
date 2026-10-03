@@ -68,7 +68,10 @@ roady roadmap search "empty the trash"
 A title is not the whole task, and an idea already captured is often
 captured under a different word, so search for two or three before
 concluding there is nothing. The term is a fixed string with case
-ignored. The status column tells a live duplicate, which you extend,
+ignored, and any run of whitespace in it or in the files is one space,
+so a phrase is found where a file wraps it across a line break. Put
+`--` before a term starting with `-`: `roady roadmap search -- -f`.
+The status column tells a live duplicate, which you extend,
 from a finished one, which you cite. The store searched is the first
 line on stderr: an empty answer from the wrong board reads exactly like
 "no duplicate".

@@ -449,6 +449,7 @@ This command was `bin/task-overview.py` until it moved under `roadmap`.
 ```sh
 bin/roady roadmap search trash
 bin/roady roadmap search "pull cursor"
+bin/roady roadmap search -- --roadmap
 ```
 
 Every task with a file holding the term, one line each, by id — `T2`
@@ -478,8 +479,27 @@ from a live one. An id two directories claim gives a line for each.
 phrase is quoted. `a.b` matches `a.b` and not `axb`, and `(trash)` is
 the eight characters typed — the one asking is usually an agent
 pasting a phrase, and a pattern language would answer a question it did
-not ask. An empty term is refused, exit `1`, rather than list every
-task.
+not ask. A term of nothing or of whitespace alone is refused, exit `1`,
+rather than list every task. A term starting with `-` follows `--`,
+which ends the options wherever `--roadmap` stands:
+`roady roadmap search -- -f`.
+
+**Any run of whitespace is one space**, in the term and in the files
+alike, so `"resets the sync cursor"` finds a description that wraps
+after `sync`. A file is wrapped at whatever column its writer chose, and
+a phrase pasted from one task is looked for in another. It is still a
+fixed string: `synccursor` does not find `sync cursor`.
+
+**Case is lowered, not folded.** `ÄNDERUNG` finds `Änderung`, as
+`grep -i` would; `STRASSE` does not find `Straße`, and `ß` finds only
+`ß`. Folding would make `ß` match every `ss` and `ﬁ` every `fi`, which
+is not what "case is ignored" promises.
+
+**A file that is not UTF-8 is searched, and one that cannot be read is
+an error.** Undecodable bytes are replaced — a task may carry an
+attachment, and it holds no term — but a file or a directory below a
+task that cannot be read stops the search, exit `1`, naming it: passing
+over it would answer "no task holds it" for a task nobody read.
 
 **No match is an answer**: exit `0`, nothing on stdout, and a second
 stderr line saying no task in that store holds the term. The store line
@@ -538,9 +558,14 @@ store, and answers identically to the same command run from any worktree
 of the project:
 
 ```sh
-cd "$(bin/roady roadmap store)"
-bin/roady roadmap overview && head -1 gen/tasks.csv
+cd "$(roady roadmap store)"
+roady roadmap overview && head -1 gen/tasks.csv
 ```
+
+`roady` here is the name on the `PATH`, where the
+[README](../../README.md#installation) puts it: a store has no `bin/`,
+so the launcher path the other examples use does not resolve once the
+working directory is the store.
 
 `overview` writes `<store>/gen/tasks.csv` wherever it is run from, so a
 path relative to the store only resolves standing in it; from a
