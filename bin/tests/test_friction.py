@@ -21,9 +21,10 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime
+from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
 
@@ -82,6 +83,24 @@ class FrictionTestCase(unittest.TestCase):
         """Set the file's last write to noon of ``day``, local time."""
         moment = datetime.fromisoformat(f"{day}T12:00:00").timestamp()
         os.utime(path, (moment, moment))
+
+    def in_zone(self, zone: str) -> None:
+        """Run the rest of the test in ``zone``; the POSIX sign is
+        inverted, so ``UTC-14`` is fourteen hours east."""
+        if not hasattr(time, "tzset"):
+            self.skipTest("the zone can only be set where tzset exists")
+        before = os.environ.get("TZ")
+        os.environ["TZ"] = zone
+        time.tzset()
+        self.addCleanup(self.restore_zone, before)
+
+    @staticmethod
+    def restore_zone(before: str | None) -> None:
+        if before is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = before
+        time.tzset()
 
     def inbox(self, root: Path = None):
         return load_inbox(load(root or self.root))
@@ -232,6 +251,48 @@ class ReadingAReportTest(FrictionTestCase):
         self.assertEqual(1, len(inbox.reports))
         self.assertEqual(1, len(inbox.warnings))
         self.assertIn("notes.md", inbox.warnings[0])
+
+    def test_a_name_with_no_hyphen_and_only_a_skill_above_is_warned_about(
+            self):
+        """The origin is in neither place."""
+        self.report("notes", "---\nskill: session\n---\n\n* x\n")
+
+        inbox = self.inbox()
+
+        self.assertEqual(1, len(inbox.warnings))
+        self.assertIn("notes.md", inbox.warnings[0])
+
+    def test_a_name_with_no_hyphen_is_fine_when_the_frontmatter_says_both(
+            self):
+        self.report("notes", "---\nskill: session\norigin: 2026-08-18\n"
+                             "---\n\n* x\n")
+
+        inbox = self.inbox()
+        report, = inbox.reports
+
+        self.assertEqual(("session", "2026-08-18"),
+                         (report.skill, report.origin))
+        self.assertEqual((), inbox.warnings)
+
+    def test_digits_that_are_not_a_date_are_split_at_the_last_hyphen(self):
+        """Only YYYY-MM-DD is taken whole."""
+        self.report("release-check-1-2-3", "* what happened\n")
+
+        report, = self.inbox().reports
+
+        self.assertEqual(("release-check-1-2", "3"),
+                         (report.skill, report.origin))
+
+    def test_the_date_of_the_file_is_the_local_day_not_the_utc_one(self):
+        """22:00 UTC is already the next day fourteen hours east."""
+        path = self.report("task-execute-F064", "* what happened\n")
+        moment = datetime(2026, 8, 20, 22, tzinfo=timezone.utc).timestamp()
+        os.utime(path, (moment, moment))
+        self.in_zone("UTC-14")
+
+        report, = self.inbox().reports
+
+        self.assertEqual("2026-08-21", report.date)
 
     def test_frontmatter_that_will_not_parse_still_warns(self):
         self.report("task-execute-F063",

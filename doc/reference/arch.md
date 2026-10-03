@@ -1,9 +1,10 @@
 # cairn arch
 
-One query over the slice registries — `frontend/doc/slices/` and
-`backend/doc/slices/` — against the schema they share,
-[`doc/architecture/slices/schema.yml`](../../doc/architecture/slices/schema.yml),
-and over the traps in the documentation against
+One query over the slice registries — the ones the project's slice
+schema declares under `registries:`, which is `architecture.slices` in
+`.cairn/cairn.yml` and
+[`doc/architecture/slices/schema.yml`](../../doc/architecture/slices/schema.yml)
+unless it says otherwise — against that schema, and over the traps in the documentation against
 [`doc/architecture/traps/schema.yml`](../../doc/architecture/traps/schema.yml).
 The group writes nothing. Installation and the shape of the tool are in
 [`../../README.md`](../../README.md); the overview above this reference is

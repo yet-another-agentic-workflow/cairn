@@ -1,8 +1,9 @@
 """The error the context group raises.
 
 A module of its own, as the other groups have: "this path is outside the
-checkout" is a mistake in the question, not a record that would not
-read, and the entry point prints either under its own name.
+checkout", "it is in another worktree" and "it names two files" are
+mistakes in the question, not a record that would not read, and the
+entry point prints either kind under its own name.
 """
 
 from __future__ import annotations

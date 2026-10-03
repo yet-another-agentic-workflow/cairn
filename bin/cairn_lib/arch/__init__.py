@@ -1,6 +1,7 @@
 """The ``arch`` group: the slice registries, and whether they are true.
 
-One registry per component — ``frontend/doc/slices/`` and
-``backend/doc/slices/`` — read against the schema they share,
-``doc/architecture/slices/schema.yml``. Everything here reads.
+One registry per component, each one the project's slice schema
+declares under ``registries:`` — ``architecture.slices`` in
+``.cairn/cairn.yml``, ``doc/architecture/slices/schema.yml`` unless it
+says otherwise — and read against that schema. Everything here reads.
 """

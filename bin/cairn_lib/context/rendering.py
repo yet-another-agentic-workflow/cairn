@@ -42,6 +42,9 @@ _WIDTH = 79
 # be worse than one long line.
 _LEAST_WIDTH = 24
 
+# The shortest run of consecutive path numbers written as a range.
+_LEAST_RUN = 3
+
 # One item and the numbers of the queried paths that have it; and the
 # same, once it is written as the lines a section prints.
 _Held = tuple[object, tuple[int, ...]]
@@ -122,10 +125,39 @@ def _section(label: str, rows: list[_Row], total: int,
 
 
 def _naming(numbers: Sequence[int], total: int) -> list[str]:
-    """The paths a row is about, unless it is about all of them."""
+    """The paths a row is about, unless it is about all of them.
+
+    Wrapped inside the value column, the numbers continuing under the
+    first one: thirty paths of one slice and one elsewhere put the
+    slice's 29 numbers on one line, past the width the block keeps.
+    """
     if len(numbers) == total:
         return []
-    return [f"for {', '.join(str(number) for number in numbers)}"]
+    return textwrap.wrap(f"for {', '.join(_runs(numbers))}",
+                         width=_WIDTH - _LABEL_WIDTH,
+                         subsequent_indent=" " * len("for "),
+                         break_long_words=False, break_on_hyphens=False)
+
+
+def _runs(numbers: Sequence[int]) -> list[str]:
+    """The numbers, a run of three or more written as its two ends.
+
+    ``1, 3–5``: a range is shorter than what it stands for only from
+    three on, and two numbers read faster as themselves.
+    """
+    runs: list[list[int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    written: list[str] = []
+    for run in runs:
+        if len(run) >= _LEAST_RUN:
+            written.append(f"{run[0]}–{run[-1]}")
+        else:
+            written.extend(str(number) for number in run)
+    return written
 
 
 def _slice_lines(answers: Sequence[Answer]) -> list[str]:

@@ -63,7 +63,7 @@ read next  frontend/doc/slices/notes/notes.md
 
 | Section      | Where it comes from                                    |
 | ------------ | ------------------------------------------------------ |
-| `slice`      | `frontend/doc/slices/` and `backend/doc/slices/`, as `<registry>/<id>` |
+| `slice`      | the registries the project's slice schema declares, as `<registry>/<id>` |
 | `may reach`  | that slice's `may_depend_on`: the slice reached, and the port |
 | `exceptions` | its `approved_exceptions`: how many, what, and from where |
 | `binds`      | `doc/adr/` and `doc/principles/` — the same answer `adr for` gives |
@@ -84,13 +84,40 @@ root, so a path is turned into that form before anything is asked:
 frontend/lib/notes/note.dart                         as the records name it
 {keepclone}/keepclone/frontend/lib/notes/note.dart   absolute
 lib/notes/note.dart                  from frontend/, relative to where you are
+frontend/lib/notes/note.dart         from frontend/, as the records name it
 ```
 
-All three print the same answer, under the first spelling — which is
-also the `path` in `--json` and what roady is asked. `..` is folded
-without touching the disk, because the file may not exist yet; only a
-path that then lands outside is resolved, for a prefix spelled through
-a symlink. Two spellings of one file are one query.
+All four print the same answer, under the first spelling — which is
+also the `path` in `--json` and what roady is asked. Two spellings of
+one file are one query.
+
+**A relative path is read two ways**, from where you stand and from the
+root, because an agent in `frontend/` types both of the last two lines
+and means one file:
+
+| The two readings                        | What is asked                    |
+| --------------------------------------- | -------------------------------- |
+| exactly one exists on disk              | that one                         |
+| both exist and are one file             | that file                        |
+| both exist and are different files      | nothing: refused, both named     |
+| neither exists                          | the one from where you stand     |
+
+The reading from the root counts only while it stays inside the root:
+`../x` climbs out of where you stand, not out of the root. The last row
+is the file about to be written, placed where a shell would place it.
+An absolute path is read once. `..` is folded without touching the
+disk, because the file may not exist yet; only a path that then lands
+outside is resolved, for a prefix spelled through a symlink.
+
+**Two real files are never guessed between.** From `backend/`,
+`README.md` is `backend/README.md` and the root's `README.md` at once:
+
+```text
+error: README.md is backend/README.md from here and README.md from the root — both exist; give it as an absolute path, or ask from the root ({keepclone}/keepclone) rather than from {keepclone}/keepclone/backend
+```
+
+Spelling it from the root does not settle it while you stand in
+`backend/` — it is the same string; the absolute path does.
 
 **A path outside the checkout is refused**, every such path named, with
 the checkout it was measured against, and nothing else is printed:
@@ -101,8 +128,12 @@ error: outside the checkout this was run in ({keepclone}/keepclone): /tmp/scratc
 
 Answering it would print `outside every registry`, true of the string
 and false of the file somebody meant — the confident wrong answer this
-replaces. The exit code is 1, as for anything else the command could
-not do.
+replaces. **So is a path in another worktree nested in this one**, such
+as `.claude/worktrees/<name>/…` asked from the main checkout: it is
+inside the root on paper, and its files are that worktree's. The
+deepest worktree `git worktree list` names for a path is the one it
+belongs to. The exit code of every refusal is 1, as for anything else
+the command could not do.
 
 ### Several paths are one block
 
@@ -142,10 +173,13 @@ read next  frontend/doc/slices/notes/notes.md
            ...
 ```
 
-An item with no `for` line is every path's — `ADR-0022` above. One path
+An item with no `for` line is every path's — `ADR-0022` above. A run
+of three or more numbers is written as its ends, `for 1, 2, 4–6`, and a
+list too long for the line wraps under its first number. One path
 prints as it always did: no numbers and no `for`. `--json` is not
-merged: it stays one entry per path, because a program pays nothing for
-the repetition and the shape is a contract.
+merged: it stays one entry per path given — a path given twice is two
+entries — because a program pays nothing for the repetition and the
+shape is a contract.
 
 **One thing is elided, and it is counted.** A port list prints its first
 glob and `, +2` for the rest; `--json` carries them all. Nothing else is
@@ -285,7 +319,7 @@ bin/cairn_lib/context/
 ├── query.py      a path as typed -> as the repository names it, or none
 ├── answer.py     one path -> slice, records, traps, tasks, read next
 ├── rendering.py  the block over every path, and the JSON payload
-├── errors.py     ContextError: a path outside the checkout
+├── errors.py     ContextError: a path the command will not answer
 └── cli.py        add_group(), the handler, and the loads
 ```
 
@@ -305,7 +339,7 @@ is the other groups'. What it calls:
 | Code | Meaning                                                    |
 | ---- | ---------------------------------------------------------- |
 | `0`  | the command succeeded, whatever it found                    |
-| `1`  | the records could not be read, or a path is outside the checkout |
+| `1`  | the records could not be read, or a path is refused: outside the checkout, in another worktree, or two files |
 
 There is no `2`. Nothing here is a finding: "no slice owns this path" is
 an answer, and `arch check` is where the same fact is a defect. A `2`
@@ -328,4 +362,5 @@ block over paths that share some of it. One literal pins that a single
 path prints what it printed before paths were merged. The command
 itself is driven through the top-level parser in the fixture project
 under `bin/tests/project/`, from its root, from a directory below it and
-through a symlink.
+through a symlink; and in a copy of it made a repository in a temporary
+directory, with a worktree nested inside, for the paths it refuses.

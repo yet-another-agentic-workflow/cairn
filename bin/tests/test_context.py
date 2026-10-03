@@ -10,7 +10,9 @@ be named. Building the model directly is the shortest way to ask those.
 The command itself is driven through the top-level parser in the
 fixture project, the same way ``adr`` and ``arch`` drive theirs — from
 its root, from a directory below it, and through a symlink, because the
-form a path is typed in is the caller's and the answer must not be.
+form a path is typed in is the caller's and the answer must not be. A
+copy of it made a repository, with a worktree nested inside, is where a
+path in another checkout is asked about.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,7 +42,7 @@ from cairn_lib.arch.model import (  # noqa: E402
 )
 from cairn_lib.cli import main  # noqa: E402
 from cairn_lib.context.answer import answer  # noqa: E402
-from cairn_lib.context.query import repository_form  # noqa: E402
+from cairn_lib.context.query import place  # noqa: E402
 from cairn_lib.context.rendering import lines, payload  # noqa: E402
 from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from cairn_lib.provider import Touch, touching  # noqa: E402
@@ -310,10 +313,12 @@ read next  frontend/doc/slices/notes/notes.md
 #appbar-applies-surfacetint-at-elevation-3"""
 
 
-def joined(*queries: str, records=(), traps=(), tasks=()) -> str:
+def joined(*queries: str, records=(), traps=(), tasks=(),
+           slices=()) -> str:
     """One block over several paths, each answered from one model."""
-    found = [answer(query, corpus(*records), architecture(traps=traps),
-                    {query: tasks}) for query in queries]
+    found = [answer(query, corpus(*records),
+                    architecture(*slices, traps=traps), {query: tasks})
+             for query in queries]
     return "\n".join(lines(found))
 
 
@@ -393,6 +398,85 @@ class SeveralPathsTest(unittest.TestCase):
 
         self.assertIn("slice      frontend/core  Shared plumbing\n"
                       "           for 2\n", found)
+
+    def test_ten_paths_or_more_align_their_numbers_on_the_right(self):
+        queries = [f"frontend/lib/notes/f{number}.dart"
+                   for number in range(1, 11)]
+
+        header = joined(*queries).splitlines()[:10]
+
+        self.assertEqual(" 1  frontend/lib/notes/f1.dart", header[0])
+        self.assertEqual("10  frontend/lib/notes/f10.dart", header[9])
+
+    def test_a_run_of_three_or_more_numbers_is_written_as_a_range(self):
+        notes = [f"frontend/lib/notes/f{number}.dart" for number in range(5)]
+
+        found = joined(notes[0], notes[1], self.THEME, *notes[2:])
+
+        self.assertIn("slice      frontend/notes  Notes, and the editor\n"
+                      "           for 1, 2, 4–6\n", found)
+
+    def test_a_long_list_of_numbers_wraps_inside_the_block(self):
+        """Every other path of seventy is 35 numbers, no run among them."""
+        queries = [query for number in range(35)
+                   for query in (f"frontend/lib/notes/f{number}.dart",
+                                 f"frontend/lib/core/theme/c{number}.dart")]
+
+        found = joined(*queries).splitlines()
+
+        self.assertLessEqual(max(len(line) for line in found), 79)
+        start = found.index("slice      frontend/notes  Notes, and the "
+                            "editor")
+        self.assertTrue(found[start + 1].startswith("           for 1, 3, "))
+        self.assertRegex(found[start + 2], r"^ {15}\d")
+
+
+class EachItemIsItsOwnTest(unittest.TestCase):
+    """Items that share a field are still two items."""
+
+    NOTE = "frontend/lib/notes/note_service.dart"
+
+    def test_two_registries_with_a_slice_of_one_id_print_both(self):
+        server_notes = Slice(id="notes", title="Notes on the server",
+                             owns=("backend/src/main/notes/**",),
+                             registry="backend",
+                             path="backend/doc/slices/notes/meta.yml")
+
+        found = joined(self.NOTE, "backend/src/main/notes/Note.kt",
+                       slices=(NOTES, server_notes))
+
+        self.assertIn("frontend/notes  Notes, and the editor\n"
+                      "           for 1", found)
+        self.assertIn("backend/notes  Notes on the server\n"
+                      "           for 2", found)
+
+    def test_two_records_of_one_area_print_both(self):
+        found = block(self.NOTE,
+                      records=(record("ADR-0009", "frontend/lib/notes/**"),
+                               record("ADR-0010", "frontend/lib/**")))
+
+        self.assertIn("ADR-0009", found)
+        self.assertIn("ADR-0010", found)
+
+    def test_two_tasks_of_one_status_print_both(self):
+        found = block(self.NOTE, tasks=(task("F055", "frontend/lib/**"),
+                                        task("F056", "frontend/lib/**")))
+
+        self.assertIn("F055", found)
+        self.assertIn("F056", found)
+
+    def test_two_traps_on_one_page_print_both(self):
+        second = Trap(path=TRAP.path, line=80,
+                      title="The theme is read once, at start-up",
+                      anchor="the-theme-is-read-once-at-start-up",
+                      binds=TRAP.binds, body="Restart to see it.",
+                      fields=TRAP.fields)
+
+        found = block("frontend/lib/core/theme/colours.dart",
+                      traps=(TRAP, second))
+
+        self.assertIn(TRAP.title, found)
+        self.assertIn(second.title, found)
 
 
 class ThePayloadTest(unittest.TestCase):
@@ -553,6 +637,23 @@ class PathFormsTest(ProjectCommandTestCase):
 
         self.assertEqual(expected, found)
 
+    def test_a_repo_relative_path_typed_in_a_subdirectory_answers_the_same(
+            self):
+        """lib/lib/notes/note.dart is not there; lib/notes/note.dart is."""
+        expected = self.run_command("context", self.QUERY)
+
+        found = self.run_command("context", self.QUERY,
+                                 where=PROJECT / "lib")
+
+        self.assertEqual(expected, found)
+
+    def test_a_path_neither_reading_finds_is_read_from_here(self):
+        """The file about to be written, as a shell would place it."""
+        _, output = self.run_command("context", "notes/new.dart",
+                                     where=PROJECT / "lib")
+
+        self.assertTrue(output.startswith("lib/notes/new.dart\n"))
+
     def test_a_prefix_spelled_through_a_symlink_answers_the_same(self):
         """The shell's $PWD may be logical while the root is physical."""
         links = Path(tempfile.mkdtemp())
@@ -572,6 +673,13 @@ class PathFormsTest(ProjectCommandTestCase):
                                  str(PROJECT / self.QUERY))
 
         self.assertEqual(expected, found)
+
+    def test_the_json_keeps_an_entry_for_every_path_given_repeats_too(self):
+        _, output = self.run_command("context", "lib", "lib", "--json")
+
+        self.assertEqual(["lib", "lib"],
+                         [entry["path"]
+                          for entry in json.loads(output)["paths"]])
 
     def test_a_path_outside_the_checkout_is_refused_by_name(self):
         code, output, errors = self.run_with_errors(
@@ -599,31 +707,156 @@ class PathFormsTest(ProjectCommandTestCase):
         self.assertEqual([self.QUERY], list(asked.call_args.args[1]))
 
 
-class RepositoryFormTest(unittest.TestCase):
-    """The normalisation alone, over directories built here."""
+class PlaceTest(unittest.TestCase):
+    """The reading of one path alone, over directories built here."""
 
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.parent = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.parent, ignore_errors=True)
+        self.root = self.parent / "root"
+        (self.root / "lib").mkdir(parents=True)
+
+    def write(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n", encoding="utf-8")
+
+    def form(self, query: str, here: str = ".") -> str | None:
+        return place(query, self.root / here, self.root).form
 
     def test_dot_dot_is_folded_without_the_file_existing(self):
-        found = repository_form("../lib/new.dart", self.root / "doc",
-                                self.root)
-
-        self.assertEqual("lib/new.dart", found)
+        self.assertEqual("lib/new.dart", self.form("../lib/new.dart",
+                                                   here="doc"))
 
     def test_the_root_itself_is_dot(self):
-        self.assertEqual(".", repository_form(str(self.root), self.root,
-                                              self.root))
+        self.assertEqual(".", self.form(str(self.root)))
 
     def test_a_path_leaving_the_root_is_none(self):
-        self.assertIsNone(repository_form("../sibling/file.dart",
-                                          self.root, self.root))
+        self.assertIsNone(self.form("../sibling/file.dart"))
 
     def test_a_trailing_slash_is_the_directory(self):
-        self.assertEqual("lib/notes", repository_form("lib/notes/",
-                                                      self.root,
-                                                      self.root))
+        self.assertEqual("lib/notes", self.form("lib/notes/"))
+
+    def test_the_reading_that_exists_is_the_one_meant(self):
+        self.write(self.root / "lib/notes/note.dart")
+
+        self.assertEqual("lib/notes/note.dart",
+                         self.form("lib/notes/note.dart", here="lib"))
+        self.assertEqual("lib/notes/note.dart",
+                         self.form("notes/note.dart", here="lib"))
+
+    def test_when_neither_reading_exists_it_is_read_from_here(self):
+        self.assertEqual("lib/notes/new.dart",
+                         self.form("notes/new.dart", here="lib"))
+
+    def test_two_readings_that_exist_as_two_files_are_both_named(self):
+        self.write(self.root / "lib/notes/note.dart")
+        self.write(self.root / "lib/lib/notes/note.dart")
+
+        found = place("lib/notes/note.dart", self.root / "lib", self.root)
+
+        self.assertEqual(("lib/lib/notes/note.dart", "lib/notes/note.dart"),
+                         found.rivals)
+
+    def test_two_readings_that_are_one_file_are_not_rivals(self):
+        """lib/shared is a link to the root's shared/."""
+        self.write(self.root / "shared/a.dart")
+        (self.root / "lib/shared").symlink_to(self.root / "shared")
+
+        found = place("shared/a.dart", self.root / "lib", self.root)
+
+        self.assertEqual((), found.rivals)
+        self.assertEqual("lib/shared/a.dart", found.form)
+
+    def test_a_path_climbing_out_of_the_root_is_not_read_from_the_root(self):
+        """From lib/, ../sibling is the root's sibling/ — not the
+        directory beside the root that happens to hold the file."""
+        self.write(self.parent / "sibling/file.dart")
+
+        self.assertEqual("sibling/file.dart",
+                         self.form("../sibling/file.dart", here="lib"))
+
+    def test_a_link_inside_the_checkout_keeps_the_name_it_was_asked_by(self):
+        """Lexical first: the records name the path as it is spelled."""
+        (self.root / "alias").symlink_to(self.root / "lib")
+
+        self.assertEqual("alias/new.dart", self.form("alias/new.dart"))
+
+
+def git(directory: Path, *arguments: str) -> None:
+    """Run git in ``directory`` under a fixed identity; fail loudly."""
+    subprocess.run(["git", "-C", str(directory), "-c", "user.name=Test",
+                    "-c", "user.email=test@example.com", *arguments],
+                   capture_output=True, text=True, check=True)
+
+
+class AnotherCheckoutTest(ProjectCommandTestCase):
+    """A copy of the fixture as a repository, with a worktree inside it.
+
+    Built in a temporary directory: a worktree added to the repository
+    the suite runs from would be one more checkout of it.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.parent = Path(tempfile.mkdtemp()).resolve()
+        cls.main = cls.parent / "main"
+        shutil.copytree(PROJECT, cls.main)
+        (cls.main / ".gitignore").write_text(".claude/\n",
+                                             encoding="utf-8")
+        git(cls.main, "init", "--quiet")
+        git(cls.main, "add", "-A")
+        git(cls.main, "commit", "--quiet", "-m", "the fixture")
+        cls.nested = cls.main / ".claude/worktrees/nested"
+        git(cls.main, "worktree", "add", "--quiet", "--detach",
+            str(cls.nested))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.parent, ignore_errors=True)
+
+    QUERY = "lib/notes/note.dart"
+
+    def assert_refused(self, *argv, where: Path, naming: str) -> None:
+        code, output, errors = self.run_with_errors(*argv, where=where)
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn("another worktree", errors)
+        self.assertIn(naming, errors)
+
+    def test_a_path_in_a_nested_worktree_is_refused_from_the_main_one(self):
+        nested_file = str(self.nested / self.QUERY)
+
+        self.assert_refused("context", nested_file, where=self.main,
+                            naming=nested_file)
+
+    def test_climbing_into_a_nested_worktree_from_below_is_refused(self):
+        climbed = f"../.claude/worktrees/nested/{self.QUERY}"
+
+        self.assert_refused("context", climbed, where=self.main / "lib",
+                            naming=climbed)
+
+    def test_the_nested_worktree_answers_for_its_own_files(self):
+        code, output = self.run_command("context", self.QUERY,
+                                        where=self.nested)
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertIn("app/notes", output)
+
+    def test_a_path_naming_two_files_is_refused_naming_both(self):
+        twin = self.main / "lib" / self.QUERY
+        twin.parent.mkdir(parents=True)
+        twin.write_text("// the twin\n", encoding="utf-8")
+        self.addCleanup(shutil.rmtree, self.main / "lib/lib")
+
+        code, output, errors = self.run_with_errors(
+            "context", self.QUERY, where=self.main / "lib")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn(f"lib/{self.QUERY} from here", errors)
+        self.assertIn(f"{self.QUERY} from the root", errors)
+        self.assertIn("absolute path", errors)
 
 
 if __name__ == "__main__":

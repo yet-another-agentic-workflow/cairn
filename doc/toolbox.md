@@ -104,11 +104,13 @@ fourth question is not answerable by reading at all: nothing but this
 says who else is in the code.
 
 The query does not have to exist, which is the main case — you are about
-to create the file. Any form names it: repo-relative, relative to where
-you stand, or absolute; one outside the checkout is refused. Several
-paths are one answer, with what they share printed once. It names what
-to open next rather than inlining it, and it over-returns rather than
-miss one.
+to create the file. Any form names it: absolute, or relative — read
+from where you stand and from the root, the reading that exists being
+the one meant, from where you stand when neither does, and refused when
+both exist as different files. A path outside the checkout, or in
+another worktree nested in it, is refused. Several paths are one
+answer, with what they share printed once. It names what to open next
+rather than inlining it, and it over-returns rather than miss one.
 
 ```sh
 bin/cairn context frontend/lib/notes/presentation/notes_list.dart
