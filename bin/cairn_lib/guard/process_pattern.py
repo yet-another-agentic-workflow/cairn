@@ -15,10 +15,11 @@ The rule, and only this one:
              prefix getopt would take — whose pattern, read as a
              regular expression, matches the shell's command line
     refused  the same, where that cannot be told: a pattern that will
-             not compile — here, or in procps, which rejects a repeat
-             count above 32767 — one written in syntax procps reads
-             otherwise, or one whose search runs past its bound. Doubt
-             is a refusal, and it carries no correction
+             not compile — here, or in procps, which rejects a ``{``
+             opening no bound and a repeat count above 32767 — one
+             written in syntax procps reads otherwise, or one whose
+             search runs past its bound. Doubt is a refusal, and it
+             carries no correction
     else     not this rule's business
 
 Without ``-f`` the pattern is matched against the process *name*, and
@@ -125,7 +126,8 @@ _REPEAT_LIMIT = 32767
 
 # A bound in any form ``re`` takes as one: ``{m}``, ``{m,}``, ``{,n}``,
 # ``{m,n}``. Any other ``{`` is a character to it, and what follows is
-# read as more pattern.
+# read as more pattern; glibc takes the same forms, and rejects the
+# rest.
 _BOUND = re.compile(r"\{(?=[\d,])(\d*)(?:,(\d*))?\}")
 
 # What ``re.compile`` raises for a pattern it will not take: its own
@@ -245,7 +247,7 @@ def _verdict(pattern: str, lines: tuple[str, ...],
     """
     if _foreign(pattern):
         return Verdict.FOREIGN
-    if _past_repeat_limit(pattern):
+    if _glibc_rejects_a_brace(pattern):
         return Verdict.UNCOMPILED
     flags = re.DOTALL | (re.IGNORECASE if ignore_case else 0)
     try:
@@ -349,12 +351,21 @@ def _foreign_class(pattern: str, index: int) -> bool:
             or any(operation in body for operation in _SET_OPERATIONS))
 
 
-def _past_repeat_limit(pattern: str) -> bool:
-    """Whether a ``{m,n}`` bound counts past what glibc will compile."""
+def _glibc_rejects_a_brace(pattern: str) -> bool:
+    """Whether a ``{`` outside a bracket expression is one glibc will
+    not compile, though ``re`` does.
+
+    To ``re`` a ``{`` opening no bound — ``x{``, ``x{a}``, ``x{ 1}`` —
+    is a character; to glibc's ERE it opens an interval, and one that is
+    not well formed fails regcomp. So does a bound counting past
+    ``RE_DUP_MAX``.
+    """
     for index, end in _constructs(pattern):
+        if pattern[index] != "{":
+            continue
         bound = _BOUND.fullmatch(pattern, index, end)
-        if bound and any(int(count) > _REPEAT_LIMIT
-                         for count in bound.groups() if count):
+        if bound is None or any(int(count) > _REPEAT_LIMIT
+                                for count in bound.groups() if count):
             return True
     return False
 
@@ -459,7 +470,11 @@ def _correction(segment: Segment, pattern: Word, ignore_case: bool,
 
 
 def _rewritten(segment: Segment, pattern: Word, bracketed: str) -> str:
-    """The segment's call with the pattern word replaced, as written."""
+    """The segment's call with the pattern word replaced, as written.
+
+    The words keep their places in the edited source: the edit is past
+    the program word, and only what is in front of it is read again.
+    """
     source = segment.source
     written = source[pattern.start:pattern.end]
     edited = (source[:pattern.start]

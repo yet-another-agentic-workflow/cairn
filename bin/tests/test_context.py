@@ -874,15 +874,14 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual("lib/lib/new.dart", found.form)
         self.assertEqual(self.root / "lib/new.dart", found.passed_over)
 
-    def test_a_new_file_whose_two_directories_are_one_passes_nothing_over(
-            self):
+    def test_a_new_file_whose_two_directories_are_one_is_the_roots(self):
         """lib/shared is a link to the root's shared/."""
         (self.root / "shared").mkdir()
         (self.root / "lib/shared").symlink_to(self.root / "shared")
 
         found = place("shared/new.dart", self.root / "lib", self.root)
 
-        self.assertEqual("lib/shared/new.dart", found.form)
+        self.assertEqual("shared/new.dart", found.form)
         self.assertIsNone(found.passed_over)
 
     def test_dot_from_a_subdirectory_is_it_and_passes_nothing_over(self):
@@ -913,7 +912,7 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(self.root / "lib/notes/note.dart",
                          found.passed_over)
 
-    def test_two_readings_that_are_one_file_pass_nothing_over(self):
+    def test_two_readings_that_are_one_file_are_the_roots_spelling(self):
         """lib/shared is a link to the root's shared/."""
         self.write(self.root / "shared/a.dart")
         (self.root / "lib/shared").symlink_to(self.root / "shared")
@@ -921,7 +920,7 @@ class PlaceTest(unittest.TestCase):
         found = place("shared/a.dart", self.root / "lib", self.root)
 
         self.assertIsNone(found.passed_over)
-        self.assertEqual("lib/shared/a.dart", found.form)
+        self.assertEqual("shared/a.dart", found.form)
 
     def test_a_path_climbing_out_of_the_root_is_not_read_from_the_root(self):
         """From lib/, ../sibling is the root's sibling/ — not the
@@ -943,6 +942,32 @@ def git(directory: Path, *arguments: str) -> None:
     subprocess.run(["git", "-C", str(directory), "-c", "user.name=Test",
                     "-c", "user.email=test@example.com", *arguments],
                    capture_output=True, text=True, check=True)
+
+
+class LinkToTheRootsTest(ProjectCommandTestCase):
+    """A copy of the fixture as a repository, with ``lib/test`` a link to
+    the root's ``test/``. Built in a temporary directory: the link is
+    never left in the fixture."""
+
+    def setUp(self):
+        super().setUp()
+        parent = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, parent, ignore_errors=True)
+        self.root = parent / "project"
+        shutil.copytree(PROJECT, self.root)
+        git(self.root, "init", "--quiet")
+        (self.root / "lib/test").symlink_to("../test")
+
+    def test_a_file_reached_through_the_link_is_asked_by_the_roots_name(
+            self):
+        """The link's spelling, lib/test/…, is in no slice's ``owns``."""
+        code, output = self.run_command(
+            "context", "test/notes/note_test.dart", where=self.root / "lib")
+
+        self.assertEqual(EXIT_OK, code)
+        self.assertTrue(output.startswith("test/notes/note_test.dart\n"))
+        self.assertIn("app/notes", output)
+        self.assertNotIn("also:", output)
 
 
 class AnotherCheckoutTest(ProjectCommandTestCase):

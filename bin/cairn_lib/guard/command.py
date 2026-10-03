@@ -119,31 +119,48 @@ class Segment:
 
     @property
     def operands(self) -> tuple[Word, ...]:
-        """Everything after the program word, minus a trailing ``)``."""
+        """Everything after the program word, minus a trailing ``)``.
+
+        Only the shell's own: a quoted ``')'`` is an argument, and as a
+        ``pkill -f`` pattern glibc reads it as the character.
+        """
         return tuple(word for word in self._called[1:]
-                     if word.text != ")")
+                     if not self._is_bare(word, ")"))
 
     @property
     def _called(self) -> tuple[Word, ...]:
         """The words from the program on, with the prefixes dropped.
 
         A prefix is not the command: ``time fvm flutter test`` runs fvm,
-        and ``do dart format "$f"`` inside a loop runs dart.
+        and ``do dart format "$f"`` inside a loop runs dart. A quoted
+        ``')'`` is a command, named ``)``.
         """
         remaining = list(self.words)
-        while remaining and _is_prefix(remaining[0]):
+        while remaining and self._in_front(remaining[0]):
             remaining.pop(0)
         return tuple(remaining)
+
+    def _in_front(self, word: Word) -> bool:
+        """Whether ``word`` stands in front of the command: a subshell's
+        parenthesis, or a prefix."""
+        return (self._is_bare(word, "(") or self._is_bare(word, ")")
+                or _is_prefix(word))
 
     @property
     def opens(self) -> int:
         """How many subshells this segment opens."""
-        return sum(1 for word in self.words if word.text == "(")
+        return sum(1 for word in self.words if self._is_bare(word, "("))
 
     @property
     def closes(self) -> int:
         """How many subshells this segment closes."""
-        return sum(1 for word in self.words if word.text == ")")
+        return sum(1 for word in self.words if self._is_bare(word, ")"))
+
+    def _is_bare(self, word: Word, parenthesis: str) -> bool:
+        """Whether ``word`` is the shell's own parenthesis, written as
+        nothing else: ``')'``, ``")"`` and ``\\)`` share its text and
+        are arguments."""
+        return self.source[word.start:word.end] == parenthesis
 
 
 @dataclass(frozen=True)
@@ -423,9 +440,9 @@ def _named(directory: PurePosixPath | None, root: Path) -> str | None:
 
 
 def _is_prefix(word: Word) -> bool:
-    """Whether this word stands in front of a command rather than being one."""
-    return (word.text in ("(", ")") or word.text in PREFIX_WORDS
-            or _is_assignment(word))
+    """Whether this word is one of the shell's own, or a wrapper's, in
+    front of a command rather than being one."""
+    return word.text in PREFIX_WORDS or _is_assignment(word)
 
 
 def _is_assignment(word: Word) -> bool:

@@ -21,12 +21,15 @@ being no ``lib/lib/``, and so is ``lib/newdir/x.dart``.
 
 When the two tie and got anywhere at all, both are plausible: the
 working directory's is answered and the other is kept, so the answer
-can say which one it did not answer about. Not when they are one place
-through a link, and not when the root's holds the working directory's:
-``lib`` typed in ``lib/`` beside a ``lib/lib/`` is answered as that,
-and the root's ``lib`` already holds it. A tie at nothing —
-``new.dart`` or ``.`` from ``lib/`` — is a new name or the directory
-itself, and is not noted.
+can say which one it did not answer about. Not when the root's holds
+the working directory's: ``lib`` typed in ``lib/`` beside a
+``lib/lib/`` is answered as that, and the root's ``lib`` already holds
+it. And not when as far as both got is one place through a link —
+``test/x.dart`` from ``lib/`` beside ``lib/test -> ../test`` — where
+there is one file and the root's spelling is answered, being the one
+every glob is written in. A tie at nothing — ``new.dart`` or ``.``
+from ``lib/`` — is a new name or the directory itself, and is not
+noted.
 
 It refuses nothing itself: it says what each query is, and the caller
 refuses.
@@ -76,14 +79,11 @@ def place(query: str, working_directory: Path, root: Path) -> Placed:
     parts = Path(os.path.normpath(query)).parts
     depth = _reach(working_directory, parts)
     root_depth = _reach(root, parts)
-    if root_depth > depth:
+    tie = root_depth == depth >= 1
+    if root_depth > depth or (
+            tie and _one_place(working_directory, root, parts[:depth])):
         return Placed(query, _below(from_root, root))
-    passed_over = None
-    if (root_depth == depth >= 1
-            and _apart(here, from_root,
-                       working_directory.joinpath(*parts[:depth]),
-                       root.joinpath(*parts[:depth]))):
-        passed_over = from_root
+    passed_over = from_root if tie and _apart(here, from_root) else None
     return Placed(query, _below(here, root), passed_over)
 
 
@@ -98,20 +98,28 @@ def _reach(base: Path, parts: tuple[str, ...]) -> int:
     return found
 
 
-def _apart(here: Path, from_root: Path, reached_here: Path,
-           reached_from_root: Path) -> bool:
+def _one_place(working_directory: Path, root: Path,
+               reached: tuple[str, ...]) -> bool:
+    """Whether as far as both readings got is one place through a link.
+
+    Then the root's spelling is the one to answer: it is the name the
+    records use, and a link's — ``lib/test/…`` through ``lib/test ->
+    ../test`` — is a path no glob holds.
+    """
+    return os.path.samefile(working_directory.joinpath(*reached),
+                            root.joinpath(*reached))
+
+
+def _apart(here: Path, from_root: Path) -> bool:
     """Whether the root's reading is a place the answer did not cover.
 
     Not when the root's reading holds this one — ``lib`` from ``lib/``
-    beside a ``lib/lib/`` is inside the root's ``lib`` — and not when
-    as far as both got is one place through a link. The other way
+    beside a ``lib/lib/`` is inside the root's ``lib``. The other way
     round cannot happen: both readings are folded, a path that climbs
     out of the root has no root's reading, and any other is deeper
     below the working directory than below the root.
     """
-    if here.is_relative_to(from_root):
-        return False
-    return not os.path.samefile(reached_here, reached_from_root)
+    return not here.is_relative_to(from_root)
 
 
 def _readings(query: str, working_directory: Path,

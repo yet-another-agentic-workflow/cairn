@@ -74,6 +74,11 @@ it — an assignment, a subshell's `(`, and the wrappers `time`, `do`,
 the very first word instead would let `time fvm flutter test` through as
 a call to `time`.
 
+Only a bare `(` or `)` is the shell's. A quoted or escaped one — `')'`,
+`"("`, `\)` — is a word like any other: an argument to `echo`, the
+pattern of a `pkill -f ')'`, or, in front, the name of a command, so
+`')' cd frontend` runs no `cd`.
+
 ## The effective directory
 
 The condition is where the command would *run*, not whether the string
@@ -237,7 +242,7 @@ $ … "tool_input":{"command":"pkill -f \"cargo test\""} … | bin/cairn guard b
 | Shape | Verdict |
 | --- | --- |
 | `pkill`/`pgrep` with `-f`, `--full`, a prefix of it (`--fu`) or a group holding `f` (`-af`), whose pattern matches the shell's command line | refused |
-| the same, where that cannot be told: a pattern that will not compile — here, or in procps, which rejects a repeat count above 32767 — one procps reads otherwise, one whose search runs past 0.2 s | refused — doubt, no correction |
+| the same, where that cannot be told: a pattern that will not compile — here, or in procps, which rejects a `{` opening no bound and a repeat count above 32767 — one procps reads otherwise, one whose search runs past 0.2 s | refused — doubt, no correction |
 | `pkill -f bash`, `pkill -f '^bash'`, `pkill -f '[c]laude'` | refused, no correction: the wrapper holds the text whatever is bracketed |
 | `pkill -f "[c]argo test"` | passes: `[c]argo` matches `cargo`, and its own text is not `cargo` |
 | `cargo test && pkill -f "^cargo"` | passes: the shell's line starts with the shell, not the call |
@@ -317,10 +322,14 @@ and the guard writes nothing to stderr on its account — a bracket
 expression that never closes, `[[` or `x[=--`, is read to the end of the
 pattern and is foreign for what it holds.
 
-A pattern both read alike can still be one glibc will not compile: a
-`{m,n}` counting past 32767 (`RE_DUP_MAX`), which Python takes. pkill
-and pgrep stop with an error on it, and the guard refuses it as not
-compiling rather than judging a match pkill never makes.
+A pattern both read alike can still be one glibc will not compile,
+though Python takes it: a `{m,n}` counting past 32767 (`RE_DUP_MAX`),
+or a `{` outside a bracket expression that opens no bound — `x{`,
+`x{a}`, `x{1`, `x{ 1}`. Python reads that `{` as the character; glibc
+as an interval, and an ill-formed one ("Unmatched \{", "Invalid content
+of \{\}"). pkill and pgrep stop with an error on either, and the guard
+refuses it as not compiling rather than judging a match pkill never
+makes.
 
 **Every search is bounded.** A pattern such as `(x+x+)+y` backtracks
 exponentially over a line holding a run of `x`: 28 of them took 16.7 s,
@@ -426,9 +435,10 @@ root by walking up from the hook's working directory — the session's
 checkout — and reads its pins there; a call into another worktree of the
 same repository is judged, and corrected, against those pins placed in
 that worktree ([above](#the-pins-of-the-worktree-the-call-runs-in)).
-Outside a repository cairn can
-read there is nothing to compare against, and the guard stays silent
-rather than refusing.
+Outside a repository cairn can read there are no pins to compare
+against, and the toolchain rule stays silent rather than refusing. The
+self-matching pattern's rule needs no repository, and answers there as
+anywhere: a `pkill -f cargo` kills its shell wherever the hook stands.
 
 A session that started before the plugin was enabled does not have the
 hook. **Until then the guard is inert** — the mechanism is verified with

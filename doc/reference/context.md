@@ -103,6 +103,7 @@ is asked:
 | from where you stand  | the path from where you stand   | an existing `src/…/Service.kt` |
 | from the root         | the path from the root          | `backend/src/…/sync/NewThing.kt` |
 | neither, a tie at one or more | the path from where you stand, the root's noted | `README.md` |
+| neither, a tie at one place through a link | the path from the root | `shared/x.kt`, `backend/shared -> ../shared` |
 | neither, nothing of it exists | the path from where you stand | `NewThing.kt`            |
 
 The one count serves the file that exists and the file about to be
@@ -134,7 +135,9 @@ The note is in the block, beside the path it concerns, rather than on
 stderr, where an agent reading the answer might never look; the exit
 code is the answer's. It is in the text only: `--json` carries no note.
 Nothing is noted when as far as both got is one place — a link to the
-root's — or when the root's reading holds the other: `lib` from `lib/`
+root's, where the root's spelling is the answer, being the one every
+glob is written in; the link's would be outside every slice — or when
+the root's reading holds the other: `lib` from `lib/`
 beside a `lib/lib/` is that, and the root's `lib` already holds it. A
 tie at nothing is not noted either: `new.dart` from `lib/` is a new
 name, and `.` is `lib` itself. Two spellings passing over the same file

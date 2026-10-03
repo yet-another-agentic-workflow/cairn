@@ -34,6 +34,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cairn_lib.cli import main  # noqa: E402
+from cairn_lib.configuration import discover_root  # noqa: E402
 from cairn_lib.errors import CairnError  # noqa: E402
 from cairn_lib.guard.command import (  # noqa: E402
     Checkout,
@@ -161,6 +162,24 @@ class SubshellTest(unittest.TestCase):
 
         self.assertIsNotNone(violation)
         self.assertEqual("the repository root", violation.directory)
+
+    def test_a_quoted_parenthesis_neither_opens_nor_closes_one(self):
+        """``')'`` and ``'('`` are what echo prints; only the bare ones
+        are the shell's."""
+        closed_early = "(cd frontend; echo ')'; fvm flutter test)"
+        opened_again = "(cd frontend; echo '(' ); fvm flutter test"
+
+        self.assertIsNone(refusal(closed_early))
+        self.assertEqual("the repository root",
+                         refusal(opened_again).directory)
+
+    def test_a_quoted_parenthesis_in_front_is_a_command_not_a_prefix(self):
+        """``')' cd frontend`` runs a command named ``)``; no cd runs."""
+        for command in ("')' cd frontend; fvm flutter test",
+                        '"(" cd frontend; fvm flutter test'):
+            with self.subTest(command=command):
+                self.assertEqual("the repository root",
+                                 refusal(command).directory)
 
     def test_the_correction_drops_the_parentheses(self):
         violation = refusal("(fvm flutter test)")
@@ -493,6 +512,14 @@ class SelfMatchingPatternTest(unittest.TestCase):
         self.assertEqual("-cargo",
                          self_matching("pkill -f -- -cargo").pattern)
 
+    def test_a_quoted_closing_parenthesis_is_the_pattern(self):
+        """glibc reads a lone ``)`` as the character, which the call
+        holds; only a bare ``)`` closes a subshell."""
+        for command in ("pkill -f ')'", 'pkill -f ")"', r"pkill -f \)",
+                        "(pkill -f ')')"):
+            with self.subTest(command=command):
+                self.assertEqual(")", self_matching(command).pattern)
+
     def test_a_single_quoted_pattern_is_read_as_written_backtick_and_all(
             self):
         self.assertEqual("a`b", self_matching("pkill -f 'a`b'").pattern)
@@ -634,6 +661,23 @@ class SelfMatchingPatternTest(unittest.TestCase):
 
                 self.assertEqual(Verdict.UNCOMPILED, found.verdict)
                 self.assertIsNone(found.correction)
+
+    def test_a_brace_opening_no_bound_is_refused_as_not_compiling(self):
+        """``re`` reads such a ``{`` as the character and would find
+        ``cargo``; glibc's ERE fails on it, and pkill with it."""
+        for pattern in ("x{", "x{a}", "x{1", "x{ 1}", "x{}", "cargo|x{",
+                        "(a|{)"):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.UNCOMPILED, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_a_brace_glibc_reads_as_a_member_or_a_bound_is_judged(self):
+        for pattern in ("[{]", r"\{", "x{,}", "a{0}", "x{1,2}"):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(Verdict.MATCHES, self_matching(
+                    f"pkill -f '{pattern}'").verdict)
 
     def test_a_repeat_count_glibc_takes_is_judged(self):
         self.assertEqual(Verdict.MATCHES,
@@ -783,10 +827,11 @@ class ForeignPatternTest(unittest.TestCase):
                 self.assertEqual("", stderr.getvalue())
                 self.assertEqual(Verdict.FOREIGN, found.verdict)
 
-    def test_a_question_mark_after_a_brace_opening_no_bound_is_judged(
+    def test_a_question_mark_after_a_brace_opening_no_bound_is_not_lazy(
             self):
-        """Not a lazy bound: an optional ``{``."""
-        self.assertEqual(Verdict.MATCHES,
+        """Not a lazy bound, so not foreign: the ``{`` opening no bound
+        is what glibc rejects."""
+        self.assertEqual(Verdict.UNCOMPILED,
                          self_matching("pkill -f 'cargo{?'").verdict)
 
     def test_a_backslash_before_punctuation_is_read_alike_and_judged(
@@ -1189,6 +1234,24 @@ class SelfMatchingHookTest(HookTestCase):
 
         self.assertIn("fvm runs only from", reason(toolchain))
         self.assertIn("pkill -f matches", reason(pattern))
+
+    def test_outside_every_repository_the_pattern_rule_still_answers(
+            self):
+        """The toolchain rule has no pins there and is silent; the
+        pattern rule needs none, and a ``pkill -f`` kills its shell
+        wherever the hook stands."""
+        outside = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        with self.assertRaises(CairnError):
+            discover_root(outside)
+
+        code, refused = self.answer_from(outside, "pkill -f cargo", outside)
+        _, toolchain = self.answer_from(outside, "fvm flutter test",
+                                        outside)
+
+        self.assertEqual(0, code)
+        self.assertIn("pkill -f matches", reason(refused))
+        self.assertEqual("", toolchain)
 
     def test_a_pattern_re_will_not_take_leaves_the_fvm_refusal(self):
         root = self.repository()

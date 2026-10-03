@@ -58,7 +58,8 @@ __all__ = ["add_group", "reason_for"]
 # refusal says it.
 _DOUBTS = {
     Verdict.UNCOMPILED: "does not compile here, or pkill and pgrep "
-                        "would reject it (a repeat count above 32767)",
+                        "would reject it (a { opening no repeat count, "
+                        "or a count above 32767)",
     Verdict.FOREIGN: "uses syntax procps reads otherwise than this "
                      "guard's Python does (a backslash before a letter, "
                      "a digit or one of < > ` ', a POSIX class, (?…), "
@@ -111,8 +112,7 @@ def _run_bash(arguments) -> int:
         request = read_request(sys.stdin)
         if request is None:
             return EXIT_OK
-        refusal = _first_refusal(request,
-                                 discover_root(Path.cwd()))
+        refusal = _first_refusal(request)
         if refusal is not None:
             print(deny(reason_for(refusal)))
     except Exception:  # noqa: BLE001  (see the docstring)
@@ -120,10 +120,14 @@ def _run_bash(arguments) -> int:
     return EXIT_OK
 
 
-def _first_refusal(request: Request,
-                   root: Path) -> Violation | SelfMatch | None:
-    """Whichever rule fired earliest in the command, if either did."""
-    rules = (lambda: _toolchain(request, root),
+def _first_refusal(request: Request) -> Violation | SelfMatch | None:
+    """Whichever rule fired earliest in the command, if either did.
+
+    The repository root is the toolchain rule's alone, and is looked
+    for inside it: a hook standing outside every repository has no pins
+    to judge a call by, but a ``pkill -f`` kills its shell anywhere.
+    """
+    rules = (lambda: _toolchain(request, discover_root(Path.cwd())),
              lambda: self_matching(request.command, _shell(os.environ)))
     found = [refusal for refusal in map(_refusal_by, rules)
              if refusal is not None]
