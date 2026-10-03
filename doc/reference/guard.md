@@ -304,6 +304,13 @@ refusal for doubt, with no correction:
 | a bracket expression holding `[:…:]`, `[.….]`, `[=…=]`, a leading `[`, a backslash, or `--`, `&&`, `~~`, `||` | a nested set, an escape, a set operation reserved (and a warning on stderr) | a POSIX class, a literal backslash, two members |
 | `(?…)` | a flag, a non-capturing group, a look-around | no such syntax |
 | `*?`, `+?`, `??`, `{m,n}?`, and `+` after any of them | lazy or possessive | a second quantifier |
+| a `^` not first in its branch, a `$` not last: `claude\n^`, `$\n`, `a.^b` | the start or end of the text only, so never there | also held at a newline the match has crossed: `a.^b` matches `a`, a newline, `b` |
+
+In the last row `\n` is a newline in the pattern. A branch is a top-level
+one or one inside a group, which starts where its group did: `^cargo|^npm$`
+and `(^a|^b)` are judged as before. After a group closes the guard counts
+a character as crossed, whatever the group held — `(.|)^b` may have
+crossed a newline — so `()^a` is doubt too.
 
 Because a foreign pattern is never compiled, `re` never warns about one,
 and the guard writes nothing to stderr on its account — a bracket

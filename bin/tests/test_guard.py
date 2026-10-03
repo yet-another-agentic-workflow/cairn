@@ -744,6 +744,32 @@ class ForeignPatternTest(unittest.TestCase):
                 self.assertEqual("", stderr.getvalue())
                 self.assertEqual(Verdict.FOREIGN, found.verdict)
 
+    def test_an_anchor_inside_its_branch_is_foreign(self):
+        """glibc holds ``^`` and ``$`` at a newline a match crosses;
+        ``re`` never does. ``\\n`` is a newline in the pattern."""
+        for pattern in ("claude\n^", "$\n", "a.^b", "$\nserver",
+                        "x(a|^b)", "(^a|b)$c", "cargo|a$.b", "(.|)^b",
+                        "a$(|.)"):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.FOREIGN, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_an_anchor_at_the_edge_of_its_branch_is_judged(self):
+        """First or last in a top-level branch or in a group's."""
+        for pattern, verdict in (("^bash", Verdict.MATCHES),
+                                 ("cwd$", Verdict.MATCHES),
+                                 ("^bash|^npm$", Verdict.MATCHES),
+                                 ("(^a|^/bin/bash)", Verdict.MATCHES),
+                                 ("(cwd$|zz$)", Verdict.MATCHES),
+                                 ("^cargo|^npm$", None),
+                                 ("^^cargo$$", None)):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(verdict, found and found.verdict)
+
     def test_a_brace_opening_no_bound_hides_nothing_after_it(self):
         """``re`` reads ``x{`` as two characters and goes on reading:
         the ``[[`` after it is a nested set, the ``\\d`` a class."""

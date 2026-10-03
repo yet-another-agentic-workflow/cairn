@@ -30,8 +30,9 @@ compiles with glibc. Where the two read the same text differently — a
 backslash before a letter or digit (``\\d``, ``\\b``, ``\\1``) or before
 one of ``< > ` '`` (GNU's word and buffer anchors), anything but a plain
 member inside a bracket expression (``[[:alpha:]]``, a backslash,
-``&&``), ``(?…)``, a lazy or possessive quantifier — the pattern is not
-compiled at all, and is refused as doubt.
+``&&``), ``(?…)``, a lazy or possessive quantifier, a ``^`` not first
+or a ``$`` not last in its branch — the pattern is not compiled at all,
+and is refused as doubt.
 
 The correction brackets the first literal letter or digit of each
 top-level branch, ``"[c]argo test"``, ``'[b]uild|[t]est'``: the same
@@ -261,6 +262,8 @@ def _verdict(pattern: str, lines: tuple[str, ...],
 
 def _foreign(pattern: str) -> bool:
     """Whether procps would read ``pattern`` other than ``re`` does."""
+    if _anchor_inside_a_branch(pattern):
+        return True
     for index, end in _constructs(pattern):
         character = pattern[index]
         following = pattern[index + 1:index + 2]
@@ -273,6 +276,45 @@ def _foreign(pattern: str) -> bool:
             return True
         if character == "[" and _foreign_class(pattern, index):
             return True
+    return False
+
+
+def _anchor_inside_a_branch(pattern: str) -> bool:
+    """Whether a ``^`` is not first in its branch, or a ``$`` not last.
+
+    glibc holds such an anchor at a newline the match has crossed —
+    ``a.^b`` matches ``a``, newline, ``b`` — and ``re`` without
+    ``MULTILINE`` never does. A ``$`` is the ``^`` of the pattern read
+    backwards, with the parentheses swapped.
+    """
+    pieces = [pattern[index:end] for index, end in _constructs(pattern)]
+    return (_after_a_character(pieces, "^", "(", ")")
+            or _after_a_character(pieces[::-1], "$", ")", "("))
+
+
+def _after_a_character(pieces: list[str], anchor: str, opening: str,
+                       closing: str) -> bool:
+    """Whether, reading ``pieces`` in order, an ``anchor`` follows
+    anything that may match a character in its own branch.
+
+    A branch inside a group starts where the group did. What follows a
+    closed group is taken as past a character, whatever the group held.
+    """
+    at_edge = True
+    edges_of_open_groups: list[bool] = []
+    for piece in pieces:
+        if piece == anchor and not at_edge:
+            return True
+        if piece == opening:
+            edges_of_open_groups.append(at_edge)
+        elif piece == "|":
+            at_edge = (edges_of_open_groups[-1]
+                       if edges_of_open_groups else True)
+        elif piece == closing:
+            edges_of_open_groups = edges_of_open_groups[:-1]
+            at_edge = False
+        elif piece != anchor:
+            at_edge = False
     return False
 
 

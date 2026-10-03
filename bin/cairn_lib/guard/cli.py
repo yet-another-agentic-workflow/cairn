@@ -62,7 +62,8 @@ _DOUBTS = {
     Verdict.FOREIGN: "uses syntax procps reads otherwise than this "
                      "guard's Python does (a backslash before a letter, "
                      "a digit or one of < > ` ', a POSIX class, (?…), "
-                     "a lazy or possessive quantifier)",
+                     "a lazy or possessive quantifier, a ^ or $ inside "
+                     "a branch)",
     Verdict.SLOW: f"took longer than {SEARCH_SECONDS:g} s to match here",
 }
 
