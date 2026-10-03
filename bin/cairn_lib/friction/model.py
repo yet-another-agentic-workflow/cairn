@@ -19,8 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-# A report whose frontmatter carries no date still has to sort. It goes
-# last rather than first: an unknown date is not evidence of being old.
+# A report with no date still has to sort. Loading always finds one —
+# the file's own, where the frontmatter is silent — so this is for a
+# report built without it. It goes last rather than first: an unknown
+# date is not evidence of being old.
 UNDATED = "9999-99-99"
 
 
@@ -31,10 +33,12 @@ class Report:
     Attributes:
         id: the file's stem, ``<skill>-<origin>``. What the ledger's
             ``judged`` names, so it survives the file being appended to.
-        skill: the skill that was running, or ``session``. Empty when
-            the frontmatter did not say.
-        origin: a task id, or a date where the activity had none.
-        date: when it was written, as the frontmatter spells it.
+        skill: the skill that was running, or ``session``. From the
+            frontmatter, else from the name; empty when neither says.
+        origin: a task id, or a date where the activity had none. Read
+            as ``skill`` is.
+        date: when it was written, as the frontmatter spells it, else
+            the day the file was last written.
         path: where it is on disk.
         body: everything below the frontmatter, verbatim.
     """

@@ -19,12 +19,18 @@ trusted the way ``adr`` and ``arch`` are: nothing here writes.
 It pays for the roadmap load that ``adr for`` deliberately avoids,
 because "which tasks are in this code" is one of the questions it was
 asked.
+
+**A path is asked as the repository names it**, whatever form it was
+typed in (``query.py``), and before anything is loaded: a path outside
+the checkout is refused rather than answered "outside every registry",
+which would be true of the question and false of the file.
 """
 
 from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from ..adr.loading import load_corpus
 from ..adr.model import Corpus
@@ -34,6 +40,8 @@ from ..exits import EXIT_ERROR, EXIT_OK
 from ..provider import touching
 from ..repository import present_files
 from .answer import answer
+from .errors import ContextError
+from .query import repository_form
 from .rendering import lines, payload
 
 __all__ = [
@@ -55,11 +63,13 @@ def add_group(groups) -> None:
         description="The slice and its ports, the records that bind, "
                     "the traps that are about it, and the unfinished "
                     "tasks already in it. The query does not have to "
-                    "exist. Nothing here writes.",
+                    "exist. Several paths are one answer, each item "
+                    "printed once. Nothing here writes.",
     )
     parser.add_argument(
         "path", nargs="+",
-        help="repo-relative files or directories, one section each",
+        help="files or directories: repo-relative, relative to here, or "
+             "absolute; a path outside the checkout is refused",
     )
     parser.add_argument(
         "--json", action="store_true",
@@ -70,13 +80,14 @@ def add_group(groups) -> None:
 
 def _run_context(arguments) -> int:
     configuration = arguments.configuration
+    queries = _queries(arguments.path, Path.cwd(), configuration.root)
     present = tuple(path.as_posix()
                     for path in present_files(configuration.root))
     corpus = load_corpus(configuration)
     architecture = load_architecture(configuration, present)
-    tasks = touching(configuration, arguments.path)
+    tasks = touching(configuration, queries)
     answers = [answer(query, corpus, architecture, tasks.touching)
-               for query in arguments.path]
+               for query in queries]
     if arguments.json:
         print(json.dumps(payload(answers), indent=2))
     else:
@@ -85,6 +96,28 @@ def _run_context(arguments) -> int:
     _report_unreadable(corpus, architecture)
     _warn(tasks.warnings)
     return EXIT_OK
+
+
+def _queries(paths: list[str], working_directory: Path,
+             root: Path) -> list[str]:
+    """Every path as the repository names it, each once, in order given.
+
+    Two spellings of one file are one question, so they print as one.
+
+    Raises:
+        ContextError: a path lies outside the checkout. Nothing is
+            answered then: an answer for the rest, printed above an
+            error, is the confident wrong answer this refusal replaces.
+    """
+    named = {path: repository_form(path, working_directory, root)
+             for path in paths}
+    outside = [path for path, form in named.items() if form is None]
+    if outside:
+        raise ContextError(
+            f"outside the checkout this was run in ({root}): "
+            f"{', '.join(outside)}"
+        )
+    return list(dict.fromkeys(named.values()))
 
 
 def _report_unreadable(corpus: Corpus,

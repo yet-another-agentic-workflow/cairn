@@ -7,20 +7,24 @@ when four answers meet — a directory that reaches seven slices, a path
 no slice owns, a path outside every registry, a trap whose page has to
 be named. Building the model directly is the shortest way to ask those.
 
-The command itself is driven through the top-level parser against this
-repository, which is the corpus it is about, the same way ``adr`` and
-``arch`` drive theirs.
+The command itself is driven through the top-level parser in the
+fixture project, the same way ``adr`` and ``arch`` drive theirs — from
+its root, from a directory below it, and through a symlink, because the
+form a path is typed in is the caller's and the answer must not be.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -35,9 +39,10 @@ from cairn_lib.arch.model import (  # noqa: E402
 )
 from cairn_lib.cli import main  # noqa: E402
 from cairn_lib.context.answer import answer  # noqa: E402
+from cairn_lib.context.query import repository_form  # noqa: E402
 from cairn_lib.context.rendering import lines, payload  # noqa: E402
-from cairn_lib.exits import EXIT_OK  # noqa: E402
-from cairn_lib.provider import Touch  # noqa: E402
+from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
+from cairn_lib.provider import Touch, touching  # noqa: E402
 
 ROOT = Path(".")
 
@@ -277,17 +282,117 @@ class TheOtherSectionsTest(unittest.TestCase):
                 self.assertIn(expected, found)
 
 
+# What the block printed for one path before several paths became one
+# block, for the model OnePathIsUnchangedTest builds: two slices, record
+# and task columns of unequal widths, a wrapped title, a trap page.
+ONE_PATH_BEFORE = """\
+frontend/lib
+
+slice      frontend/notes  Notes, and the editor
+may reach  core  frontend/lib/core/**
+           sync  frontend/lib/sync/domain/**, +1
+exceptions 1  frontend/lib/settings/data/prefs.dart
+              from frontend/lib/notes/trash_cubit.dart
+slice      frontend/core  Shared plumbing
+may reach  nothing
+exceptions none
+binds      ADR-0009  client   accepted  Every feature is a module that wires
+                                        itself and nothing reaches past the
+                                        module
+           P001      process  accepted  A tool narrows
+traps      AppBar applies surfaceTint at elevation 3
+tasks      F055  backlog      Persist the order
+           B018  in-progress  Fix it
+read next  frontend/doc/slices/notes/notes.md
+           frontend/doc/architecture/editor.md
+           frontend/doc/slices/core/core.md
+           frontend/doc/architecture/theming.md\
+#appbar-applies-surfacetint-at-elevation-3"""
+
+
+def joined(*queries: str, records=(), traps=(), tasks=()) -> str:
+    """One block over several paths, each answered from one model."""
+    found = [answer(query, corpus(*records), architecture(traps=traps),
+                    {query: tasks}) for query in queries]
+    return "\n".join(lines(found))
+
+
+class OnePathIsUnchangedTest(unittest.TestCase):
+
+    def test_one_path_prints_what_it_printed_before_paths_were_merged(self):
+        found = block(
+            "frontend/lib",
+            records=(record("ADR-0009", "frontend/lib/notes/**",
+                            title="Every feature is a module that wires "
+                                  "itself and nothing reaches past the "
+                                  "module"),
+                     record("P001", "**", area="process",
+                            title="A tool narrows")),
+            traps=(TRAP,),
+            tasks=(task("F055", "frontend/lib/**",
+                        title="Persist the order"),
+                   task("B018", "frontend/lib/**", status="in-progress",
+                        title="Fix it")))
+
+        self.assertEqual(ONE_PATH_BEFORE, found)
+
+
 class SeveralPathsTest(unittest.TestCase):
+    """Several paths are one block, and what they share prints once."""
 
-    def test_each_path_gets_its_own_section(self):
-        both = answers("frontend/lib/notes/a.dart")
-        both.extend(answers("backend/src/main/kotlin/com/keepclone/"
-                            "backend/sync/SyncService.kt"))
-        found = "\n".join(lines(both))
+    NOTE = "frontend/lib/notes/note_service.dart"
+    OTHER = "frontend/lib/notes/trash_cubit.dart"
+    THEME = "frontend/lib/core/theme/colours.dart"
 
-        self.assertIn("frontend/notes", found)
-        self.assertIn("backend/sync", found)
-        self.assertIn("\n\nbackend/src/main", found)
+    def test_the_header_numbers_every_path_asked(self):
+        found = joined(self.NOTE, self.OTHER)
+
+        self.assertTrue(found.startswith(
+            f"1  {self.NOTE}\n2  {self.OTHER}\n\n"))
+
+    def test_a_shared_slice_record_and_page_print_once(self):
+        found = joined(self.NOTE, self.OTHER,
+                       records=(record("ADR-0009",
+                                       "frontend/lib/notes/**"),))
+
+        for once in ("slice      frontend/notes", "may reach  core",
+                     "ADR-0009", "frontend/doc/slices/notes/notes.md"):
+            with self.subTest(item=once):
+                self.assertEqual(1, found.count(once))
+
+    def test_an_item_every_path_shares_names_none_of_them(self):
+        found = joined(self.NOTE, self.OTHER,
+                       records=(record("ADR-0009",
+                                       "frontend/lib/notes/**"),))
+
+        self.assertNotIn("for ", found)
+
+    def test_an_item_only_some_paths_have_names_them_by_number(self):
+        found = joined(self.NOTE, self.THEME, traps=(TRAP,))
+
+        self.assertIn("traps      AppBar applies surfaceTint at elevation 3"
+                      "\n           for 2\n", found)
+
+    def test_a_path_nothing_matched_still_gets_its_none_line(self):
+        found = joined(self.NOTE, self.THEME, traps=(TRAP,))
+
+        self.assertIn("           none bind this path\n           for 1",
+                      found)
+
+    def test_each_path_reaching_no_slice_says_which_answer_it_got(self):
+        """Outside every registry and unowned are two answers."""
+        found = joined(self.NOTE, "doc/security.md",
+                       "frontend/lib/nowhere/thing.dart")
+
+        self.assertIn("outside every registry — no registry root covers "
+                      "this path\n           for 2", found)
+        self.assertIn("owns this path\n           for 3", found)
+
+    def test_a_slice_only_some_paths_reach_names_them(self):
+        found = joined(self.NOTE, self.THEME)
+
+        self.assertIn("slice      frontend/core  Shared plumbing\n"
+                      "           for 2\n", found)
 
 
 class ThePayloadTest(unittest.TestCase):
@@ -328,7 +433,7 @@ class ThePayloadTest(unittest.TestCase):
         self.assertIsNone(self.payload_for("doc/security.md")["registry"])
 
 
-class CommandTest(unittest.TestCase):
+class ProjectCommandTestCase(unittest.TestCase):
     """The command, driven through the top-level parser.
 
     It reads the fixture project, which is the one it is about. It takes
@@ -345,16 +450,24 @@ class CommandTest(unittest.TestCase):
         os.environ["PATH"] = f"{ROADY}{os.pathsep}{path}"
         self.addCleanup(os.environ.__setitem__, "PATH", path)
 
-    def run_command(self, *argv) -> tuple[int, str]:
+    def run_command(self, *argv, where: Path = PROJECT) -> tuple[int, str]:
+        code, output, _ = self.run_with_errors(*argv, where=where)
+        return code, output
+
+    def run_with_errors(self, *argv,
+                        where: Path = PROJECT) -> tuple[int, str, str]:
         out, err = StringIO(), StringIO()
         here = os.getcwd()
-        os.chdir(PROJECT)
+        os.chdir(where)
         try:
             with redirect_stdout(out), redirect_stderr(err):
                 code = main(list(argv))
         finally:
             os.chdir(here)
-        return code, out.getvalue()
+        return code, out.getvalue(), err.getvalue()
+
+
+class CommandTest(ProjectCommandTestCase):
 
     def test_a_path_in_the_project_finds_its_slice_and_its_records(self):
         code, output = self.run_command("context", "lib/notes/note.dart")
@@ -364,14 +477,30 @@ class CommandTest(unittest.TestCase):
         self.assertIn("ADR-0001", output)
         self.assertIn("doc/slices/notes/notes.md", output)
 
-    def test_several_paths_at_once_answer_one_section_each(self):
+    def test_several_paths_at_once_are_one_numbered_block(self):
         code, output = self.run_command(
             "context", "lib", "doc/areas.yml", "nowhere/at/all.txt")
 
         self.assertEqual(code, EXIT_OK)
-        for query in ("lib", "doc/areas.yml", "nowhere/at/all.txt"):
-            with self.subTest(query=query):
-                self.assertIn(f"\n{query}\n", f"\n{output}")
+        self.assertTrue(output.startswith(
+            "1  lib\n2  doc/areas.yml\n3  nowhere/at/all.txt\n\n"))
+
+    def test_two_paths_in_one_slice_print_its_reach_once(self):
+        _, output = self.run_command("context", "lib/notes/note.dart",
+                                     "lib/notes")
+
+        self.assertEqual(1, output.count("may reach"))
+
+    def test_the_json_keeps_one_entry_per_path(self):
+        _, output = self.run_command("context", "lib/notes/note.dart",
+                                     "lib/notes", "--json")
+        found = json.loads(output)["paths"]
+
+        self.assertEqual(["lib/notes/note.dart", "lib/notes"],
+                         [entry["path"] for entry in found])
+        for entry in found:
+            with self.subTest(path=entry["path"]):
+                self.assertEqual("notes", entry["slices"][0]["id"])
 
     def test_the_json_carries_what_the_block_shows(self):
         _, block_output = self.run_command("context", "lib/notes")
@@ -401,6 +530,100 @@ class CommandTest(unittest.TestCase):
 
         self.assertIn("no slice of the app registry owns this path",
                       output)
+
+
+class PathFormsTest(ProjectCommandTestCase):
+    """Every spelling of one file is one question."""
+
+    QUERY = "lib/notes/note.dart"
+
+    def test_an_absolute_path_inside_answers_as_the_repo_relative_one(self):
+        expected = self.run_command("context", self.QUERY)
+
+        found = self.run_command("context", str(PROJECT / self.QUERY))
+
+        self.assertEqual(expected, found)
+        self.assertIn("app/notes", found[1])
+
+    def test_a_path_relative_to_a_subdirectory_answers_the_same(self):
+        expected = self.run_command("context", self.QUERY)
+
+        found = self.run_command("context", "notes/note.dart",
+                                 where=PROJECT / "lib")
+
+        self.assertEqual(expected, found)
+
+    def test_a_prefix_spelled_through_a_symlink_answers_the_same(self):
+        """The shell's $PWD may be logical while the root is physical."""
+        links = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, links, ignore_errors=True)
+        (links / "project").symlink_to(PROJECT)
+        expected = self.run_command("context", self.QUERY)
+
+        found = self.run_command("context",
+                                 str(links / "project" / self.QUERY))
+
+        self.assertEqual(expected, found)
+
+    def test_two_spellings_of_one_file_are_one_answer(self):
+        expected = self.run_command("context", self.QUERY)
+
+        found = self.run_command("context", self.QUERY,
+                                 str(PROJECT / self.QUERY))
+
+        self.assertEqual(expected, found)
+
+    def test_a_path_outside_the_checkout_is_refused_by_name(self):
+        code, output, errors = self.run_with_errors(
+            "context", "/tmp/T025-elsewhere.dart")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn("/tmp/T025-elsewhere.dart", errors)
+        self.assertIn(str(PROJECT), errors)
+
+    def test_every_outside_path_is_named_and_nothing_is_answered(self):
+        code, output, errors = self.run_with_errors(
+            "context", self.QUERY, "../elsewhere.dart", "/tmp/other.dart")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn("../elsewhere.dart, /tmp/other.dart", errors)
+
+    def test_roady_is_asked_about_the_repo_relative_form(self):
+        with patch("cairn_lib.context.cli.touching",
+                   wraps=touching) as asked:
+            self.run_command("context", "notes/note.dart",
+                             where=PROJECT / "lib")
+
+        self.assertEqual([self.QUERY], list(asked.call_args.args[1]))
+
+
+class RepositoryFormTest(unittest.TestCase):
+    """The normalisation alone, over directories built here."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+
+    def test_dot_dot_is_folded_without_the_file_existing(self):
+        found = repository_form("../lib/new.dart", self.root / "doc",
+                                self.root)
+
+        self.assertEqual("lib/new.dart", found)
+
+    def test_the_root_itself_is_dot(self):
+        self.assertEqual(".", repository_form(str(self.root), self.root,
+                                              self.root))
+
+    def test_a_path_leaving_the_root_is_none(self):
+        self.assertIsNone(repository_form("../sibling/file.dart",
+                                          self.root, self.root))
+
+    def test_a_trailing_slash_is_the_directory(self):
+        self.assertEqual("lib/notes", repository_form("lib/notes/",
+                                                      self.root,
+                                                      self.root))
 
 
 if __name__ == "__main__":

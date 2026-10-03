@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 
@@ -76,6 +77,11 @@ class FrictionTestCase(unittest.TestCase):
 
     def ledger(self, text: str) -> None:
         (self.store / "ledger.yml").write_text(text, encoding="utf-8")
+
+    def written_on(self, path: Path, day: str) -> None:
+        """Set the file's last write to noon of ``day``, local time."""
+        moment = datetime.fromisoformat(f"{day}T12:00:00").timestamp()
+        os.utime(path, (moment, moment))
 
     def inbox(self, root: Path = None):
         return load_inbox(load(root or self.root))
@@ -160,16 +166,15 @@ class ReadingAReportTest(FrictionTestCase):
 
         self.assertEqual(body.strip("\n"), report.body.strip("\n"))
 
-    def test_a_report_missing_a_field_is_kept_and_warned_about(self):
+    def test_a_field_the_frontmatter_leaves_out_is_read_from_the_name(self):
         self.report("task-execute-F059",
                     "---\nskill: task-execute\ndate: 2026-08-16\n---\n\n"
                     "* something\n")
 
         inbox = self.inbox()
 
-        self.assertEqual(1, len(inbox.reports))
-        self.assertIn("no origin in the frontmatter",
-                      " ".join(inbox.warnings))
+        self.assertEqual("F059", inbox.reports[0].origin)
+        self.assertEqual((), inbox.warnings)
 
     def test_a_file_with_no_frontmatter_is_all_body(self):
         self.report("task-execute-F060", "* what happened\n")
@@ -177,7 +182,66 @@ class ReadingAReportTest(FrictionTestCase):
         report, = self.inbox().reports
 
         self.assertEqual("* what happened", report.body.strip("\n"))
-        self.assertEqual(3, len(self.inbox().warnings))
+
+    def test_a_bare_report_named_for_a_task_reads_its_fields(self):
+        path = self.report("task-execute-F060", "* what happened\n")
+        self.written_on(path, "2026-08-20")
+
+        inbox = self.inbox()
+        report, = inbox.reports
+
+        self.assertEqual(("task-execute", "F060", "2026-08-20"),
+                         (report.skill, report.origin, report.date))
+        self.assertEqual((), inbox.warnings)
+
+    def test_a_bare_report_named_for_a_date_takes_the_date_whole(self):
+        """The skill holds hyphens and so does the date."""
+        self.report("design-sparring-2026-08-18", "* what happened\n")
+
+        inbox = self.inbox()
+        report, = inbox.reports
+
+        self.assertEqual(("design-sparring", "2026-08-18"),
+                         (report.skill, report.origin))
+        self.assertEqual((), inbox.warnings)
+
+    def test_an_origin_that_is_not_a_task_id_is_after_the_last_hyphen(self):
+        self.report("device-check-e6a87a6", "* what happened\n")
+
+        report, = self.inbox().reports
+
+        self.assertEqual(("device-check", "e6a87a6"),
+                         (report.skill, report.origin))
+
+    def test_what_the_frontmatter_carries_wins_over_the_name(self):
+        path = self.report("task-execute-F061",
+                           "---\nskill: task-prepare\norigin: F062\n"
+                           "date: 2026-08-16\n---\n\n* x\n")
+        self.written_on(path, "2026-09-30")
+
+        report, = self.inbox().reports
+
+        self.assertEqual(("task-prepare", "F062", "2026-08-16"),
+                         (report.skill, report.origin, report.date))
+
+    def test_a_name_carrying_no_origin_is_warned_about(self):
+        self.report("notes", "* what happened\n")
+
+        inbox = self.inbox()
+
+        self.assertEqual(1, len(inbox.reports))
+        self.assertEqual(1, len(inbox.warnings))
+        self.assertIn("notes.md", inbox.warnings[0])
+
+    def test_frontmatter_that_will_not_parse_still_warns(self):
+        self.report("task-execute-F063",
+                    "---\nskill: [task-execute\n---\n\n* x\n")
+
+        inbox = self.inbox()
+
+        self.assertEqual("task-execute", inbox.reports[0].skill)
+        self.assertEqual(1, len(inbox.warnings))
+        self.assertIn("will not parse", inbox.warnings[0])
 
     def test_a_store_with_no_reports_directory_is_an_empty_inbox(self):
         shutil.rmtree(self.store / "reports")
@@ -215,14 +279,17 @@ class WhatIsPendingTest(FrictionTestCase):
         self.assertEqual(["F058", "F059", "F061"],
                          [report.origin for report in pending])
 
-    def test_a_report_with_no_date_sorts_last_rather_than_oldest(self):
+    def test_a_report_with_no_date_sorts_by_its_last_write(self):
+        """An appended report sorts by the part not read yet."""
         self.dated("task-execute-F058", "F058", "2026-08-16")
-        self.report("session-unknown",
-                    "---\nskill: session\norigin: unknown\n---\n\n* x\n")
+        self.dated("task-execute-F061", "F061", "2026-08-18")
+        self.written_on(self.report("session-2026-08-01", "* x\n"),
+                        "2026-08-17")
 
         pending = listing.pending(self.inbox())
 
-        self.assertEqual(["task-execute-F058", "session-unknown"],
+        self.assertEqual(["task-execute-F058", "session-2026-08-01",
+                          "task-execute-F061"],
                          [report.id for report in pending])
 
     def test_a_judged_id_no_report_carries_is_named(self):

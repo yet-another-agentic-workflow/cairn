@@ -58,9 +58,11 @@ def add_group(groups) -> None:
     parser = groups.add_parser(
         "arch",
         help="whether the slice registries still describe the code",
-        description="Read-only queries over frontend/doc/slices/ and "
-                    "backend/doc/slices/, against the schema they share "
-                    "in doc/architecture/slices/. Nothing here writes.",
+        description="Read-only queries over the slice registries the "
+                    "project's slice schema declares under 'registries:' "
+                    "— architecture.slices in .cairn/cairn.yml, "
+                    "doc/architecture/slices/schema.yml unless it says "
+                    "otherwise. Nothing here writes.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _add_check_command(commands)

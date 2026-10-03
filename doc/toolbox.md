@@ -100,11 +100,15 @@ fourth question is not answerable by reading at all: nothing but this
 says who else is in the code.
 
 The query does not have to exist, which is the main case — you are about
-to create the file. It names what to open next rather than inlining it,
-and it over-returns rather than miss one.
+to create the file. Any form names it: repo-relative, relative to where
+you stand, or absolute; one outside the checkout is refused. Several
+paths are one answer, with what they share printed once. It names what
+to open next rather than inlining it, and it over-returns rather than
+miss one.
 
 ```sh
 bin/cairn context frontend/lib/notes/presentation/notes_list.dart
+cd frontend && ../bin/cairn context lib/notes lib/sync
 bin/cairn context frontend/lib doc/security.md --json
 ```
 
@@ -341,7 +345,9 @@ bin/cairn skills list --paths
 The file one skill is written in. The skills are inside the
 installation, not inside the project being worked on, so a project that
 has `cairn` on its `PATH` can read one without knowing where the tool
-was installed — which is the form that survives a checkout moving.
+was installed — which is the form that survives a checkout moving. The
+work-record skills — `task-prepare` and its siblings — are roady's:
+`roady skills path <name>`, which an unknown name's error names.
 
 ```sh
 bin/cairn skills path design-sparring

@@ -80,13 +80,21 @@ def find(name: str) -> Skill:
 
     Raises:
         SkillError: no skill goes by that name; the message lists the
-            ones that do, because a near miss is the common case.
+            ones that do, because a near miss is the common case. It
+            also names roady's command for the same name: the plugin
+            ships both tools' skills under one prefix, so a work-record
+            skill is typed ``/cairn:task-prepare`` and then asked of the
+            wrong tool. Whether roady has it is roady's to say — cairn
+            neither lists nor mirrors another tool's skills.
     """
     for skill in catalogue():
         if skill.name == name:
             return skill
     known = ", ".join(skill.name for skill in catalogue())
-    raise SkillError(f"no skill named '{name}'; this one ships {known}")
+    raise SkillError(
+        f"no skill named '{name}'; this one ships {known}. The "
+        f"work-record skills ship with roady: roady skills path {name}"
+    )
 
 
 def install(into: Path) -> list[Skill]:

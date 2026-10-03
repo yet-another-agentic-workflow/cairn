@@ -62,6 +62,12 @@ an origin worked twice reads as one story.
 `skill` is the skill that was running; a session that ran none says
 `session`.
 
+**The frontmatter is optional; the name is not.** The name already
+carries `skill` and `origin`, and the file carries its date, so
+`cairn friction list` reads a field the frontmatter leaves out from
+those — a report that is only the bullets is a whole report. What the
+frontmatter does say wins over the name and the file.
+
 ## There is no report when there was no friction
 
 An agent required to file something finds something, and an inbox of

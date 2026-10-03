@@ -37,7 +37,7 @@ bin/cairn context frontend/lib doc/security.md
 bin/cairn context backend/src/main/kotlin/com/keepclone/backend/sync --json
 ```
 
-One block per queried path:
+The answer for one path:
 
 ```text
 frontend/lib/notes/presentation/notes_list.dart
@@ -74,6 +74,78 @@ read next  frontend/doc/slices/notes/notes.md
 **The query does not have to exist.** Asking about a file you are about
 to write is the main case, and it is why every match is a glob question
 rather than a directory listing.
+
+### Any form of a path is the same question
+
+Every glob the answer is made of is written relative to the repository
+root, so a path is turned into that form before anything is asked:
+
+```text
+frontend/lib/notes/note.dart                         as the records name it
+{keepclone}/keepclone/frontend/lib/notes/note.dart   absolute
+lib/notes/note.dart                  from frontend/, relative to where you are
+```
+
+All three print the same answer, under the first spelling — which is
+also the `path` in `--json` and what roady is asked. `..` is folded
+without touching the disk, because the file may not exist yet; only a
+path that then lands outside is resolved, for a prefix spelled through
+a symlink. Two spellings of one file are one query.
+
+**A path outside the checkout is refused**, every such path named, with
+the checkout it was measured against, and nothing else is printed:
+
+```text
+error: outside the checkout this was run in ({keepclone}/keepclone): /tmp/scratch.dart
+```
+
+Answering it would print `outside every registry`, true of the string
+and false of the file somebody meant — the confident wrong answer this
+replaces. The exit code is 1, as for anything else the command could
+not do.
+
+### Several paths are one block
+
+Paths asked together are usually neighbours, and a block each printed
+the same slice, reach, records and pages once per path. They are one
+block instead, numbered in its header. Each item prints once; an item
+only some of the paths have is followed by `for` and their numbers, and
+so is the `none` line of the paths nothing matched — every path still
+gets an answer in every section.
+
+```text
+1  frontend/lib/notes/presentation/notes_list.dart
+2  frontend/lib/core/theme/colours.dart
+
+slice      frontend/notes  Notes, documents, labels, the editor, the list and
+                           the trash
+           for 1
+may reach  core      frontend/lib/core/**
+           ...
+exceptions none
+slice      frontend/core  Shared plumbing
+           for 2
+may reach  nothing
+exceptions none
+binds      ADR-0013  system  accepted  Deletion converges through trashed
+                                       state; purge is a separate act
+           for 1
+           ADR-0022  client  accepted  Every feature is a module that wires
+                                       itself
+traps      AppBar applies surfaceTint at elevation 3
+           for 2
+           none bind this path
+           for 1
+tasks      no task names this path
+read next  frontend/doc/slices/notes/notes.md
+           for 1
+           ...
+```
+
+An item with no `for` line is every path's — `ADR-0022` above. One path
+prints as it always did: no numbers and no `for`. `--json` is not
+merged: it stays one entry per path, because a program pays nothing for
+the repetition and the shape is a contract.
 
 **One thing is elided, and it is counted.** A port list prints its first
 glob and `, +2` for the rest; `--json` carries them all. Nothing else is
@@ -210,8 +282,10 @@ input.
 
 ```text
 bin/cairn_lib/context/
+├── query.py      a path as typed -> as the repository names it, or none
 ├── answer.py     one path -> slice, records, traps, tasks, read next
-├── rendering.py  the block, and the JSON payload
+├── rendering.py  the block over every path, and the JSON payload
+├── errors.py     ContextError: a path outside the checkout
 └── cli.py        add_group(), the handler, and the loads
 ```
 
@@ -231,7 +305,7 @@ is the other groups'. What it calls:
 | Code | Meaning                                                    |
 | ---- | ---------------------------------------------------------- |
 | `0`  | the command succeeded, whatever it found                    |
-| `1`  | the records could not be read                               |
+| `1`  | the records could not be read, or a path is outside the checkout |
 
 There is no `2`. Nothing here is a finding: "no slice owns this path" is
 an answer, and `arch check` is where the same fact is a defect. A `2`
@@ -249,6 +323,9 @@ uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 temporary repository. Everything this command reads is loaded and tested
 beside the group that owns it; what is its own is what happens when four
 answers meet — a directory reaching seven slices, a path no slice owns,
-a path outside every registry, a trap whose page has to be named. The
-command itself is driven through the top-level parser against this
-repository, which is what it is about.
+a path outside every registry, a trap whose page has to be named, one
+block over paths that share some of it. One literal pins that a single
+path prints what it printed before paths were merged. The command
+itself is driven through the top-level parser in the fixture project
+under `bin/tests/project/`, from its root, from a directory below it and
+through a symlink.

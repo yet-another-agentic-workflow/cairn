@@ -6,14 +6,21 @@ records no friction" — no ``friction.store`` at all — and "the store it
 names is not there". Both are errors with the path in them; neither is
 an empty inbox, which is a real and unremarkable answer.
 
-Everything softer than that is a warning: a report with no frontmatter,
-a missing field, a ledger that will not parse. A report is evidence
-somebody wrote down, and dropping it because a field is absent loses the
-one thing the inbox is for.
+**The frontmatter is optional.** A report's name is ``<skill>-<origin>``
+and the file has a date, so a field the frontmatter leaves out is read
+from those, and only what neither says is a warning — a warning per
+field on every bare report was noise that hid the one worth reading.
+
+Everything softer than a missing store is a warning: frontmatter that
+will not parse, a name that carries no skill or origin, a ledger that
+will not parse. A report is evidence somebody wrote down, and dropping
+it because a field is absent loses the one thing the inbox is for.
 """
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from pathlib import Path
 
 from ..documents import MalformedDocument, parse
@@ -25,9 +32,11 @@ from .model import Inbox, Ledger, Report
 REPORTS_DIRECTORY = "reports"
 LEDGER_FILE = "ledger.yml"
 
-# The frontmatter fence, and the fields a report carries.
+# The line that opens and closes a report's frontmatter.
 FENCE = "---"
-FIELDS = ("skill", "origin", "date")
+
+# A report's name, `<skill>-<origin>`, where the origin is a date.
+DATED_NAME = re.compile(r"(?P<skill>.+)-(?P<origin>\d{4}-\d{2}-\d{2})")
 
 
 def store_of(configuration) -> Path:
@@ -83,28 +92,61 @@ def _load_reports(store: Path, warnings: list[str]) -> tuple[Report, ...]:
 
 
 def _load_report(path: Path, warnings: list[str]) -> Report:
-    """One report: its frontmatter, and the rest of the file verbatim."""
+    """One report: its fields, and the rest of the file verbatim.
+
+    A field the frontmatter carries is taken from there; one it does not
+    is read from the name and the file, which carry it anyway. Only what
+    neither says is a warning.
+    """
     text = path.read_text(encoding="utf-8")
     frontmatter, body = _split(text)
     declared = _parsed(frontmatter, path, warnings)
-    for field in FIELDS:
-        if not declared.get(field):
-            warnings.append(f"{path}: no {field} in the frontmatter")
+    named = _named(path.stem)
+    if named is None and not (declared.get("skill")
+                              and declared.get("origin")):
+        warnings.append(f"{path}: no skill or origin in the frontmatter, "
+                        f"and the name is not <skill>-<origin>")
+    skill, origin = named or ("", "")
     return Report(
         id=path.stem,
-        skill=str(declared.get("skill") or ""),
-        origin=str(declared.get("origin") or ""),
-        date=str(declared.get("date") or ""),
+        skill=str(declared.get("skill") or skill),
+        origin=str(declared.get("origin") or origin),
+        date=str(declared.get("date") or _modified(path)),
         path=path,
         body=body,
     )
+
+
+def _named(stem: str) -> tuple[str, str] | None:
+    """The skill and the origin a report's name carries, or None.
+
+    The skill holds hyphens and a date origin does too, so a trailing
+    date is taken whole; any other origin — a task id, a commit — is
+    what follows the last hyphen.
+    """
+    dated = DATED_NAME.fullmatch(stem)
+    if dated:
+        return dated["skill"], dated["origin"]
+    skill, _, origin = stem.rpartition("-")
+    if not skill or not origin:
+        return None
+    return skill, origin
+
+
+def _modified(path: Path) -> str:
+    """The day the file was last written, local, as a report spells it.
+
+    The last write rather than the first, which nothing records: an
+    appended report sorts by the part a pass has not read yet.
+    """
+    return date.fromtimestamp(path.stat().st_mtime).isoformat()
 
 
 def _split(text: str) -> tuple[str, str]:
     """The frontmatter and the body, cut at the closing fence.
 
     A file that opens with no fence is all body: it is still what
-    somebody wrote, and the missing fields are reported one by one.
+    somebody wrote, and its fields come from its name and its date.
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != FENCE:

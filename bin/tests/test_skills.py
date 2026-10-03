@@ -31,7 +31,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cairn_lib.cli import main  # noqa: E402
-from cairn_lib.exits import EXIT_OK  # noqa: E402
+from cairn_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from cairn_lib.skills import SkillError, catalogue, find, install  # noqa: E402
 from cairn_lib.skills.catalog import INSTALLED_NAME  # noqa: E402
 
@@ -158,6 +158,17 @@ class FindingOneTest(SkillsTestCase):
         message = str(raised.exception)
         self.assertIn("task-prepare", message)
         self.assertIn("task-execute", message)
+
+    def test_an_unknown_name_points_at_roadys_command_for_it(self):
+        """The task skills are roady's, typed with the plugin's prefix."""
+        self.write("design-sparring")
+
+        code, output, errors = self.run_command("skills", "path",
+                                                "task-prepare")
+
+        self.assertEqual(EXIT_ERROR, code)
+        self.assertEqual("", output)
+        self.assertIn("roady skills path task-prepare", errors)
 
 
 class InstallingTest(SkillsTestCase):

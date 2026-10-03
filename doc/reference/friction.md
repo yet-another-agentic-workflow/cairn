@@ -64,11 +64,20 @@ an empty inbox, and 1 only when the store could not be read at all — no
 `friction.store` declared, or a declared one that is not there. Both
 messages name the path.
 
-Softer problems are warnings on stderr and leave stdout the answer: a
-report with no frontmatter or a missing field, a ledger that will not
-parse, and an id in `judged` that no report on disk carries. A report is
-evidence somebody wrote down, and dropping it because a field is absent
-loses the one thing the inbox is for.
+**A report needs no frontmatter.** A field it leaves out is read from
+where the report carries it anyway: the skill and the origin from the
+name, `<skill>-<origin>` — a trailing `YYYY-MM-DD` is a date origin
+taken whole, and any other origin is what follows the last hyphen — and
+the date from the day the file was last written, so an appended report
+sorts by the part a pass has not read. A field the frontmatter does
+carry wins.
+
+Softer problems are warnings on stderr and leave stdout the answer:
+frontmatter that will not parse or is not a mapping, a name with no
+hyphen where the frontmatter does not give the skill and the origin, a
+ledger that will not parse, and an id in `judged` that no report on disk
+carries. A report is evidence somebody wrote down, and dropping it
+because a field is absent loses the one thing the inbox is for.
 
 ### What it will not do
 

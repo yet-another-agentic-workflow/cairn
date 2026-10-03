@@ -13,6 +13,15 @@ is about (P001). The JSON carries the elided globs too.
 The block names what to open rather than inlining it. A trap prints as
 its heading and its page goes under `read next`; a decision prints as
 its id and title, not its argument.
+
+**Several paths are one block, not one each.** Paths asked together are
+usually neighbours, and a block per path printed the same slice, reach,
+records and pages once per path — twelve files of one slice came to 30
+KB. Each item is printed once; one that only some of the paths have
+names them by their number in the header. Grouping paths whose answers
+were identical was weighed and rejected: traps differ per file, so
+nothing would have collapsed. The JSON stays one entry per path — a
+program does not pay for repetition, and it is a contract.
 """
 
 from __future__ import annotations
@@ -20,8 +29,7 @@ from __future__ import annotations
 import textwrap
 from typing import Sequence
 
-from ..adr.model import Record
-from ..arch.model import ApprovedException, Slice, Trap
+from ..arch.model import ApprovedException, Slice
 from .answer import Answer
 
 # The label column every section hangs off, and the width the block
@@ -34,24 +42,35 @@ _WIDTH = 79
 # be worse than one long line.
 _LEAST_WIDTH = 24
 
+# One item and the numbers of the queried paths that have it; and the
+# same, once it is written as the lines a section prints.
+_Held = tuple[object, tuple[int, ...]]
+_Row = tuple[list[str], tuple[int, ...]]
+
 
 def lines(answers: Sequence[Answer]) -> list[str]:
-    """The whole answer, one section per queried path."""
-    written: list[str] = []
-    for answer in answers:
-        if written:
-            written.append("")
-        written.extend([answer.query, ""])
-        written.extend(_slice_lines(answer))
-        written.extend(_labelled("binds", _record_values(answer.records)
-                                 or ["no record binds this path"]))
-        written.extend(_labelled("traps", _trap_values(answer.traps)
-                                 or ["none bind this path"]))
-        written.extend(_labelled("tasks", _task_values(answer.tasks)
-                                 or ["no task names this path"]))
-        written.extend(_labelled("read next", list(answer.read_next)
-                                 or ["nothing"]))
-    return written
+    """The whole answer: one block, whatever the number of paths."""
+    total = len(answers)
+    records = _gathered(answers, lambda found: found.records,
+                        lambda found: found[0].id)
+    traps = _gathered(answers, lambda found: found.traps,
+                      lambda found: (found[0].path, found[0].line))
+    tasks = _gathered(answers, lambda found: found.tasks,
+                      lambda found: found.id)
+    pages = _gathered(answers, lambda found: found.read_next,
+                      lambda found: found)
+    return [
+        *_header(answers),
+        *_slice_lines(answers),
+        *_section("binds", _record_values(records), total,
+                  "no record binds this path"),
+        *_section("traps", _trap_values(traps), total,
+                  "none bind this path"),
+        *_section("tasks", _task_values(tasks), total,
+                  "no task names this path"),
+        *_section("read next", [([page], paths) for page, paths in pages],
+                  total, "nothing"),
+    ]
 
 
 def payload(answers: Sequence[Answer]) -> dict:
@@ -59,18 +78,77 @@ def payload(answers: Sequence[Answer]) -> dict:
     return {"paths": [_answer_payload(answer) for answer in answers]}
 
 
-def _slice_lines(answer: Answer) -> list[str]:
-    """The slice block, repeated for every slice the query reaches."""
-    if not answer.slices:
-        return _labelled("slice", [_unowned(answer)])
+def _header(answers: Sequence[Answer]) -> list[str]:
+    """The path asked about, or every path, numbered for the items."""
+    if len(answers) == 1:
+        return [answers[0].query, ""]
+    width = len(str(len(answers)))
+    return [*(f"{str(number).rjust(width)}  {answer.query}"
+              for number, answer in enumerate(answers, start=1)), ""]
+
+
+def _gathered(answers: Sequence[Answer], items_of, key_of) -> list[_Held]:
+    """Every item any path has, once, with the numbers of those it has.
+
+    In the order the paths were asked and, within one, the order its
+    answer holds them, so one path keeps the order it always had.
+    """
+    held: dict = {}
+    for number, answer in enumerate(answers, start=1):
+        for item in items_of(answer):
+            key = key_of(item)
+            if key not in held:
+                held[key] = (item, [])
+            held[key][1].append(number)
+    return [(item, tuple(numbers)) for item, numbers in held.values()]
+
+
+def _section(label: str, rows: list[_Row], total: int,
+             none: str) -> list[str]:
+    """One labelled section: its rows, then the paths that have none.
+
+    A row every path shares is printed as it always was; one that only
+    some paths have says which, and so does the "none" line for the
+    paths nothing matched — every path gets an answer in every section.
+    """
+    having = {number for _, numbers in rows for number in numbers}
+    lacking = tuple(number for number in range(1, total + 1)
+                    if number not in having)
+    if lacking:
+        rows = [*rows, ([none], lacking)]
+    return _labelled(label, [value for values, numbers in rows
+                             for value in (*values,
+                                           *_naming(numbers, total))])
+
+
+def _naming(numbers: Sequence[int], total: int) -> list[str]:
+    """The paths a row is about, unless it is about all of them."""
+    if len(numbers) == total:
+        return []
+    return [f"for {', '.join(str(number) for number in numbers)}"]
+
+
+def _slice_lines(answers: Sequence[Answer]) -> list[str]:
+    """Every slice reached, with its reach, then what reached none."""
+    total = len(answers)
     written: list[str] = []
-    for entry in answer.slices:
-        written.extend(_labelled("slice", _wrapped(
-            f"{entry.registry}/{entry.id}  ", entry.title)))
+    for entry, numbers in _gathered(answers, lambda found: found.slices,
+                                    lambda found: (found.registry,
+                                                   found.id)):
+        written.extend(_labelled("slice", [
+            *_wrapped(f"{entry.registry}/{entry.id}  ", entry.title),
+            *_naming(numbers, total)]))
         written.extend(_labelled("may reach", _port_values(entry)))
         written.extend(_labelled("exceptions",
                                  _exception_values(
                                      entry.approved_exceptions)))
+    unowned = _gathered(answers,
+                        lambda found: () if found.slices
+                        else (_unowned(found),),
+                        lambda found: found)
+    for message, numbers in unowned:
+        written.extend(_labelled("slice",
+                                 [message, *_naming(numbers, total)]))
     return written
 
 
@@ -117,38 +195,30 @@ def _exception_values(
     return written
 
 
-def _record_values(records: Sequence[tuple[Record, tuple[str, ...]]]
-                   ) -> list[str]:
+def _record_values(records: Sequence[_Held]) -> list[_Row]:
+    """One row per record, its columns as wide as the widest of them."""
     if not records:
         return []
     widths = _widths([(record.id, record.area, record.status)
-                      for record, _ in records])
-    written: list[str] = []
-    for record, _ in records:
-        written.extend(_wrapped(_columns((record.id, record.area,
-                                          record.status), widths),
-                                record.title))
-    return written
+                      for (record, _), _ in records])
+    return [(_wrapped(_columns((record.id, record.area, record.status),
+                               widths), record.title), numbers)
+            for (record, _), numbers in records]
 
 
-def _trap_values(traps: Sequence[tuple[Trap, tuple[str, ...]]]
-                 ) -> list[str]:
+def _trap_values(traps: Sequence[_Held]) -> list[_Row]:
     """A trap prints as its heading; its page goes under read next."""
-    written: list[str] = []
-    for trap, _ in traps:
-        written.extend(_wrapped("", trap.title or trap.path))
-    return written
+    return [(_wrapped("", trap.title or trap.path), numbers)
+            for (trap, _), numbers in traps]
 
 
-def _task_values(tasks) -> list[str]:
+def _task_values(tasks: Sequence[_Held]) -> list[_Row]:
     if not tasks:
         return []
-    widths = _widths([(touch.id, touch.status) for touch in tasks])
-    written: list[str] = []
-    for touch in tasks:
-        written.extend(_wrapped(_columns((touch.id, touch.status),
-                                         widths), touch.title))
-    return written
+    widths = _widths([(touch.id, touch.status) for touch, _ in tasks])
+    return [(_wrapped(_columns((touch.id, touch.status), widths),
+                      touch.title), numbers)
+            for touch, numbers in tasks]
 
 
 def _widths(rows: Sequence[Sequence[str]]) -> list[int]:

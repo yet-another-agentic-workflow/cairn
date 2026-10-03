@@ -63,12 +63,22 @@ cat "$(bin/cairn skills path adr-audit)"
 ```
 
 The file that skill is written in, absolute. Naming one that does not
-ship prints what does, because a near miss is the common case:
+ship prints what does, because a near miss is the common case, and
+roady's command for the same name:
 
 ```text
-error: no skill named 'design-sparing'; this one ships adr-audit,
-design-sparring, workflow-retro
+error: no skill named 'task-prepare'; this one ships adr-audit,
+design-sparring, workflow-retro. The work-record skills ship with roady:
+roady skills path task-prepare
 ```
+
+The second half is there because of how the skills are typed. The
+plugin ships `skills/` and `roady/skills/` under one prefix, so a task
+skill is `/cairn:task-prepare` in a session, and the name invites this
+tool. The pointer is printed for every unknown name: cairn neither lists
+nor checks roady's skills — whether roady has one is roady's answer, and
+a copy of its list here would be the first thing to drift. The exit code
+stays 1.
 
 ## skills install
 

@@ -48,6 +48,14 @@ class HelpNamesTheTreeTest(unittest.TestCase):
         for command in ("for", "graph", "rests-on", "check", "list"):
             self.assertIn(command, text)
 
+    def test_the_arch_help_says_where_registries_are_declared(self):
+        """Not one project's registries: they are whatever its schema
+        declares, and cairn ships with none of its own."""
+        text = " ".join(help_for("arch").split())
+
+        self.assertIn("architecture.slices", text)
+        self.assertNotIn("frontend/doc/slices", text)
+
 
 class TheWorkRecordsAreNotHereTest(unittest.TestCase):
     """The half of the split a reader can see from the outside.
