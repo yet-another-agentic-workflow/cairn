@@ -27,7 +27,7 @@ import tempfile
 import time
 import unittest
 import warnings
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -505,6 +505,21 @@ class SelfMatchingPatternTest(unittest.TestCase):
 
                 self.assertEqual("cargo", found.pattern)
 
+    def test_a_long_option_written_in_full_is_that_option_not_a_prefix(
+            self):
+        """``--ns`` takes a value; that ``--nslist`` starts with it does
+        not make it ambiguous."""
+        self.assertEqual("cargo", self_matching(
+            "pkill --ns 1234 -f cargo").pattern)
+
+    def test_a_dot_matches_the_newline_between_two_lines_of_the_call(
+            self):
+        """glibc's ``.`` matches a newline, and the shell's line holds
+        the whole call, ``q`` and the newline after it."""
+        found = self_matching("echo q\npkill -f '[q].[p]kill'")
+
+        self.assertEqual(Verdict.MATCHES, found.verdict)
+
     def test_the_first_operand_is_the_pattern(self):
         self.assertEqual("cargo",
                          self_matching("pkill -f cargo '^zzz'").pattern)
@@ -596,6 +611,34 @@ class SelfMatchingPatternTest(unittest.TestCase):
         self.assertEqual(Verdict.UNCOMPILED, found.verdict)
         self.assertIsNone(found.correction)
 
+    def test_a_pattern_re_cannot_compile_for_size_or_depth_is_refused(
+            self):
+        """``re.compile`` raises OverflowError and RecursionError for
+        these, not ``re.error``."""
+        nested = "(" * 1200 + "a" + ")" * 1200
+        for pattern in ("x{99999999999}", nested):
+            with self.subTest(pattern=pattern[:16]):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.UNCOMPILED, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_a_repeat_count_glibc_rejects_is_refused_as_not_compiling(
+            self):
+        """Past 32767, regcomp fails and pkill with it; Python would
+        compile ``cargo|x{40000}`` and find ``cargo``."""
+        for pattern in ("cargo|x{40000}", "x{32768}", "x{,40000}",
+                        "x{1,40000}", "x{00032768}"):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.UNCOMPILED, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_a_repeat_count_glibc_takes_is_judged(self):
+        self.assertEqual(Verdict.MATCHES,
+                         self_matching("pkill -f 'cargo|x{32767}'").verdict)
+
     def test_the_refusal_says_which_segment_it_is(self):
         self.assertEqual(1, self_matching(
             'cd /tmp && pkill -f "cargo test"').position)
@@ -621,6 +664,19 @@ class ShellModelTest(unittest.TestCase):
 
                 self.assertEqual(Verdict.MATCHES, found.verdict)
                 self.assertIsNone(found.correction)
+
+    def test_the_session_ids_stand_ins_have_the_real_ids_shape(self):
+        """Six lowercase letters and digits (``sunf4b``), four hex
+        digits (``c65a``), each holding both: a pattern written against
+        the shape matches the model as it matches the real line."""
+        snapshot = "[s]napshot-bash-[0-9]{13}-[a-z0-9]*%s[a-z0-9]*[.]sh"
+        cwd_file = "[c]laude-[0-9a-f]*%s[0-9a-f]*-cwd"
+        for pattern in (snapshot % "[a-z]", snapshot % "[0-9]",
+                        cwd_file % "[a-f]", cwd_file % "[0-9]"):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual(Verdict.MATCHES, found.verdict)
 
     def test_a_pattern_anchored_on_the_call_does_not_match_the_shell(self):
         self.assertIsNone(self_matching('cargo test && pkill -f "^cargo"'))
@@ -662,6 +718,51 @@ class ForeignPatternTest(unittest.TestCase):
 
         self.assertEqual([], [str(warning.message) for warning in caught])
 
+    def test_a_backslash_before_a_gnu_anchor_is_foreign(self):
+        """glibc reads ``\\<``, ``\\>``, ``\\```, ``\\'`` as the start
+        and end of a word and of the text; ``re`` as the characters, so
+        ``\\<[c]laude`` would pass here and match the shell's
+        ``/claude-…-cwd``."""
+        for pattern in (r"\<claude", r"\<[c]laude", r"bash\>", r"\`cargo",
+                        r"cargo\'"):
+            with self.subTest(pattern=pattern):
+                found = self_matching(f"pkill -f {shlex.quote(pattern)}")
+
+                self.assertEqual(Verdict.FOREIGN, found.verdict)
+                self.assertIsNone(found.correction)
+
+    def test_a_bracket_expression_that_never_closes_warns_nothing(self):
+        """Read to the end of the pattern, ``[[`` and ``x[=--`` hold
+        what makes them foreign, and are never compiled."""
+        for pattern in ("[[", "x[=--", "[a--"):
+            with self.subTest(pattern=pattern):
+                stderr = io.StringIO()
+                with warnings.catch_warnings(), redirect_stderr(stderr):
+                    warnings.simplefilter("always")
+                    found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual("", stderr.getvalue())
+                self.assertEqual(Verdict.FOREIGN, found.verdict)
+
+    def test_a_brace_opening_no_bound_hides_nothing_after_it(self):
+        """``re`` reads ``x{`` as two characters and goes on reading:
+        the ``[[`` after it is a nested set, the ``\\d`` a class."""
+        for pattern in ("x{[[a]", r"x{\d}", "x{1[[a]"):
+            with self.subTest(pattern=pattern):
+                stderr = io.StringIO()
+                with warnings.catch_warnings(), redirect_stderr(stderr):
+                    warnings.simplefilter("always")
+                    found = self_matching(f"pkill -f '{pattern}'")
+
+                self.assertEqual("", stderr.getvalue())
+                self.assertEqual(Verdict.FOREIGN, found.verdict)
+
+    def test_a_question_mark_after_a_brace_opening_no_bound_is_judged(
+            self):
+        """Not a lazy bound: an optional ``{``."""
+        self.assertEqual(Verdict.MATCHES,
+                         self_matching("pkill -f 'cargo{?'").verdict)
+
     def test_a_backslash_before_punctuation_is_read_alike_and_judged(
             self):
         self.assertEqual(Verdict.MATCHES,
@@ -685,6 +786,16 @@ class BoundedSearchTest(unittest.TestCase):
         self.assertEqual(Verdict.SLOW, found.verdict)
         self.assertIsNone(found.correction)
         self.assertLess(took, 1.0)
+
+    def test_a_correction_whose_check_runs_past_its_bound_is_dropped(
+            self):
+        """``ab`` finds the pattern's own text at once; the corrected
+        ``[a]b|[z](x+x+)+y`` matches nothing and backtracks over the
+        run of x after it until the bound."""
+        found = self_matching("pkill -f 'ab|z(x+x+)+y' -u z" + "x" * 28)
+
+        self.assertEqual(Verdict.MATCHES, found.verdict)
+        self.assertIsNone(found.correction)
 
     def test_the_bound_leaves_the_alarm_as_it_found_it(self):
         def theirs(signum, frame):
@@ -989,7 +1100,9 @@ class SelfMatchingHookTest(HookTestCase):
         root = self.repository()
         for command, words in ((CATASTROPHIC, "took longer than"),
                                (r"pkill -f '\d+'", "procps reads"),
-                               ('pkill -f "*cargo"', "does not compile")):
+                               ('pkill -f "*cargo"', "does not compile"),
+                               ("pkill -f 'cargo|x{40000}'",
+                                "pkill and pgrep would reject it")):
             with self.subTest(command=command):
                 _, printed = self.answer_from(root, command, root)
 
@@ -1037,6 +1150,27 @@ class SelfMatchingHookTest(HookTestCase):
 
         self.assertEqual(0, code)
         self.assertEqual("", printed)
+
+    def test_a_bug_in_one_rule_leaves_the_other_rules_refusal(self):
+        root = self.repository()
+        command = "fvm flutter test; pkill -f cargo"
+        with mock.patch("cairn_lib.guard.cli.self_matching",
+                        side_effect=RuntimeError("a bug")):
+            _, toolchain = self.answer_from(root, command, root)
+        with mock.patch("cairn_lib.guard.cli._toolchain",
+                        side_effect=RuntimeError("a bug")):
+            _, pattern = self.answer_from(root, command, root)
+
+        self.assertIn("fvm runs only from", reason(toolchain))
+        self.assertIn("pkill -f matches", reason(pattern))
+
+    def test_a_pattern_re_will_not_take_leaves_the_fvm_refusal(self):
+        root = self.repository()
+
+        _, printed = self.answer_from(
+            root, "fvm flutter test; pkill -f 'x{99999999999}'", root)
+
+        self.assertIn("fvm runs only from", reason(printed))
 
 
 class ThisRepositoryTest(unittest.TestCase):

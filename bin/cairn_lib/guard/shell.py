@@ -23,7 +23,8 @@ So a pattern can match the shell without matching the call — ``bash``,
 This module builds that line for a call, which is the text the guard's
 pattern rule judges against. It is a model, not a reading: the parts
 that change per session — the snapshot's timestamp and id, the cwd
-file's hex — are stand-ins of the same shape; the shell's own name is
+file's hex — are stand-ins of the same shape, so a pattern aimed at one
+session's exact ids cannot be judged; the shell's own name is
 tried as ``/bin/bash``, ``/usr/bin/bash`` and ``bash``, because which of
 them a machine's harness spawns is not in the payload; and the line is
 built with and without ``< /dev/null``, because when the harness adds it
@@ -41,11 +42,13 @@ from dataclasses import dataclass
 SHELL_PROGRAMS = ("/bin/bash", "/usr/bin/bash", "bash")
 
 # Stand-ins for the parts of the wrapper that change per session: the
-# snapshot's millisecond timestamp and six-character id, and the cwd
-# file's four hex digits. Same shape as the real ones, so a pattern
-# written against the shape matches as it would.
-_SNAPSHOT = "snapshot-bash-0000000000000-000000.sh"
-_CWD_FILE = "claude-0000-cwd"
+# snapshot's millisecond timestamp and its id of six lowercase letters
+# and digits (``sunf4b``), and the cwd file's four hex digits, new on
+# every call (``c65a``, ``9615``). Same shape as the ones read, letters
+# and digits both, so a pattern written against the shape matches as
+# it would; one aimed at a session's exact values cannot be judged.
+_SNAPSHOT = "snapshot-bash-0000000000000-qqqq0q.sh"
+_CWD_FILE = "claude-e00e-cwd"
 
 # What follows the quoted call, when anything does.
 _INPUTS = ("", " < /dev/null")

@@ -22,12 +22,13 @@ Three consequences shape it:
 
 Two rules answer, the toolchain's (``command.py``) and the
 self-matching pattern's (``process_pattern.py``), and the refusal is
-whichever fired first in the command. git is asked one thing, and only
-on a toolchain call the guard's own checkout would refuse: which other
-worktrees share the repository, so that a call in any of them is judged
-and corrected against that worktree's pins. A call that passes in the
-guard's own checkout never pays for it, and a listing that fails keeps
-the refusal it was asked about.
+whichever fired first in the command. Each runs on its own, so a bug in
+one is that rule's silence, not the other's. git is asked one thing,
+and only on a toolchain call the guard's own checkout would refuse:
+which other worktrees share the repository, so that a call in any of
+them is judged and corrected against that worktree's pins. A call that
+passes in the guard's own checkout never pays for it, and a listing
+that fails keeps the refusal it was asked about.
 
 The environment is read for one thing: where the wrapper Claude Code
 puts around a call points on this machine, which is part of the command
@@ -56,11 +57,12 @@ __all__ = ["add_group", "reason_for"]
 # Why a pattern's match with the shell could not be told, as the
 # refusal says it.
 _DOUBTS = {
-    Verdict.UNCOMPILED: "does not compile here",
+    Verdict.UNCOMPILED: "does not compile here, or pkill and pgrep "
+                        "would reject it (a repeat count above 32767)",
     Verdict.FOREIGN: "uses syntax procps reads otherwise than this "
-                     "guard's Python does (a backslash before a letter "
-                     "or digit, a POSIX class, (?…), a lazy or "
-                     "possessive quantifier)",
+                     "guard's Python does (a backslash before a letter, "
+                     "a digit or one of < > ` ', a POSIX class, (?…), "
+                     "a lazy or possessive quantifier)",
     Verdict.SLOW: f"took longer than {SEARCH_SECONDS:g} s to match here",
 }
 
@@ -120,11 +122,24 @@ def _run_bash(arguments) -> int:
 def _first_refusal(request: Request,
                    root: Path) -> Violation | SelfMatch | None:
     """Whichever rule fired earliest in the command, if either did."""
-    found = [refusal for refusal in (
-                 _toolchain(request, root),
-                 self_matching(request.command, _shell(os.environ)))
+    rules = (lambda: _toolchain(request, root),
+             lambda: self_matching(request.command, _shell(os.environ)))
+    found = [refusal for refusal in map(_refusal_by, rules)
              if refusal is not None]
     return min(found, key=lambda refusal: refusal.position, default=None)
+
+
+def _refusal_by(rule) -> Violation | SelfMatch | None:
+    """One rule's refusal, or None when the rule itself failed.
+
+    Each rule runs on its own: a bug in one costs that rule's verdict,
+    never the other's. ``fvm flutter test; pkill -f '<a pattern the
+    pattern rule trips on>'`` is still refused for its fvm.
+    """
+    try:
+        return rule()
+    except Exception:  # noqa: BLE001  (see _run_bash)
+        return None
 
 
 def _shell(environment) -> Shell:

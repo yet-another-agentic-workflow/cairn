@@ -15,9 +15,10 @@ The rule, and only this one:
              prefix getopt would take — whose pattern, read as a
              regular expression, matches the shell's command line
     refused  the same, where that cannot be told: a pattern that will
-             not compile, one written in syntax procps reads otherwise,
-             or one whose search runs past its bound. Doubt is a
-             refusal, and it carries no correction
+             not compile — here, or in procps, which rejects a repeat
+             count above 32767 — one written in syntax procps reads
+             otherwise, or one whose search runs past its bound. Doubt
+             is a refusal, and it carries no correction
     else     not this rule's business
 
 Without ``-f`` the pattern is matched against the process *name*, and
@@ -26,10 +27,11 @@ and over-refusing costs one retry.
 
 Python's ``re`` stands in for the POSIX extended expressions procps
 compiles with glibc. Where the two read the same text differently — a
-backslash before a letter or digit (``\\d``, ``\\b``, ``\\1``), anything
-but a plain member inside a bracket expression (``[[:alpha:]]``, a
-backslash, ``&&``), ``(?…)``, a lazy or possessive quantifier — the
-pattern is not compiled at all, and is refused as doubt.
+backslash before a letter or digit (``\\d``, ``\\b``, ``\\1``) or before
+one of ``< > ` '`` (GNU's word and buffer anchors), anything but a plain
+member inside a bracket expression (``[[:alpha:]]``, a backslash,
+``&&``), ``(?…)``, a lazy or possessive quantifier — the pattern is not
+compiled at all, and is refused as doubt.
 
 The correction brackets the first literal letter or digit of each
 top-level branch, ``"[c]argo test"``, ``'[b]uild|[t]est'``: the same
@@ -51,6 +53,7 @@ import re
 import shlex
 from dataclasses import dataclass, replace
 from enum import Enum
+from typing import Iterator
 
 from .command import Segment, Word, segments
 from .deadline import Expired, bounded
@@ -106,14 +109,32 @@ _SIGNAL = re.compile(r"-(\d+|(SIG)?(" + "|".join(_SIGNAL_NAMES)
 # ``$`` before anything else is the regular expression's end anchor.
 _EXPANSION = re.compile(r"\$[\w{(]")
 
+# After a backslash, what glibc reads as an anchor — the start and end
+# of a word, of the text — and Python as the character itself. A
+# backslash before a letter or digit differs too, and is read apart.
+_GNU_ANCHORS = "<>`'"
+
 # Inside a bracket expression, what Python reserves for set operations
 # and warns about; POSIX reads each as two members.
 _SET_OPERATIONS = ("--", "&&", "~~", "||")
 
-# The quantifiers, a ``{m,n}`` bound by its opening brace. A ``?`` or
-# ``+`` after one makes it lazy or possessive in Python; in POSIX it is
-# a second quantifier.
-_QUANTIFIERS = "*+?{"
+# glibc's RE_DUP_MAX. A ``{m,n}`` counting past it is one regcomp
+# rejects, so pkill stops with an error; Python compiles it.
+_REPEAT_LIMIT = 32767
+
+# A bound in any form ``re`` takes as one: ``{m}``, ``{m,}``, ``{,n}``,
+# ``{m,n}``. Any other ``{`` is a character to it, and what follows is
+# read as more pattern.
+_BOUND = re.compile(r"\{(?=[\d,])(\d*)(?:,(\d*))?\}")
+
+# What ``re.compile`` raises for a pattern it will not take: its own
+# error, a repeat count past its maximum, a nesting past the stack.
+_UNCOMPILABLE = (re.error, OverflowError, RecursionError)
+
+# The quantifiers but a bound. A ``?`` or ``+`` after one, or after a
+# bound, makes it lazy or possessive in Python; in POSIX it is a second
+# quantifier.
+_QUANTIFIERS = "*+?"
 
 
 class Verdict(Enum):
@@ -223,10 +244,12 @@ def _verdict(pattern: str, lines: tuple[str, ...],
     """
     if _foreign(pattern):
         return Verdict.FOREIGN
+    if _past_repeat_limit(pattern):
+        return Verdict.UNCOMPILED
     flags = re.DOTALL | (re.IGNORECASE if ignore_case else 0)
     try:
         compiled = re.compile(pattern, flags)
-    except re.error:
+    except _UNCOMPILABLE:
         return Verdict.UNCOMPILED
     try:
         with bounded(SEARCH_SECONDS):
@@ -238,21 +261,34 @@ def _verdict(pattern: str, lines: tuple[str, ...],
 
 def _foreign(pattern: str) -> bool:
     """Whether procps would read ``pattern`` other than ``re`` does."""
-    index = 0
-    while index < len(pattern):
+    for index, end in _constructs(pattern):
         character = pattern[index]
         following = pattern[index + 1:index + 2]
-        end = _past(pattern, index)
-        if character == "\\" and following.isalnum():
+        if character == "\\" and _foreign_escape(following):
             return True
         if character == "(" and following == "?":
             return True
-        if character in _QUANTIFIERS and pattern[end:end + 1] in ("?", "+"):
+        if (_quantifier(pattern, index, end)
+                and pattern[end:end + 1] in ("?", "+")):
             return True
         if character == "[" and _foreign_class(pattern, index):
             return True
-        index = end
     return False
+
+
+def _quantifier(pattern: str, index: int, end: int) -> bool:
+    """Whether the construct from ``index`` to ``end`` repeats what is
+    before it: one of ``*+?``, or a bound. A ``{`` opening no bound is
+    a construct one character long, and a character."""
+    if pattern[index] == "{":
+        return end - index > 1
+    return pattern[index] in _QUANTIFIERS
+
+
+def _foreign_escape(escaped: str) -> bool:
+    """Whether a backslash before ``escaped`` means something else to
+    glibc than to ``re``."""
+    return escaped.isalnum() or (escaped != "" and escaped in _GNU_ANCHORS)
 
 
 def _foreign_class(pattern: str, index: int) -> bool:
@@ -261,12 +297,24 @@ def _foreign_class(pattern: str, index: int) -> bool:
 
     A ``[`` first in it is a nested set to ``re``; ``[:``, ``[.`` and
     ``[=`` open a POSIX class, a collating symbol or an equivalence
-    class; a backslash escapes for ``re`` and is a member for POSIX.
+    class; a backslash escapes for ``re`` and is a member for POSIX. An
+    expression that never closes runs to the end of the pattern.
     """
-    body = pattern[index + 1:_class_end(pattern, index) - 1]
+    closing = _closing_bracket(pattern, index)
+    body = pattern[index + 1:len(pattern) if closing is None else closing]
     return (body.startswith("[") or "\\" in body
             or any(f"[{mark}" in body for mark in ":.=")
             or any(operation in body for operation in _SET_OPERATIONS))
+
+
+def _past_repeat_limit(pattern: str) -> bool:
+    """Whether a ``{m,n}`` bound counts past what glibc will compile."""
+    for index, end in _constructs(pattern):
+        bound = _BOUND.fullmatch(pattern, index, end)
+        if bound and any(int(count) > _REPEAT_LIMIT
+                         for count in bound.groups() if count):
+            return True
+    return False
 
 
 def _name(program: str) -> str:
@@ -444,6 +492,16 @@ def _first_literal(pattern: str, start: int, end: int) -> int | None:
     return None
 
 
+def _constructs(pattern: str) -> Iterator[tuple[int, int]]:
+    """Where each construct of ``pattern`` starts and ends, in order:
+    an escape, a bracket expression, a bound, or one character."""
+    index = 0
+    while index < len(pattern):
+        end = _past(pattern, index)
+        yield index, end
+        index = end
+
+
 def _past(pattern: str, index: int) -> int:
     """Where the construct starting at ``index`` ends."""
     character = pattern[index]
@@ -451,13 +509,20 @@ def _past(pattern: str, index: int) -> int:
         return index + 2
     if character == "[":
         return _class_end(pattern, index)
-    if character == "{":
-        return _after(pattern, "}", index)
-    return index + 1
+    bound = _BOUND.match(pattern, index) if character == "{" else None
+    return bound.end() if bound else index + 1
 
 
 def _class_end(pattern: str, index: int) -> int:
-    """Past the ``]`` closing the bracket expression opened at ``index``.
+    """Past the ``]`` closing the bracket expression opened at ``index``,
+    or the end of the pattern when none does."""
+    closing = _closing_bracket(pattern, index)
+    return len(pattern) if closing is None else closing + 1
+
+
+def _closing_bracket(pattern: str, index: int) -> int | None:
+    """Where the ``]`` closing the bracket expression opened at
+    ``index`` is, or None when it never closes.
 
     A ``]`` first in the class, after an optional ``^``, is a member.
     """
@@ -466,10 +531,5 @@ def _class_end(pattern: str, index: int) -> int:
         inner += 1
     if pattern.startswith("]", inner):
         inner += 1
-    return _after(pattern, "]", inner)
-
-
-def _after(pattern: str, closing: str, index: int) -> int:
-    """Past the next ``closing`` from ``index``, or the end."""
-    found = pattern.find(closing, index)
-    return len(pattern) if found < 0 else found + 1
+    found = pattern.find("]", inner)
+    return None if found < 0 else found

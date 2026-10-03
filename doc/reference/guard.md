@@ -13,7 +13,9 @@ The overview above this reference is [the toolbox](../toolbox.md).
 Two rules, each a failure that recurred: [the pinned
 toolchain](#the-rule-it-enforces), and [a `pkill -f` that matches its
 own shell](#a-pkill--f-that-matches-its-own-shell). One refusal per
-call — whichever rule fired first in the command.
+call — whichever rule fired first in the command. Each rule runs on its
+own: one that fails on a call has no verdict on it, and the other's
+refusal still stands.
 
 ## The rule it enforces
 
@@ -235,7 +237,7 @@ $ … "tool_input":{"command":"pkill -f \"cargo test\""} … | bin/cairn guard b
 | Shape | Verdict |
 | --- | --- |
 | `pkill`/`pgrep` with `-f`, `--full`, a prefix of it (`--fu`) or a group holding `f` (`-af`), whose pattern matches the shell's command line | refused |
-| the same, where that cannot be told: a pattern that will not compile, one procps reads otherwise, one whose search runs past 0.2 s | refused — doubt, no correction |
+| the same, where that cannot be told: a pattern that will not compile — here, or in procps, which rejects a repeat count above 32767 — one procps reads otherwise, one whose search runs past 0.2 s | refused — doubt, no correction |
 | `pkill -f bash`, `pkill -f '^bash'`, `pkill -f '[c]laude'` | refused, no correction: the wrapper holds the text whatever is bracketed |
 | `pkill -f "[c]argo test"` | passes: `[c]argo` matches `cargo`, and its own text is not `cargo` |
 | `cargo test && pkill -f "^cargo"` | passes: the shell's line starts with the shell, not the call |
@@ -274,7 +276,7 @@ It is a model, and these are its edges:
 | the shell's own name | tried as `/bin/bash`, `/usr/bin/bash` and `bash`; a pattern matching any is a match |
 | `<home>/.claude` | `CLAUDE_CONFIG_DIR`, else `$HOME/.claude`, from the hook's environment |
 | `<tmp>` | `TMPDIR`, else `/tmp` |
-| the snapshot's `<ms>-<id>`, the cwd file's `<hex>` | stand-ins of the same shape: thirteen digits, six characters, four hex digits. A pattern naming one session's real id is not seen |
+| the snapshot's `<ms>-<id>`, the cwd file's `<hex>` | stand-ins of the same shape: thirteen digits; six lowercase letters and digits (`sunf4b`); four hex digits, new on every call (`c65a`, `9615`). Each stand-in holds letters and digits both. A pattern aimed at the ids' exact values — `claude-c6`, `a-cwd` — cannot be judged: it is read against the stand-ins, and may pass where the session's ids match it |
 | `< /dev/null` | the line is built with and without it |
 | the wrapper itself | as read on 2026-10-03. A Claude Code release that changes it changes what matches, and this module is where that is fixed |
 
@@ -298,12 +300,20 @@ refusal for doubt, with no correction:
 | Foreign | Python | glibc ERE |
 | --- | --- | --- |
 | a backslash before a letter or digit: `\d`, `\w`, `\s`, `\b`, `\x41`, `\1` | a class, an anchor, a character, a back-reference | `\d` a `d`; `\w`, `\b` GNU's own meanings |
+| a backslash before `<`, `>`, `` ` ``, `'` | the character itself | GNU's anchors, the start and end of a word and of the text: `\<[c]laude` matches the shell's `/claude-…-cwd`, where Python looks for a `<` |
 | a bracket expression holding `[:…:]`, `[.….]`, `[=…=]`, a leading `[`, a backslash, or `--`, `&&`, `~~`, `||` | a nested set, an escape, a set operation reserved (and a warning on stderr) | a POSIX class, a literal backslash, two members |
 | `(?…)` | a flag, a non-capturing group, a look-around | no such syntax |
 | `*?`, `+?`, `??`, `{m,n}?`, and `+` after any of them | lazy or possessive | a second quantifier |
 
 Because a foreign pattern is never compiled, `re` never warns about one,
-and the guard writes nothing to stderr on its account.
+and the guard writes nothing to stderr on its account — a bracket
+expression that never closes, `[[` or `x[=--`, is read to the end of the
+pattern and is foreign for what it holds.
+
+A pattern both read alike can still be one glibc will not compile: a
+`{m,n}` counting past 32767 (`RE_DUP_MAX`), which Python takes. pkill
+and pgrep stop with an error on it, and the guard refuses it as not
+compiling rather than judging a match pkill never makes.
 
 **Every search is bounded.** A pattern such as `(x+x+)+y` backtracks
 exponentially over a line holding a run of `x`: 28 of them took 16.7 s,
@@ -325,8 +335,9 @@ and `(vite|esbuild)` alone, whose one branch still holds `esbuild`, gets
 no correction.
 
 It is offered only when the corrected call passes this rule against the
-same model of the shell; otherwise the refusal stands alone and says no
-bracketing frees the pattern. Like the toolchain's, it is the `pkill`
+same model of the shell — a check that runs past its bound is not a
+pass; otherwise the refusal stands alone and says no bracketing frees
+the pattern. Like the toolchain's, it is the `pkill`
 call alone: where the text the pattern matches is elsewhere in the
 command — `cargo run & pkill -f "[c]argo run"` holds `cargo run` — the
 refusal stands, and the correction is the `pkill` to send on its own.
