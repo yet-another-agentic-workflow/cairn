@@ -236,15 +236,17 @@ def perform(roadmap: Roadmap, acceptance: Acceptance,
             something already went wrong is code nobody has run.
     """
     return transition.perform(
-        roadmap, _transition_of(acceptance), identity,
+        roadmap, as_transition(acceptance), identity,
         store_message(acceptance, work))
 
 
-def _transition_of(acceptance: Acceptance) -> transition.Transition:
+def as_transition(acceptance: Acceptance) -> transition.Transition:
     """The general transition this acceptance is a case of.
 
     Accepting is the same three steps as every other status change,
-    with the preconditions and the message being what is its own.
+    with the preconditions and the message being what is its own. Public
+    because the command reads its commit back by the transition's paths,
+    as every other status change is read.
     """
     return transition.Transition(
         task_id=acceptance.task_id,
@@ -370,7 +372,7 @@ def _steps(roadmap: Roadmap, acceptance: Acceptance,
     merge = landing.merge_step(place)
     store = landing.GitStep(
         roadmap.root,
-        ("commit", "--", *_transition_of(acceptance).paths))
+        ("commit", "--", *as_transition(acceptance).paths))
     merging = (merge.rendered, lambda: _ran(landing.run, merge))
     recording = (store.rendered,
                  lambda: perform(roadmap, acceptance, identity, work))

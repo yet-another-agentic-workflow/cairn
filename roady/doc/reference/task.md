@@ -2,12 +2,16 @@
 
 Where one task sits, and the four rules that put it there. `path` and
 `check` only read — the roadmap, the files the working tree holds, and
-every branch and working tree; `new` writes two files, `organize`
-writes one `git mv` per task, `place` writes the milestone and its
-order together, `ready`, `start` and `review` each move one task to a
-status and commit it in the store, and `accept` makes the whole
-`review → done` transition — a commit of its own in the store, after
-landing the branch, or alone where `main` already holds the work.
+every branch and working tree; `new` writes two files and commits them,
+`organize` stages one `git mv` per task and commits nothing, `place`
+writes the milestone and its order together and commits what it
+changed, `ready`, `start` and `review` each move one task to a status
+and commit it in the store, and `accept` makes the whole `review →
+done` transition — a commit of its own in the store, after landing the
+branch, or alone where `main` already holds the work. Every one of
+those writers says what its commit carried and what it left
+uncommitted — see [It says what it carried, and what it
+left](#it-says-what-it-carried-and-what-it-left).
 Installation and the shape of the tool are in
 [`../../README.md`](../../README.md).
 The overview above this reference is [the toolbox](../toolbox.md).
@@ -60,7 +64,22 @@ F073: next free F; 4 branches and 4 working trees claim 129 ids
   doc/roadmap/tasks/backlog/<id>-<slug>/00-meta.yml        13 fields empty
   doc/roadmap/tasks/backlog/<id>-<slug>/10-description.md  5 sections
 next: fill them; the task-create skill says what each means: roady skills path task-create
+F073: backlog
+  git -C doc/roadmap commit -- tasks/backlog/<id>-<slug> tasks/<id>-<slug> tasks/archive/<id>-<slug>
+doc/roadmap: committed 9f21ab0
+  carried 00-meta.yml, 10-description.md
+  left nothing
+  00-meta.yml, once filled: roady task place F073 commits it with the milestone
+  10-description.md, once filled: roady task ready F073 commits it
 ```
+
+The last two lines are what commits the next edit to each file, and the
+two answers differ on purpose. The fields ride `task place`, which
+writes the task's `00-meta.yml` when it writes a milestone into it — so
+`task-create` places last, after the scores. The description waits for
+the maintainer's read, which `task ready` records; until then a
+modified description is the review gate, not a forgotten write. A task
+left in no milestone has its fields committed by `task ready` too.
 
 `--type` is a kind letter as `schema.yml` declares it — `F` feature, `T`
 todo, `B` bug, `D` documentation, `U` unclear — and one it does not
@@ -155,9 +174,9 @@ under it.
 
 ### What it does not do
 
-It writes two files and stops: no `git add`, because this tool stays out
-of the maintainer's index and two new files show up in `git status` on
-their own. It writes no `milestone:`, because placing a task means
+It writes two files, commits them in the store — limited to the task's
+own directory, as every transition is — and stops. It writes no
+`milestone:`, because placing a task means
 writing the milestone's `tasks:` order in the same breath, which is
 `task place`. And it does not refuse while an unrelated duplicate
 stands — creating a task must not be blocked by a defect it has nothing
@@ -318,15 +337,29 @@ bin/roady task organize            # every task that is out of place
 bin/roady task organize F059 T021  # only these, in either direction
 ```
 
-One line per move, and nothing when there is nothing to do:
+One line per move, then one `left` line per move git still shows, and
+nothing when there is nothing to do:
 
 ```text
 $ bin/roady task organize
+doc/roadmap/tasks/backlog/<id>-<slug> -> doc/roadmap/tasks/<id>-<slug>
 doc/roadmap/tasks/<id>-<slug> -> doc/roadmap/tasks/archive/<id>-<slug>
+  left tasks/<id>-<slug>/: roady task start F059 commits it
+  left tasks/archive/<id>-<slug>/: no roady command commits it; git -C doc/roadmap commit -- tasks/<id>-<slug> tasks/archive/<id>-<slug>
 $ bin/roady task organize ; echo $?
 nothing to move
 0
 ```
+
+**It commits nothing, and says what will.** The move is staged, and it
+rides the task's next transition — whichever it is, by the task's
+status: `backlog` → `task ready`, `ready` and `blocked` → `task start`,
+`in-progress` → `task review`, `review` → `task accept`. Every
+transition commits the task's directory in every tier, so both sides of
+the move go in that one commit. A task in a final status has no next
+transition — a hand-finished task moved into `archive/` — so its line
+says no roady command commits it and prints the pathspec commit that
+would.
 
 The tier is a function of the status, so `organize` names the invariant
 rather than a direction: `backlog → ready` and `ready → backlog` are both
@@ -374,10 +407,16 @@ F014: v1 -> v2, after F026
   doc/roadmap/milestones/v1-make-it-usable/meta.yml  F014 removed
   doc/roadmap/milestones/v2-checklists/meta.yml      F014 after F026
   doc/roadmap/tasks/<id>-<slug>/00-meta.yml          milestone: v2
+  git -C doc/roadmap commit -- milestones/v1-make-it-usable/meta.yml milestones/v2-checklists/meta.yml tasks/<id>-<slug>/00-meta.yml
+doc/roadmap: committed 9f21ab0
+  carried 00-meta.yml, milestones/v1-make-it-usable/meta.yml, milestones/v2-checklists/meta.yml
+  left nothing
 ```
 
-One line per file, printed before the writing, as `accept` does: the
-block stands whether every write lands or not.
+One line per file, and the commit it will run, printed before the
+writing, as `accept` does: the block stands whether every write lands
+or not. Then the commit, and what it carried and left — see [It says
+what it carried, and what it left](#it-says-what-it-carried-and-what-it-left).
 
 ### A milestone without a position is refused
 
@@ -451,9 +490,51 @@ hook refuses rather than one that looks correct. Nothing rolls back, for
 `accept`'s reason: code running after something already went wrong is
 code nobody has run.
 
-`place` stages nothing; `--roadmap` names the store whose two files it
-edits. It has no `--dry-run`: `accept` has one because it writes a
-commit, while this edits two files a `git diff` shows.
+### It commits what it changed
+
+One commit in the store, as the store's identity, limited to the files
+the placement changed — the list it leaves, the list it joins, and the
+task's `00-meta.yml` when the milestone changes:
+
+```text
+chore(roadmap): place F014
+
+Title of F014
+```
+
+A reorder inside one milestone is that one list. `--milestone none` is
+the list the task leaves and the field. A placement that changes no
+file's content commits nothing and says so, exit `0`:
+
+```text
+nothing to commit; F014 is already placed there and its files are unchanged
+```
+
+**Committed, as `task new` commits its skeleton**, because a milestone
+order nobody commits is one no other worktree sees: every session that
+created a task used to end with the order modified in the shared store
+and no command to commit it. `place` is not part of the review gate. It
+writes the task's `00-meta.yml` only when the milestone changes, so a
+reorder never commits a preparer's edits, and the description and the
+plan still ride `task ready` alone.
+
+**Only what it changed.** `plan` rewrites the list a task joins even
+when the text comes out identical, so the files are compared before
+the write; a list the placement leaves as it was is not committed, even
+where it holds somebody's uncommitted edit. A list it does change is
+committed whole — an uncommitted hand edit to the same list rides along
+under this task's message, which the `carried` line names and `git
+show` in the store shows. With every `place` committing, such an edit
+can only be a hand edit.
+
+**A transition never carries a milestone list.** It would sweep the
+shared list in under an unrelated task's message, so `place` is the one
+command that commits one.
+
+`--roadmap` names the store whose files it edits and commits. It has no
+`--dry-run`, as `ready` and `review` have none: the block it prints
+before writing names every file and the commit, and a placement is
+undone by placing again.
 
 ## task check
 
@@ -761,14 +842,19 @@ Two details that took a working tree to find:
   this runs. It stages only paths that are *on disk*, because `git add`
   refuses a pathspec matching nothing — which is what the source of a
   move is, once `git mv` has happened.
-- **The commit names both sides of a move.** Naming only the
-  destination leaves the deletion behind, and the task is then in two
-  tiers at once — which `task check` reports as an id two directories
-  claim. A side git has nothing to record for is dropped: `git commit`
-  refuses a pathspec naming nothing it knows, and the source of a move
-  out of a directory git never held is exactly that. `git status`
-  answers which side that is, and a path it says nothing about could
-  not have carried anything into the commit anyway.
+- **The commit names the task's directory in every tier**, moving or
+  not. Naming only the destination of a move leaves the deletion
+  behind, and the task is then in two tiers at once — which `task
+  check` reports as an id two directories claim. The tiers it is not
+  moving between matter too: `task organize` stages a move and commits
+  nothing, and a later transition that named only the tier the task is
+  in now committed the new side alone, leaving the deletion staged and
+  the store's `HEAD` holding the task twice while `task check`, which
+  reads the checked-out tree, said nothing. A path git has nothing to
+  record for is dropped: `git commit` refuses a pathspec naming nothing
+  it knows, and a tier the task was never in is exactly that. `git
+  status` answers which those are, and a path it says nothing about
+  could not have carried anything into the commit anyway.
 
 ### Nothing to commit is an answer
 
@@ -792,12 +878,64 @@ command that does it is printed:
 $ bin/roady task ready F060
 F060: backlog -> ready
   tasks/backlog/<id>-<slug> -> tasks/<id>-<slug>
-  git -C ../keepclone-roadmap commit -- tasks/backlog/… tasks/…
+  git -C ../keepclone-roadmap commit -- tasks/backlog/… tasks/… tasks/archive/…
 ../keepclone-roadmap: committed 9f21ab0
+  carried 00-meta.yml, 10-description.md, 30-plan.md
+  left nothing
 ```
 
 A tool that edits somebody else's checkout without saying so is one
 nobody can check.
+
+### It says what it carried, and what it left
+
+Under the commit line, two halves, on every write to the store — `new`,
+`place`, `ready`, `start`, `review` and both ways of `accept`:
+
+```yaml
+carried: the files the commit holds under the paths the command wrote —
+         a file in the task's directory by its name there, once even
+         when the commit moved it; anything else, a milestone list, by
+         its path in the store
+left:    "left nothing", or one line per file git status still shows
+         under those paths, and what commits it
+```
+
+**Read back from git after the write, never from what the command meant
+to write.** A line built from the intent prints the same whether the
+staging worked or not — and a staging that did not work is the one
+thing it is there to show. Read back, it agrees with `git status` in
+the store by construction.
+
+**Always printed, `left nothing` included**: a line that is sometimes
+absent cannot be told from a roady that never prints it, or from a
+check that did not run. A transition with nothing to commit prints its
+one sentence instead, which already says both halves.
+
+**What commits a left file is the task's next transition**, by its
+status — every transition commits the task's whole directory:
+
+```yaml
+backlog:           roady task ready <ID>
+ready, blocked:    roady task start <ID>
+in-progress:       roady task review <ID>
+review:            roady task accept <ID>
+done, cancelled,
+deprecated:        none
+```
+
+Where there is none — a finished task, or a file outside the task's
+directory, which no transition carries — the line says so, and names
+the commit that would:
+
+```text
+  left tasks/archive/<id>-<slug>/: no roady command commits it; git -C ../keepclone-roadmap commit -- tasks/<id>-<slug> tasks/archive/<id>-<slug>
+```
+
+A file git ignores in a task's directory — an artifact a task keeps out
+of the store on purpose — is neither carried nor left, and not named:
+`git status` does not show it either. Everything goes to stdout; stderr
+and the exit codes are as they were.
 
 ## task accept
 
@@ -821,16 +959,27 @@ F060: review -> done
   committing that in ../keepclone-roadmap, as roady
   recording keepclone@d6c4c3d
   git -C {keepclone}/keepclone merge --ff-only fix/F060-slug
-  git -C {keepclone}/roadmap commit -- tasks/… tasks/archive/…
+  git -C {keepclone}/roadmap commit -- tasks/… tasks/archive/… tasks/backlog/…
   git -C {keepclone}/agent1 switch agent1
   git -C {keepclone}/agent1 merge --ff-only main
   git -C {keepclone}/agent1 branch --delete fix/F060-slug
 ../keepclone-roadmap: committed 9f21ab0
+  carried 00-meta.yml, 10-description.md, 30-plan.md, 40-log.md, 50-result.md
+  left nothing
 agent1 is now level with main
 ```
 
 `--dry-run` prints the same block, lists the same commands, and runs
-none of them.
+none of them. In place of the commit it prints what the store commit
+would carry, read from the store's git the same way:
+
+```text
+  would carry 00-meta.yml, 10-description.md, 30-plan.md, 40-log.md, 50-result.md
+```
+
+That is the question to ask before accepting — did the log and the
+result, and the plan as the execution corrected it, make it into the
+store — answered without a trip to the store.
 
 ### Run from inside the store
 
@@ -948,10 +1097,12 @@ worktree is left as it was — a task branch that still exists stays.
 $ bin/roady task accept F060 --sha keepclone@d6c4c3d
 F060: review -> done
   ../keepclone-roadmap/tasks/<id>-<slug> -> ../keepclone-roadmap/tasks/archive/<id>-<slug>
-  git -C ../keepclone-roadmap commit -- tasks/<id>-<slug> tasks/archive/<id>-<slug>
+  git -C ../keepclone-roadmap commit -- tasks/<id>-<slug> tasks/archive/<id>-<slug> tasks/backlog/<id>-<slug>
   recording keepclone@d6c4c3d
   main already holds the work: nothing merged, no branch switched or deleted
 ../keepclone-roadmap: committed 9f21ab0
+  carried 00-meta.yml, 10-description.md, 30-plan.md, 40-log.md, 50-result.md
+  left nothing
 ```
 
 **The work is checked, not asserted.** Each `--sha` reads as
@@ -994,7 +1145,8 @@ The footer cross-check reads the commits of this repository that
 the footer is on the work it merged, as landing reads every commit
 ahead — and warns on stderr when none carries `Closes <ID>`. Here it is
 the one check that catches a typo naming an unrelated commit `main`
-happens to hold. `--dry-run` prints the same and writes nothing.
+happens to hold. `--dry-run` prints the same, and what the store
+commit would carry, and writes nothing.
 
 From a branch that is *behind* `main` with commits of its own — what a
 squash or a cherry-pick onto `main` leaves — `HEAD` is not level with
@@ -1018,8 +1170,11 @@ repository the maintainer was not standing in.
 else on disk, so a directory staged file-by-file archives the plan as
 it started and leaves the log and the result untracked in their new
 home. Accepting therefore stages the destination directory, not the
-status file. Nothing has to be committed in the store first, which is
-the point: `accept` is the only command the maintainer runs.
+status file — and commits the task's directory in every tier, so a move
+`task organize` staged earlier goes with it. Nothing has to be
+committed in the store first, which is the point: `accept` is the only
+command the maintainer runs. The `carried` line under the commit names
+every file it took, and `--dry-run` names them beforehand.
 
 ### Why a commit in the store, and not an amend
 
@@ -1182,7 +1337,9 @@ bin/roady_lib/task/
 ├── fields.py    set_field(), set_status(), and why it is a line edit
 ├── milestone_list.py  insert(), remove(), entries() over a tasks: block
 ├── placement.py refusals(), plan(), perform(), disagreements()
-├── transition.py plan(), perform(), start_refusals(), message()
+├── transition.py plan(), perform(), start_refusals(), message(),
+│                next_command(), tier_directories()
+├── carried.py   account(), would_carry(): what a write carried and left
 ├── accept.py    branch_state(), refusals(), plan(), perform(), land()
 ├── landing.py   read(), refusals(), and the git steps a landing runs
 ├── merged.py    read(), refusals(), plan(), perform() for work main holds
@@ -1254,6 +1411,16 @@ and `plan` are functions of what it returns, tested with no git; and
 `perform` writes the store through `transition.perform` with the
 message `accept.recorded_message` writes for a landing too. It never
 reads `landing.py`.
+
+`carried.py` is the account every writer prints, and it keeps the split
+the hardest: it reads nothing. `cli.py` asks `repository.py` what the
+commit holds and what `git status` still shows — `committed_files`,
+`uncommitted_files`, `files_under` for a dry run — and `account`,
+`left_by_a_move` and `would_carry` turn the readings into names and
+into the command that commits each left file, so the classification is
+tested with no git. `place`'s commit is in `cli.py` too, after
+`placement.perform`, as `new`'s is after `create`: `placement.py` stays
+the planner and the writer of files, with no git in it.
 
 `fields.py` is separate because it is a different kind of thing: the
 first function here that writes a roadmap file's *content*. `accept`

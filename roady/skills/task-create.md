@@ -9,7 +9,7 @@ description: >
 
 # Create Task Skill
 
-Version: **2.2**
+Version: **2.3**
 
 Turn an idea, a finding, a bug report or the tail of a design session into
 a structured task.
@@ -122,23 +122,16 @@ and it should stay stable afterwards.
 
 What comes back is a skeleton: `id`, `title`, `status` and `created` are
 filled and **every other field is empty, on purpose**. Filling them is
-this step's work — epic, milestone, components, dependencies, the abstract,
-and the scores below. An empty field is a question; leaving one empty is
-not an option, and neither is answering it to make the task look complete.
+this step's work — epic, components, dependencies, the abstract, and the
+scores below; the milestone comes last, through `task place`. An empty
+field is a question; leaving one empty is not an option, and neither is
+answering it to make the task look complete.
 
 Fill `10-description.md`'s five sections — Abstract, Context, Goal,
 Acceptance Criteria, Evidence — under the headings the command wrote.
 
-Assigning a milestone is one command, because it is one decision in two
-files — and the position outranks every score, so it is not the half to
-leave to a default:
-
-```sh
-roady task place <ID> --milestone v2 --after F026
-```
-
-`--before <ID>`, `--first` and `--last` say it the other ways. A
-milestone with no position is refused.
+The milestone is the one field you do not write by hand: placing the
+task is the last step, § 6, after every other field is filled.
 
 ---
 
@@ -175,6 +168,28 @@ task look ready defeats the only purpose the field has.
 
 ---
 
+## 6. Place it, last
+
+Assigning a milestone is one command, because it is one decision in two
+files — and the position outranks every score, so it is not the half to
+leave to a default:
+
+```sh
+roady task place <ID> --milestone v2 --after F026
+```
+
+`--before <ID>`, `--first` and `--last` say it the other ways. A
+milestone with no position is refused.
+
+**Last, because it commits.** `place` commits the milestone's order and
+the task's `00-meta.yml` in one commit of the store, so every field
+filled before it rides that commit, and a field filled after it is left
+uncommitted with nothing but `roady task ready <ID>` to take it. Read
+the `carried` and `left` lines it prints: `left nothing` is the end of
+this skill.
+
+---
+
 ## Output
 
 ```text
@@ -195,7 +210,18 @@ commit of everything staged would carry whatever another agent was
 preparing at the same moment. A task left uncommitted is one no other
 worktree can see.
 
-It writes no `milestone:` — placing a task means writing the milestone's
-`tasks:` order in the same breath, which is step 3 above.
+What the session leaves in the store:
+
+```yaml
+committed:   the skeleton, by roady task new
+             the fields and the milestone's order, by roady task place
+uncommitted: 10-description.md — the review gate; roady task ready <ID>
+             commits it with the plan, once the maintainer has read both
+```
+
+A task left in no milestone has no `place` to commit its fields; they
+ride `roady task ready <ID>` with the description. Both commands print
+which files they carried and which they left, and the line under
+`task new` says which command commits each file you fill.
 
 Next step: `task-prepare`.

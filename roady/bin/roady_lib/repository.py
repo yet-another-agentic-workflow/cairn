@@ -23,6 +23,12 @@ are what say that one has overtaken the other, so a board can notice
 that a plan is older than the work it depends on without anybody having
 written a date down.
 
+``committed_files``, ``uncommitted_files`` and ``files_under`` are what
+a store write is read back by: what its commit carried, and what it
+left. They are asked after the write rather than worked out from what
+the command meant to write, because a report built from the intent
+says the same thing whether the staging worked or not.
+
 The writers are ``move_path`` and ``commit_paths``, and both write
 through git rather than around it — a rename git has staged is a rename
 in ``git status`` and follows the file in ``git log --follow``, and a
@@ -317,6 +323,87 @@ def uncommitted(root: Path) -> tuple[str, ...]:
     """
     listing = _git_output(root, "status", "--porcelain")
     return tuple(line for line in listing.splitlines() if line.strip())
+
+
+def uncommitted_files(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
+    """Every file under these paths that no commit holds as it stands.
+
+    Staged, modified, deleted and untracked alike, one entry per file:
+    an untracked directory is listed file by file rather than collapsed
+    into one entry, and a staged rename is its two sides. What git
+    ignores is not here, as ``git status`` does not show it either.
+
+    Args:
+        root: a directory inside the git working tree; the store, for
+            every caller so far.
+        paths: what to ask about, relative to ``root``.
+
+    Returns:
+        The files, sorted and relative to ``root`` — not to the
+        repository's top, which a store nested in a repository is not.
+
+    Raises:
+        RoadyError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    prefix = _git_output(root, "rev-parse", "--show-prefix").strip()
+    listing = _git_output(root, "status", "--porcelain", "-z",
+                          "--untracked-files=all", "--no-renames", "--",
+                          *paths)
+    # Porcelain names a path from the top of the repository, after two
+    # status letters and a space, whatever directory it was asked from.
+    return tuple(sorted({entry[3:].removeprefix(prefix)
+                         for entry in _names(listing)}))
+
+
+def committed_files(root: Path, commit: str,
+                    paths: Sequence[str]) -> tuple[str, ...]:
+    """The files one commit changed under these paths.
+
+    Both sides of a rename, because a commit that carried a move carried
+    a deletion as well, and the deletion is what is forgotten.
+
+    Args:
+        root: a directory inside the git working tree.
+        commit: the commit to read; a store's first commit included.
+        paths: what to limit the answer to, relative to ``root``.
+
+    Returns:
+        The files, sorted and relative to ``root``.
+
+    Raises:
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or ``commit`` is not a commit here.
+    """
+    listing = _git_output(root, "diff-tree", "-r", "-z", "--root",
+                          "--no-commit-id", "--name-only", "--no-renames",
+                          "--relative", commit, "--", *paths)
+    return tuple(sorted(set(_names(listing))))
+
+
+def files_under(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
+    """Every file under these paths, tracked or not, that git does not
+    ignore.
+
+    ``present_files`` asks the same of a whole tree, keeping a hook's
+    environment; this is limited to a pathspec and keeps none.
+
+    Args:
+        root: a directory inside the git working tree.
+        paths: what to ask about, relative to ``root``.
+
+    Returns:
+        The files, sorted and relative to ``root``. A tracked file
+        deleted from disk is still here: a commit would carry its
+        deletion.
+
+    Raises:
+        RoadyError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    listing = _git_output(root, "ls-files", "-z", "--cached", "--others",
+                          "--exclude-standard", "--", *paths)
+    return tuple(sorted(set(_names(listing))))
 
 
 def last_commit_date(root: Path, path: str) -> str | None:

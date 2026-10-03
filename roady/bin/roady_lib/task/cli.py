@@ -6,20 +6,30 @@ answers "where is F048?", so that no file has to write the answer down,
 and warns on stderr when that task's plan predates work it depends on —
 an executor resolves an id with this command and with no other, so it
 is where the warning has to be.
-``organize`` puts a task in the tier its status implies. ``place`` puts
-one in a milestone and in that milestone's order, which are two files
-and one decision. ``check`` is the guard over four rules — a task named
-by its path, a task whose location and status disagree, an id two
-directories claim, and a task and a milestone that contradict each other
-— and the pre-commit hook runs it. ``ready``, ``start`` and ``review``
-are the status moves a skill makes, each committed in the store; only
-``start`` refuses, a task in the backlog or the archive by its status
-or by its directory, and the backlog is what it sends to ``ready``.
+``organize`` puts a task in the tier its status implies, staging the
+move for the task's next transition to commit. ``place`` puts one in a
+milestone and in that milestone's order, which are two files and one
+decision, and commits the files it changed. ``check`` is the guard over
+four rules — a task named by its path, a task whose location and status
+disagree, an id two directories claim, and a task and a milestone that
+contradict each other — and the pre-commit hook runs it. ``ready``,
+``start`` and ``review`` are the status moves a skill makes, each
+committed in the store; only ``start`` refuses, a task in the backlog or
+the archive by its status or by its directory, and the backlog is what
+it sends to ``ready``.
 ``accept`` makes the one transition that touches several: a
 reviewed task set done, archived, and both committed in the store,
 naming the commit that did the work — landing the branch first, or,
 where ``main`` already holds the work and ``--sha`` names it, writing
 the store alone.
+
+Every command that writes the store says what its commit carried and
+what it left uncommitted, read back from git (``carried.py``), through
+``report_committed`` and ``report_left``. Each writer commits a
+different subset of what it wrote, and one of the states left behind —
+a plan waiting for the maintainer's read — is deliberate; said out loud,
+that gate no longer reads like a forgotten write. A new writer reports
+through the same two.
 
 ``--roadmap`` is the entry point's, not this group's: every command
 takes it, and it arrives as ``configuration.store``. It names the store
@@ -47,23 +57,32 @@ from ..errors import RoadyError
 from ..exits import EXIT_ERROR, EXIT_OK
 from ..repository import (
     ABBREVIATED_HASH,
+    commit_paths,
+    committed_files,
+    files_under,
     present_files,
     repository_name,
     repository_root,
+    uncommitted_files,
 )
 from ..roadmap.aging import read_aging
 from ..roadmap.deriving import deriving_tasks
-from ..roadmap.loading import load_roadmap
+from ..roadmap.loading import (
+    TASK_DESCRIPTION_FILE,
+    TASK_META_FILE,
+    load_roadmap,
+)
 from ..roadmap.model import Roadmap, Task
 from ..roadmap.schema import id_prefixes, load_schema
 from ..roadmap.touching import mentions, touching
-from . import accept, landing, merged, placement, transition
+from . import accept, carried, landing, merged, placement, transition
 from .accept import (
     CLOSES_FOOTER,
     MAIN_BRANCH,
     Acceptance,
     branch_state,
 )
+from .carried import Account, Left
 from .errors import TaskError
 from .hook import install_hook
 from .ids import (
@@ -89,7 +108,12 @@ from .paths import (
 from .placement import UNPLACED, Disagreement, Placement, disagreements
 from .refusal import Refusal
 from .tiers import Misplacement, misplaced, organize
-from .transition import IN_PROGRESS_STATUS, READY_STATUS, REVIEW_STATUS
+from .transition import (
+    BACKLOG_STATUS,
+    IN_PROGRESS_STATUS,
+    READY_STATUS,
+    REVIEW_STATUS,
+)
 
 # Findings are an answer, not a failure: 1 stays "could not do the work".
 EXIT_FINDINGS = 2
@@ -115,7 +139,9 @@ __all__ = [
     "TaskError",
     "add_group",
     "report_allocation",
+    "report_committed",
     "report_findings",
+    "report_left",
     "report_placement",
     "report_landing",
     "report_merged",
@@ -133,9 +159,10 @@ def add_group(groups) -> None:
         description="Create a task with a free id, resolve a task id to "
                     "its directory, keep every task in the tier its "
                     "status implies, place one in a milestone and in "
-                    "its order, report where any of those rules is "
-                    "broken, move a task through ready, in-progress "
-                    "and review, and accept a reviewed task.",
+                    "its order and commit that, report where any of "
+                    "those rules is broken, move a task through ready, "
+                    "in-progress and review, and accept a reviewed "
+                    "task.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _add_new_command(commands)
@@ -205,7 +232,24 @@ def _run_new(arguments) -> int:
     # Committed here rather than left for the maintainer: the store
     # is one repository every worktree reads, and a task nobody has
     # committed is a task no other agent can see.
-    return _run_transition(configuration, allocation.task_id, "create")
+    code = _run_transition(configuration, allocation.task_id, "create")
+    report_filled_next(allocation.task_id)
+    return code
+
+
+def report_filled_next(task_id: str) -> None:
+    """Which command commits each file once task-create has filled it.
+
+    Said here because the two answers differ and both are deliberate:
+    the fields ride the placement, which writes the metadata when it
+    writes the milestone, and the description waits for the
+    maintainer's read, which ``task ready`` records. Without the line a
+    modified description reads the same as a forgotten one.
+    """
+    print(f"  {TASK_META_FILE}, once filled: roady task place {task_id} "
+          f"commits it with the milestone")
+    print(f"  {TASK_DESCRIPTION_FILE}, once filled: "
+          f"{transition.next_command(task_id, BACKLOG_STATUS)} commits it")
 
 
 def _validated_type(text: str, schema: dict) -> str:
@@ -371,7 +415,27 @@ def _run_organize(arguments) -> int:
     for finding in moved:
         print(f"{_named(configuration, finding.source)} -> "
               f"{_named(configuration, finding.destination)}")
+    report_left(configuration, _moves_left(configuration, moved))
     return EXIT_OK
+
+
+def _moves_left(configuration: Configuration,
+                moved: Sequence[Misplacement]) -> tuple[Left, ...]:
+    """Each staged move git still shows, with what commits it.
+
+    ``organize`` commits nothing, so every move is left; read from git
+    all the same, so the line says what the store says.
+    """
+    found = []
+    for finding in moved:
+        paths = (finding.source, finding.destination)
+        left = carried.left_by_a_move(
+            finding.source, finding.destination,
+            uncommitted_files(configuration.store, paths),
+            finding.task_id, finding.status)
+        if left is not None:
+            found.append(left)
+    return tuple(found)
 
 
 def _run_check(arguments) -> int:
@@ -472,8 +536,26 @@ def _run_transition(configuration: Configuration, task_id: str,
     written = transition.perform(roadmap, change,
                                  configuration.identity,
                                  transition.message(verb, change))
-    report_commit(configuration, change, written)
+    report_commit(configuration, change, written,
+                  _account(configuration, change, written))
     return EXIT_OK
+
+
+def _account(configuration: Configuration, change: transition.Transition,
+             written: str | None) -> Account | None:
+    """What the store commit carried of this task, and what it left.
+
+    Read back from git after the write, never from the transition: a
+    line built from what the command meant would print the same whether
+    the staging worked or not. None where nothing was written.
+    """
+    if written is None:
+        return None
+    store = configuration.store
+    return carried.account(
+        change.paths, committed_files(store, written, change.paths),
+        uncommitted_files(store, change.paths), change.task_id,
+        change.status)
 
 
 def report_status_change(configuration: Configuration,
@@ -498,28 +580,80 @@ def report_status_change(configuration: Configuration,
     if change.moves:
         print(f"  {_named(configuration, change.source)} -> "
               f"{_named(configuration, change.destination)}")
-    # The paths print as the store spells them, not as this repository
-    # does: they are the pathspec of a command run *in* the store, so a
-    # line naming them from here would be a line that cannot be pasted.
-    print(f"  git -C {configuration.relative(configuration.store)} "
-          f"commit -- {' '.join(change.paths)}")
+    print(f"  {_commit_command(configuration, change.paths)}")
+
+
+def _commit_command(configuration: Configuration,
+                    paths: Sequence[str]) -> str:
+    """The store's pathspec commit, as a line that can be pasted.
+
+    The paths print as the store spells them, not as this repository
+    does: they are the pathspec of a command run *in* the store, so a
+    line naming them from here would be a line that cannot be pasted.
+    """
+    return (f"git -C {configuration.relative(configuration.store)} "
+            f"commit -- {' '.join(paths)}")
 
 
 def report_commit(configuration: Configuration,
                   change: transition.Transition,
-                  written: str | None) -> None:
-    """The commit that was written, or why there was none.
+                  written: str | None,
+                  account: Account | None) -> None:
+    """The commit that was written and what it carried, or why there
+    was none.
 
     Nothing to commit is an answer rather than a failure, so it goes to
     stdout with an exit code of zero: re-running a transition after the
-    maintainer asked for edits is ordinary.
+    maintainer asked for edits is ordinary. That one sentence says both
+    halves of the account — nothing carried, nothing left.
     """
     if written is None:
         print(f"nothing to commit; {change.task_id} is already "
               f"{change.status} and its files are unchanged")
         return
+    report_committed(configuration, written, account)
+
+
+def report_committed(configuration: Configuration, written: str,
+                     account: Account | None) -> None:
+    """The store commit, then what it carried and what was left.
+
+    Every writer that commits the store prints its commit here, so the
+    two halves of the account cannot be missing from one of them.
+
+    Args:
+        configuration: where the store is, so the commit is named with
+            the repository it was written in.
+        written: the commit's hash.
+        account: what it carried and left, or None to print the commit
+            alone — a report given no reading of git.
+    """
     print(f"{configuration.relative(configuration.store)}: "
           f"committed {written[:ABBREVIATED_HASH]}")
+    if account is None:
+        return
+    print(f"  carried {', '.join(account.carried) or 'nothing'}")
+    # Always a line, "left nothing" included: a line that is sometimes
+    # absent cannot be told from a roady that never prints it.
+    report_left(configuration, account.left)
+
+
+def report_left(configuration: Configuration,
+                left: Sequence[Left]) -> None:
+    """One line per path left uncommitted, naming what commits it.
+
+    The command is the task's next transition. Where there is none —
+    a milestone list, or a finished task — the line says so and names
+    the pathspec commit that would, since nothing else will.
+    """
+    if not left:
+        print("  left nothing")
+    for entry in left:
+        if entry.committer is not None:
+            print(f"  left {entry.path}: {entry.committer} commits it")
+        else:
+            print(f"  left {entry.path}: no roady command commits it; "
+                  f"{_commit_command(configuration, entry.pathspec)}")
 
 
 def _run_accept(arguments) -> int:
@@ -539,13 +673,16 @@ def _run_accept(arguments) -> int:
     work = tuple(arguments.sha or ()) or _recorded_work(configuration,
                                                         acceptance)
     report_transition(configuration, acceptance, arguments.dry_run, work)
+    change = accept.as_transition(acceptance)
     if arguments.dry_run:
         report_rehearsal(accept.rehearse(roadmap, acceptance, place,
                                          configuration.identity, work))
+        report_would_carry(_would_carry(configuration, change))
         return EXIT_OK
     landed = accept.land(roadmap, acceptance, place,
                          configuration.identity, work, _announce)
-    return report_landing(configuration, place, landed)
+    return report_landing(configuration, place, landed,
+                          _account(configuration, change, landed.committed))
 
 
 def _run_accept_merged(configuration: Configuration, roadmap: Roadmap,
@@ -563,10 +700,31 @@ def _run_accept_merged(configuration: Configuration, roadmap: Roadmap,
     acceptance = merged.plan(roadmap, task, work)
     report_merged(configuration, acceptance)
     if arguments.dry_run:
+        report_would_carry(_would_carry(configuration, acceptance.change))
         return EXIT_OK
     written = merged.perform(roadmap, acceptance, configuration.identity)
-    report_commit(configuration, acceptance.change, written)
+    report_commit(configuration, acceptance.change, written,
+                  _account(configuration, acceptance.change, written))
     return EXIT_OK
+
+
+def _would_carry(configuration: Configuration,
+                 change: transition.Transition) -> tuple[str, ...]:
+    """The files the store commit would hold, read from git as they are.
+
+    The rehearsal of the read a real run makes after its commit: what
+    the store's ``git status`` shows under the task's paths, and every
+    file of the directory a move takes along.
+    """
+    store = configuration.store
+    return carried.would_carry(change, files_under(store, (change.source,)),
+                               uncommitted_files(store, change.paths))
+
+
+def report_would_carry(names: Sequence[str]) -> None:
+    """What a dry run's store commit would carry, named as a real run
+    names it."""
+    print(f"  would carry {', '.join(names) or 'nothing'}")
 
 
 def report_merged(configuration: Configuration,
@@ -642,8 +800,78 @@ def _run_place(arguments) -> int:
         return report_refusals(refused)
     placed = placement.plan(roadmap, task, arguments.milestone, position)
     report_placement(configuration, placed)
+    paths = _changed_by(roadmap, placed)
+    if paths:
+        print(f"  {_commit_command(configuration, paths)}")
     placement.perform(placed)
+    written = _commit_placement(configuration, roadmap, task, paths)
+    report_placement_commit(
+        configuration, task.id, written,
+        _placement_account(configuration, task, paths, written))
     return EXIT_OK
+
+
+def _commit_placement(configuration: Configuration, roadmap: Roadmap,
+                      task: Task, paths: Sequence[str]) -> str | None:
+    """Commit the files the placement changed, and nothing else.
+
+    As the store's identity, as ``task new`` commits its skeleton: a
+    placement nobody commits is a milestone order no other worktree
+    sees. Limited by pathspec for the transitions' reason — the store is
+    shared — and never folded into a transition, which would carry a
+    shared list under an unrelated task's message.
+
+    Returns:
+        The hash of the commit, or None when there was nothing to
+        commit.
+    """
+    if not paths:
+        return None
+    identity = configuration.identity
+    return commit_paths(
+        roadmap.root,
+        transition.titled_message("place", task.id, task.title),
+        identity.name, identity.email, paths)
+
+
+def _changed_by(roadmap: Roadmap, placed: Placement) -> tuple[str, ...]:
+    """The files this placement changes, as the store names them.
+
+    Only those, because a commit of a file the placement leaves as it
+    was would commit somebody else's edit to it under this task's
+    message — and a placement that changes nothing has to commit
+    nothing. ``plan`` rewrites the list a task joins even when the text
+    comes out the same, so the text is compared, not the list of writes.
+    """
+    return tuple(write.path.relative_to(roadmap.root).as_posix()
+                 for write in placed.writes
+                 if write.path.read_text(encoding="utf-8") != write.text)
+
+
+def _placement_account(configuration: Configuration, task: Task,
+                       paths: Sequence[str],
+                       written: str | None) -> Account | None:
+    """What the place commit carried and left, read back from git."""
+    if written is None:
+        return None
+    store = configuration.store
+    directories = transition.tier_directories(
+        PurePosixPath(task.path).name)
+    return carried.account(
+        directories, committed_files(store, written, paths),
+        uncommitted_files(store, paths), task.id, task.status)
+
+
+def report_placement_commit(configuration: Configuration, task_id: str,
+                            written: str | None,
+                            account: Account | None) -> None:
+    """The place commit and its account, or the one sentence saying
+    there was nothing to commit — which says both halves."""
+    if written is None:
+        print(f"nothing to commit; {task_id} is already placed there "
+              f"and its files are unchanged")
+        return
+    report_committed(configuration, written, account)
 
 
 def _task(roadmap: Roadmap, task_id: str) -> Task:
@@ -718,7 +946,8 @@ def report_rehearsal(commands: Sequence[str]) -> None:
 
 def report_landing(configuration: Configuration,
                    place: landing.Landing,
-                   landed: accept.Landed) -> int:
+                   landed: accept.Landed,
+                   account: Account | None = None) -> int:
     """What was written, or what failed and what is left to do.
 
     A partial landing is a real state — two repositories with no
@@ -732,14 +961,16 @@ def report_landing(configuration: Configuration,
         place: where the branches went, for the branch to name at the
             end.
         landed: what ran, what was committed, and what is left.
+        account: what the store commit carried and what it left, read
+            back after it; None where no store commit was written,
+            which prints neither half.
 
     Returns:
         The exit code: zero when everything landed, and "could not do
         its work" when something is left.
     """
     if landed.committed is not None:
-        print(f"{configuration.relative(configuration.store)}: "
-              f"committed {landed.committed[:ABBREVIATED_HASH]}")
+        report_committed(configuration, landed.committed, account)
     if landed.finished:
         print(f"{place.home_branch} is now level with {MAIN_BRANCH}")
         return EXIT_OK
@@ -1086,7 +1317,8 @@ def _add_place_command(commands) -> None:
         "place",
         help="put a task in a milestone and in its order, in one step",
         description="Write the task's milestone and its position in "
-                    "that milestone's order together. A milestone "
+                    "that milestone's order together, and commit the "
+                    "files that changed in the store. A milestone "
                     "without a position is refused: the order outranks "
                     "every score, and it is the half that gets "
                     "skipped.",

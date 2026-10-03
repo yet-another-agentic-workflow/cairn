@@ -24,6 +24,13 @@ fails the pre-commit hook. ``task ready`` is what repairs it — the read
 it records is what the backlog was waiting for — and ``review`` repairs
 it the same way; ``start`` refuses it, for the reason above.
 
+**The commit takes the task's directory in every tier**, moving or not.
+``task organize`` stages a move and commits nothing, so the move rides
+the task's next transition — both sides of it, which a commit naming
+only the tier the task is in now would split. That is also why
+``NEXT_TRANSITION`` can say what commits an edit left in a task's
+directory: whichever transition comes next takes all of it.
+
 Before this, only accepting was a command. The other three were prose in
 a skill, and prose does not stage a directory: a task arrived in the
 store untracked, so the first ``task organize`` after it failed with
@@ -54,7 +61,9 @@ from .refusal import Refusal
 from .tiers import (
     ARCHIVE_TIER,
     BACKLOG_TIER,
+    NESTED_TIERS,
     TASKS_DIRECTORY,
+    WORKING_SET_TIER,
     organize,
     tier_for_status,
     tier_of,
@@ -82,6 +91,21 @@ BACKLOG_STATUS = "backlog"
 STARTS_FROM = (READY_STATUS, REVIEW_STATUS, BLOCKED_STATUS,
                IN_PROGRESS_STATUS)
 
+# The transition a task in each status takes next, which is the command
+# that commits an edit left in its directory: every transition commits
+# the task's whole directory. A final status has none — no command moves
+# a finished task — and neither has a status the schema does not know.
+NEXT_TRANSITION = {
+    BACKLOG_STATUS: "ready",
+    READY_STATUS: "start",
+    BLOCKED_STATUS: "start",
+    IN_PROGRESS_STATUS: "review",
+    REVIEW_STATUS: "accept",
+}
+
+# Every tier a task's directory can sit in, the working set first.
+TIERS = (WORKING_SET_TIER, *NESTED_TIERS)
+
 
 @dataclass(frozen=True)
 class Transition:
@@ -105,16 +129,51 @@ class Transition:
 
     @property
     def paths(self) -> tuple[str, ...]:
-        """What the commit is limited to.
+        """What the commit is limited to: the task's directory in every
+        tier, the source first and the destination next.
 
         Both sides of a move, because a commit naming only the
         destination leaves the deletion behind — and a task in two
         tiers at once is what ``task check`` reports as an id two
-        directories claim.
+        directories claim. The tiers it is not moving between, because
+        ``task organize`` stages a move and commits nothing: a later
+        transition that does not move the task would otherwise commit
+        the new side alone, and leave the deletion staged in a tier
+        ``task check`` no longer sees. A path git has nothing to record
+        for is dropped by ``commit_paths``.
         """
-        if self.moves:
-            return (self.source, self.destination)
-        return (self.source,)
+        return tuple(dict.fromkeys(
+            (self.source, self.destination,
+             *tier_directories(PurePosixPath(self.source).name))))
+
+
+def tier_directories(name: str) -> tuple[str, ...]:
+    """Where a task's directory would sit in each tier.
+
+    Args:
+        name: the directory's own name, ``<id>-<slug>``.
+
+    Returns:
+        One path per tier, relative to the roadmap root, the working
+        set first.
+    """
+    return tuple(PurePosixPath(TASKS_DIRECTORY, tier, name).as_posix()
+                 for tier in TIERS)
+
+
+def next_command(task_id: str, status: str) -> str | None:
+    """The command that commits an edit left in this task's directory.
+
+    Args:
+        task_id: the task the edit is in.
+        status: the status the task has now.
+
+    Returns:
+        The task's next transition as a command line, or None for a
+        status no transition moves a task from.
+    """
+    verb = NEXT_TRANSITION.get(status)
+    return None if verb is None else f"roady task {verb} {task_id}"
 
 
 def plan(roadmap: Roadmap, task: Task, status: str | None = None
@@ -234,5 +293,13 @@ def message(verb: str, change: Transition) -> str:
     below it. Accepting adds to this rather than replacing it — see
     ``accept.store_message``.
     """
-    return (f"chore(roadmap): {verb} {change.task_id}\n\n"
-            f"{change.title}\n")
+    return titled_message(verb, change.task_id, change.title)
+
+
+def titled_message(verb: str, task_id: str, title: str) -> str:
+    """The verb and the id in the subject, the title below it.
+
+    Every store commit roady writes about one task has this shape —
+    ``task place`` too, which is a write and not a transition.
+    """
+    return f"chore(roadmap): {verb} {task_id}\n\n{title}\n"

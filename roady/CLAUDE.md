@@ -98,3 +98,14 @@ declare it.
 histories — the store's, and the work's. It commits the store under the
 identity in `roady.yml`, never under the maintainer's. Where `main`
 already holds the work and `--sha` names it, it writes the store alone.
+
+Every writer says what its store commit carried and what it left
+uncommitted, read back from git after the write — `report_committed`
+and `report_left` in `task/cli.py`, over `task/carried.py`. Each commits
+a different subset of what it wrote, and one state left behind, a plan
+waiting for the maintainer's read, is deliberate; the two lines are
+what tell it from a forgotten write. A new writer reports through the
+same two, `left nothing` included. `organize` is the one writer that
+commits nothing: its move rides the task's next transition, which
+commits the task's directory in every tier. `place` commits only the
+files it changed, and no transition ever commits a milestone list.
