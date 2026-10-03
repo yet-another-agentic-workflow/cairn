@@ -4,8 +4,10 @@ Where one task sits, and the four rules that put it there. `path` and
 `check` only read — the roadmap, the files the working tree holds, and
 every branch and working tree; `new` writes two files, `organize`
 writes one `git mv` per task, `place` writes the milestone and its
-order together, and `accept` makes the whole `review → done`
-transition and folds it into the commit that did the work.
+order together, `ready`, `start` and `review` each move one task to a
+status and commit it in the store, and `accept` makes the whole
+`review → done` transition — a commit of its own in the store, after
+landing the branch, or alone where `main` already holds the work.
 Installation and the shape of the tool are in
 [`../../README.md`](../../README.md).
 The overview above this reference is [the toolbox](../toolbox.md).
@@ -20,6 +22,7 @@ The overview above this reference is [the toolbox](../toolbox.md).
 | `roady task place <ID>`   | "Which milestone, and where in its order?"  |
 | `roady task check`        | "Does anything break any of the rules?"     |
 | `roady task ready <ID>`   | "This task is prepared: record it."          |
+| `roady task start <ID>`   | "This task is being worked: say so."         |
 | `roady task review <ID>`  | "This task is worked: put it up for review." |
 | `roady task accept <ID>`  | "This task is reviewed: finish it."         |
 
@@ -667,21 +670,56 @@ caller, and that threads a flag through `transition.py` and
 
 ```sh
 bin/roady task ready F060    # what task-prepare ends in
+bin/roady task start F060    # what task-execute begins with
 bin/roady task review F060   # what task-execute ends in
 ```
 
 Every skill ends in a status change, and all of them are the same three
 steps: the status in `00-meta.yml`, the directory into the tier that
 status implies, and both committed in the store. `task new` commits what
-it has just written, `ready` and `review` move a task on, and `accept`
-is the same transition with preconditions and a richer message. One
-function, with the status varying.
+it has just written, `ready`, `start` and `review` move a task on, and
+`accept` is the same transition with preconditions and a richer
+message. One function, with the status varying.
 
 Before this, only accepting was a command and the rest were prose in a
 skill — and prose does not stage a directory. A task arrived in the
 store untracked, so the next `task organize` failed with `fatal: source
 directory is empty`, and the log and the result an execution wrote
 reached the archive in no commit at all.
+
+### `start` is the one that refuses a status
+
+`ready` and `review` move a task from whatever status it has. `start`
+moves one that is `ready`, `review` (sent back with findings),
+`blocked` (its blocker gone) or `in-progress` already (a session
+resumed), and refuses every other, on stderr with exit `2` and nothing
+written:
+
+```text
+$ bin/roady task start F060
+F060 is backlog, not ready
+  its plan has not been read; the maintainer records that first: roady task ready F060
+```
+
+**Not from `backlog`, though the store's own table allows the arrow.** A
+plan is committed by the maintainer's read, which is `task ready`;
+`start` commits the directory, so from `backlog` it would commit a plan
+nobody has read. Starting a finished task — `done`, `cancelled`,
+`deprecated` — is refused because it is finished.
+
+It reads no working tree, cuts no branch and checks no `depends_on`:
+`task-execute` still cuts the branch, and whether the work a task waits
+on is done is that skill's contract.
+
+### A directory out of its tier moves even when the status does not
+
+A status set by hand and never moved — `in-progress` left in
+`backlog/` — is what the pre-commit hook's `task check` refuses every
+code commit over. A transition to the status the task already has
+still moves its directory and commits both sides, so `start` on that
+task repairs it and the hook has nothing more to say about it. `ready`
+and `review` do the same, sharing the step; a task already in its tier
+is not moved, and a status already in place is not rewritten.
 
 ### The commit is limited to one task, and that is load-bearing
 
@@ -794,8 +832,8 @@ several at once.
 `check --install-hook` refuses the same way, for the same reason, and
 says it: `'task check --install-hook' configures a working tree's git`.
 They are the only two in this group that do; `check` itself, `path`,
-`new`, `organize`, `place`, `ready`, `review`, `touching` and `deriving`
-all answer from a store.
+`new`, `organize`, `place`, `ready`, `start`, `review`, `touching` and
+`deriving` all answer from a store.
 
 Both refuse, too, where `--roadmap` names a store from a directory in no
 repository at all. The store's parent would be a guess at the
@@ -856,8 +894,9 @@ Two repositories and no transaction between them, so a failure halfway
 is a real state rather than one to pretend away:
 
 ```yaml
-work on main, task still review: a stale board. Re-running accepting
-                                 fixes it.
+work on main, task still review: a stale board. Accepting again with
+                                 --sha naming the commit fixes it —
+                                 see "Work main already holds".
 task done, work never merged:    a board that lies, and nothing later
                                  notices.
 ```
@@ -872,6 +911,61 @@ is 1.
 *inside* the repository being worked, its commit lands on the branch
 being merged — so it is made first, or the branch carries a commit
 `main` does not and `git branch --delete` rightly refuses it.
+
+### Work main already holds
+
+```sh
+bin/roady task accept F060 --sha keepclone@d6c4c3d
+```
+
+The branch reached `main` first — merged by hand, or by an accept that
+stopped after its merge — so there is nothing left to land, and the
+landing path refuses: `the tip commit is already reachable from main`.
+Its detail line names `--sha`, because that is what takes this path.
+
+**When `HEAD` has nothing ahead of `main` and `--sha` is given**, accept
+writes the store and nothing else: the status, the archive move, and
+the same commit message a landing accept writes, `Work:` and `Closes`
+included. Nothing is merged, no branch is switched or deleted, and the
+worktree is left as it was — a task branch that still exists stays.
+
+```text
+$ bin/roady task accept F060 --sha keepclone@d6c4c3d
+F060: review -> done
+  ../keepclone-roadmap/tasks/<id>-<slug> -> ../keepclone-roadmap/tasks/archive/<id>-<slug>
+  git -C ../keepclone-roadmap commit -- tasks/<id>-<slug> tasks/archive/<id>-<slug>
+  recording keepclone@d6c4c3d
+  main already holds the work: nothing merged, no branch switched or deleted
+../keepclone-roadmap: committed 9f21ab0
+```
+
+**The work is checked, not asserted.** Each `--sha` reads as
+`<repo>@<commit>`, split at the last `@`. At least one has to name the
+repository accepting runs in — by the name a landing accept records,
+the directory holding its git directory — and every one that does has
+to resolve to a commit `main` contains. That repository is the only one
+that can be asked; an entry naming another is recorded as typed, as
+`--sha` always is. What is recorded is what was typed, not a resolved
+hash.
+
+It refuses, exit `2` and nothing written in either repository: a task
+not in `review`; an entry with no `@`; no entry naming this repository;
+one naming a commit that does not resolve here; one naming a commit
+`main` does not hold. **It does not refuse** an unclean tree, a
+detached `HEAD`, a branch behind `main`, or any of the landing's
+refusals about the home branch: those exist because landing switches
+and merges in the working tree, and this path does neither.
+
+The footer cross-check reads the commits of this repository that
+`--sha` named, and warns on stderr when none carries `Closes <ID>` —
+here it is the one check that catches a typo naming an unrelated
+commit `main` happens to hold. `--dry-run` prints the same and writes
+nothing.
+
+A store *inside* the worked repository is not solved here: the commit
+lands on whatever branch that checkout holds, as `ready` and `review`
+already do, and on a task branch already merged that is a commit `main`
+lacks. cairn and keepclone keep sibling stores.
 
 ### The whole task directory rides the commit
 
@@ -952,6 +1046,7 @@ of the order rather than of a rollback:
 ```text
 F060 is ready, not review
 the tip commit is already reachable from main
+  if main already holds the work, name its commit to record it: --sha <repo>@<commit>
 the working tree holds uncommitted changes
    M frontend/lib/notes/presentation/note_editor/note_editor_screen.dart
   ?? scratch.txt
@@ -977,6 +1072,10 @@ one where "the tip commit is the work" cannot be checked.
 
 A detached head is a refusal rather than an error because the tree is
 otherwise fine: there is simply no branch to merge.
+
+These are the landing's. Accepting work `main` already holds checks
+the task and the `--sha` entries instead, and none of these — see
+"Work main already holds" above.
 
 ### The footer is a cross-check, never a source
 
@@ -1041,7 +1140,10 @@ bin/roady_lib/task/
 ├── fields.py    set_field(), set_status(), and why it is a line edit
 ├── milestone_list.py  insert(), remove(), entries() over a tasks: block
 ├── placement.py refusals(), plan(), perform(), disagreements()
-├── accept.py    branch_state(), refusals(), plan(), perform()
+├── transition.py plan(), perform(), start_refusals(), message()
+├── accept.py    branch_state(), refusals(), plan(), perform(), land()
+├── landing.py   read(), refusals(), and the git steps a landing runs
+├── merged.py    read(), refusals(), plan(), perform() for work main holds
 ├── hook.py      install_hook(), and the git config it reads
 └── cli.py       add_group(), the handlers, and this group's exit codes
 ```
@@ -1100,6 +1202,15 @@ moves nothing. The status has to be on disk and the roadmap re-read
 before the move — and `git mv` stages the rename of an index entry that
 still holds the old content, so the edit needs its own `git add`
 afterwards.
+
+`merged.py` is the other way of accepting, kept out of `accept.py`
+because it shares the store's write and nothing of the branch reading.
+`read` is its one git reader — the `--sha` entries naming this
+repository, resolved, and asked whether `main` holds them; `refusals`
+and `plan` are functions of what it returns, tested with no git; and
+`perform` writes the store through `transition.perform` with the
+message `accept.recorded_message` writes for a landing too. It never
+reads `landing.py`.
 
 `fields.py` is separate because it is a different kind of thing: the
 first function here that writes a roadmap file's *content*. `accept`

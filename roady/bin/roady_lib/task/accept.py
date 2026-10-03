@@ -152,7 +152,9 @@ def refusals(task: Task, state: BranchState) -> tuple[Refusal, ...]:
             f"{task.id} is {task.status}, not {ACCEPTS_FROM}"))
     if not state.commits:
         found.append(Refusal(
-            f"the tip commit is already reachable from {MAIN_BRANCH}"))
+            f"the tip commit is already reachable from {MAIN_BRANCH}",
+            (f"if {MAIN_BRANCH} already holds the work, name its commit "
+             f"to record it: --sha <repo>@<commit>",)))
     if state.uncommitted:
         found.append(Refusal(
             "the working tree holds uncommitted changes",
@@ -194,7 +196,7 @@ def plan(task: Task, state: BranchState) -> Acceptance:
         branch=state.branch,
         behind=state.behind,
         main_worktree=state.main_worktree,
-        closed_by_a_commit=_closed_by_a_commit(task.id, state.commits),
+        closed_by_a_commit=closed_by_a_commit(task.id, state.commits),
     )
 
 
@@ -260,20 +262,31 @@ def store_message(acceptance: Acceptance,
     work commits it belongs to, and the footer a scan finds exactly
     once across the repositories a change touched.
     """
-    lines = [f"chore(roadmap): accept {acceptance.task_id}", "",
-             acceptance.title]
+    return recorded_message(acceptance.task_id, acceptance.title, work)
+
+
+def recorded_message(task_id: str, title: str,
+                     work: Sequence[str] = ()) -> str:
+    """The accepting commit's message, from what it is made of.
+
+    Both ways of accepting write it — landing a branch, and recording
+    work ``main`` already holds — so every accept greps the same.
+    """
+    lines = [f"chore(roadmap): accept {task_id}", "", title]
     if work:
         lines.extend(["", f"Work: {', '.join(work)}"])
-    lines.extend(["", f"{CLOSES_FOOTER} {acceptance.task_id}"])
+    lines.extend(["", f"{CLOSES_FOOTER} {task_id}"])
     return "\n".join(lines) + "\n"
 
 
-def _closed_by_a_commit(task_id: str, commits: tuple[Commit, ...]) -> bool:
-    """Does any commit on the branch say it finishes this task?
+def closed_by_a_commit(task_id: str, commits: Sequence[Commit]) -> bool:
+    """Does any of these commits say it finishes this task?
 
     Every commit, not the tip alone: a task may land as two commits with
     the footer on the first, and reading the tip alone would warn about
-    a branch that is correct.
+    a branch that is correct. Public because recording work ``main``
+    already holds runs the same cross-check over the commits ``--sha``
+    named.
     """
     footer = f"{CLOSES_FOOTER} {task_id}".lower()
     return any(footer in commit.message.lower() for commit in commits)

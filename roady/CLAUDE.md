@@ -78,8 +78,9 @@ in `bin/tests/test_touching.py` and `bin/tests/test_deriving.py`.
 
 ## Writing to a store
 
-`task new`, `task organize`, `task place`, `task ready`, `task review`
-and `task accept` write. Like every command they take `--roadmap`, which
+`task new`, `task organize`, `task place`, `task ready`, `task start`,
+`task review` and `task accept` write. Like every command they take
+`--roadmap`, which
 has one meaning everywhere — the store — and replaces nothing else: the
 repository a command works on, and the branch `accept` lands, stay the
 working directory's. It is declared once, by the parser class in
@@ -95,4 +96,5 @@ declare it.
 
 `task accept` is the one command that writes to two repositories'
 histories — the store's, and the work's. It commits the store under the
-identity in `roady.yml`, never under the maintainer's.
+identity in `roady.yml`, never under the maintainer's. Where `main`
+already holds the work and `--sha` names it, it writes the store alone.

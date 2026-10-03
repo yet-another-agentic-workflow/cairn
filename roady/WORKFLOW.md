@@ -16,9 +16,10 @@ second.
 | `/cairn:task-prepare <ID>` | you → agent | Closes the questions and writes the plan | a description and a plan on disk, **uncommitted** — your review gate | any worktree, any branch | [skill](skills/task-prepare.md) |
 | `roady task ready <ID>` | you | Says you have read the plan | status `ready`, in the working set, committed | any worktree, any branch | [transitions](doc/reference/task.md#the-transition-commands) |
 | `/cairn:task-execute <ID>` | you → agent | Cuts `<type>/<ID>-<slug>` from `main` and does the work | a branch carrying the work, `40-log.md` and `50-result.md` written | **the worktree that will do it** | [skill](skills/task-execute.md) |
+| `roady task start <ID>` | agent | Says the task is being worked — the skill's first act after cutting the branch, and the way back from `review` | status `in-progress`, in the working set, committed; nothing for the pre-commit hook to report about it | same worktree | [transitions](doc/reference/task.md#the-transition-commands) |
 | `roady task review <ID>` | agent | Puts the task up for review — the agent's own last act | status `review`, records committed; the board says there is something to look at | same worktree | [transitions](doc/reference/task.md#the-transition-commands) |
 | `git commit` | you | Commits the code, from the message the agent proposed | a clean tree, which accepting requires | same worktree, on the task's branch | — |
-| `roady task accept <ID>` | you | Merges, records, archives and tidies the branch | merged into `main`, archived, branch gone, worktree back on its own | same worktree, still on the task's branch | [task accept](doc/reference/task.md#task-accept) |
+| `roady task accept <ID>` | you | Merges, records, archives and tidies the branch; where `main` already holds the work, `--sha <repo>@<commit>` records it and merges nothing | merged into `main`, archived, branch gone, worktree back on its own — or, for work already on `main`, archived and nothing else moved | same worktree, still on the task's branch | [task accept](doc/reference/task.md#task-accept) |
 | `git merge --ff-only main` | you | Brings the *other* worktrees level | worktrees ready for the next task | each other worktree | [Worktrees](#worktrees) |
 
 The first four rows touch only the store, so where you stand does not

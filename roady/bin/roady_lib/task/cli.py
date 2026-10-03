@@ -11,9 +11,14 @@ one in a milestone and in that milestone's order, which are two files
 and one decision. ``check`` is the guard over four rules — a task named
 by its path, a task whose location and status disagree, an id two
 directories claim, and a task and a milestone that contradict each other
-— and the pre-commit hook runs it. ``accept`` makes the one transition
-that touches several: a reviewed task set done, archived, and both
-committed in the store, naming the commit that did the work.
+— and the pre-commit hook runs it. ``ready``, ``start`` and ``review``
+are the status moves a skill makes, each committed in the store; only
+``start`` refuses a status, and ``backlog`` is the one it sends to
+``ready``. ``accept`` makes the one transition that touches several: a
+reviewed task set done, archived, and both committed in the store,
+naming the commit that did the work — landing the branch first, or,
+where ``main`` already holds the work and ``--sha`` names it, writing
+the store alone.
 
 ``--roadmap`` is the entry point's, not this group's: every command
 takes it, and it arrives as ``configuration.store``. It names the store
@@ -51,7 +56,7 @@ from ..roadmap.loading import load_roadmap
 from ..roadmap.model import Roadmap, Task
 from ..roadmap.schema import id_prefixes, load_schema
 from ..roadmap.touching import mentions, touching
-from . import accept, landing, placement, transition
+from . import accept, landing, merged, placement, transition
 from .accept import (
     CLOSES_FOOTER,
     MAIN_BRANCH,
@@ -83,7 +88,7 @@ from .paths import (
 from .placement import UNPLACED, Disagreement, Placement, disagreements
 from .refusal import Refusal
 from .tiers import Misplacement, misplaced, organize
-from .transition import READY_STATUS, REVIEW_STATUS
+from .transition import IN_PROGRESS_STATUS, READY_STATUS, REVIEW_STATUS
 
 # Findings are an answer, not a failure: 1 stays "could not do the work".
 EXIT_FINDINGS = 2
@@ -112,6 +117,7 @@ __all__ = [
     "report_findings",
     "report_placement",
     "report_landing",
+    "report_merged",
     "report_refusals",
     "report_transition",
     "working_tree",
@@ -127,7 +133,8 @@ def add_group(groups) -> None:
                     "its directory, keep every task in the tier its "
                     "status implies, place one in a milestone and in "
                     "its order, report where any of those rules is "
-                    "broken, and accept a reviewed task.",
+                    "broken, move a task through ready, in-progress "
+                    "and review, and accept a reviewed task.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _add_new_command(commands)
@@ -138,6 +145,7 @@ def add_group(groups) -> None:
     _add_place_command(commands)
     _add_check_command(commands)
     _add_ready_command(commands)
+    _add_start_command(commands)
     _add_review_command(commands)
     _add_accept_command(commands)
 
@@ -429,6 +437,21 @@ def _run_ready(arguments) -> int:
                            "ready", READY_STATUS)
 
 
+def _run_start(arguments) -> int:
+    """Move a task into in-progress, unless its status forbids it.
+
+    Refused before the transition reads anything else, so a refusal
+    writes nothing in the store.
+    """
+    configuration = arguments.configuration
+    roadmap = load_roadmap(configuration.store)
+    refused = transition.start_refusals(_task(roadmap, arguments.id))
+    if refused:
+        return report_refusals(refused)
+    return _run_transition(configuration, arguments.id, "start",
+                           IN_PROGRESS_STATUS)
+
+
 def _run_review(arguments) -> int:
     return _run_transition(arguments.configuration, arguments.id,
                            "review", REVIEW_STATUS)
@@ -504,6 +527,9 @@ def _run_accept(arguments) -> int:
     roadmap = load_roadmap(configuration.store)
     task = _task(roadmap, arguments.id)
     state = branch_state(root)
+    if not state.commits and arguments.sha:
+        return _run_accept_merged(configuration, roadmap, task, root,
+                                  arguments)
     place = landing.read(root, configuration.store, state.branch)
     refused = accept.refusals(task, state) + landing.refusals(place)
     if refused:
@@ -519,6 +545,52 @@ def _run_accept(arguments) -> int:
     landed = accept.land(roadmap, acceptance, place,
                          configuration.identity, work, _announce)
     return report_landing(configuration, place, landed)
+
+
+def _run_accept_merged(configuration: Configuration, roadmap: Roadmap,
+                       task: Task, root: Path, arguments) -> int:
+    """Record work ``main`` already holds: the store, and nothing else.
+
+    Taken where ``HEAD`` has nothing ahead of ``main`` and ``--sha``
+    names the work. Nothing about landing is read, because nothing is
+    landed: the worktree, its branch and ``main`` stay as they are.
+    """
+    work = merged.read(root, arguments.sha)
+    refused = merged.refusals(task, work)
+    if refused:
+        return report_refusals(refused)
+    acceptance = merged.plan(roadmap, task, work)
+    report_merged(configuration, acceptance)
+    if arguments.dry_run:
+        return EXIT_OK
+    written = merged.perform(roadmap, acceptance, configuration.identity)
+    report_commit(configuration, acceptance.change, written)
+    return EXIT_OK
+
+
+def report_merged(configuration: Configuration,
+                  acceptance: merged.MergedAcceptance) -> None:
+    """What recording merged work does, before it is done.
+
+    The transition and the store's git, as every status move prints
+    them; then the work recorded, and the line saying the worked
+    repository is not touched — the difference from a landing accept,
+    and the one a reader would otherwise have to infer from an absence.
+    The footer warning goes to stderr, as a landing accept's does.
+
+    Args:
+        configuration: the repository the paths print relative to.
+        acceptance: what :func:`merged.plan` decided.
+    """
+    report_status_change(configuration, acceptance.change)
+    print(f"  recording {', '.join(acceptance.work)}")
+    print(f"  {MAIN_BRANCH} already holds the work: nothing merged, no "
+          f"branch switched or deleted")
+    if not acceptance.closed_by_a_commit:
+        print(f"no commit --sha names carries '{CLOSES_FOOTER} "
+              f"{acceptance.change.task_id}'.\nThe footer is a "
+              f"cross-check; check --sha names this task's work.",
+              file=sys.stderr)
 
 
 def _recorded_work(configuration: Configuration,
@@ -1063,6 +1135,23 @@ def _add_ready_command(commands) -> None:
     parser.set_defaults(run=_run_ready)
 
 
+def _add_start_command(commands) -> None:
+    parser = commands.add_parser(
+        "start",
+        help="set a task in-progress and commit it in the store",
+        description="What task-execute begins with, and what a task "
+                    "sent back from review returns by. It moves a task "
+                    "that is ready, review, blocked or already "
+                    "in-progress, and refuses a backlog task: its plan "
+                    "has not been read, and 'task ready' records that "
+                    "it has.",
+    )
+    parser.add_argument(
+        "id", help="the task id, in any case: F060 and f060 both work",
+    )
+    parser.set_defaults(run=_run_start)
+
+
 def _add_review_command(commands) -> None:
     parser = commands.add_parser(
         "review",
@@ -1088,7 +1177,10 @@ def _add_accept_command(commands) -> None:
                     "a branch that has not reached main: merge it, "
                     "record it in the store, put the worktree back and "
                     "drop the branch. Every move is a fast-forward, and "
-                    "every one is checked before any of them runs.",
+                    "every one is checked before any of them runs. "
+                    "Where main already holds the work, --sha naming "
+                    "this repository's commit records it and nothing "
+                    "is merged, switched or deleted.",
     )
     parser.add_argument(
         "id", help="the task id, in any case: F060 and f060 both work",
@@ -1098,7 +1190,9 @@ def _add_accept_command(commands) -> None:
         help="a commit that did the work, once per repository; "
              "defaults to this repository's branch tip, and naming any "
              "replaces that default entirely, which is how a change "
-             "spanning two repositories records both",
+             "spanning two repositories records both. With nothing "
+             "ahead of main, this repository's commit has to be one "
+             "main holds",
     )
     parser.add_argument(
         "--dry-run", action="store_true",

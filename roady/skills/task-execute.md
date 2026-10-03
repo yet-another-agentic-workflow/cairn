@@ -9,7 +9,7 @@ description: >
 
 # Execute Task Skill
 
-Version: **2.2**
+Version: **2.3**
 
 Turn a prepared task into a reviewable change.
 
@@ -24,7 +24,9 @@ ready → in-progress → review
 ```yaml
 task:    <task-id>          # required; 'F048' — an id, never a path
 where:   roady task path <task-id>
-expects: status is 'ready' or 'in-progress'
+expects: status is 'ready' or 'in-progress' — or 'review' sent back
+         with findings, or 'blocked' resolved; `roady task start`
+         takes all four
 ```
 
 ---
@@ -67,7 +69,7 @@ before:
   status: ready
   depends_on: every target is done
 during:
-  status: in-progress
+  status: in-progress     # roady task start <ID> — never by hand
   log: append to 40-log.md
 after:
   status: review          # roady task review <ID> — never by hand
@@ -104,11 +106,20 @@ git switch -c <type>/<TaskID>-<slug> main    # <type> from the commit vocabulary
 The branch is cut from `main`, never from the worktree's own branch and
 never from `origin/main`. **`main` has to be the one this worktree can
 reach** — accepting fast-forwards or refuses, so a branch cut from a
-stale `main` is one the maintainer cannot land. Then set
-`status: in-progress` in `00-meta.yml` and open `40-log.md`.
+stale `main` is one the maintainer cannot land. Then start the task and
+open `40-log.md`:
 
-That status is a working note and is not committed on its own: the
-transition at the end commits `review`, and the tier follows from it.
+```sh
+roady task start <TaskID>
+```
+
+It sets `in-progress`, moves the directory into the tier that status
+implies, and commits that directory alone in the store, so the board
+says the task is being worked and the worked repository's pre-commit
+hook has nothing to report about it. A task sent back from `review`, or
+a `blocked` one whose blocker is gone, starts the same way; a `backlog`
+task is refused, because its plan has not been read — that is `roady
+task ready`, and the maintainer's.
 
 The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write
@@ -277,8 +288,9 @@ the store, puts the worktree back on the branch it lives on and deletes
 the merged branch. **Do not run it yourself.** A task you have just put
 up for review has not been reviewed.
 
-If the task cannot be finished, set `blocked` or `in-progress` in
-`00-meta.yml`, say why in the log, and stop — without `roady task
+If the task cannot be finished, leave it `in-progress` — `roady task
+start` set it — or set `blocked` in `00-meta.yml`, say why in the log,
+and stop — without `roady task
 review`, which would claim work that is not there. Do not hide a blocker
 behind partial work.
 

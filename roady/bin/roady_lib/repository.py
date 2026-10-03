@@ -503,6 +503,40 @@ def is_ancestor(root: Path, earlier: str, later: str) -> bool:
     return completed == 0
 
 
+def commit_named(root: Path, revision: str) -> Commit | None:
+    """The commit [revision] names, or None when it names none.
+
+    "Names none" is an answer here rather than a failure: the revision
+    is what somebody typed, and a typo is the case the caller has to
+    report in its own words. Peeled to a commit, so a tree or a blob
+    named by its hash names none either.
+
+    Args:
+        root: a directory inside the git working tree to ask.
+        revision: a hash, abbreviated or not, or any name git resolves.
+
+    Returns:
+        The commit, with its whole message, or None when the revision
+        does not resolve to a commit in this repository.
+
+    Raises:
+        RoadyError: git is not installed, or ``root`` is not a working
+            tree.
+    """
+    peeled = f"{revision}^{{commit}}"
+    found = _git_status(root, "rev-parse", "--verify", "--quiet", peeled)
+    if found == _NOT_RESOLVED:
+        return None
+    listing = _git_output(root, "log", "-1", "-z", "--format=%H%n%B",
+                          peeled, "--")
+    return _commit(listing.split("\0")[0])
+
+
+# What ``git rev-parse --verify --quiet`` exits with for a name that
+# resolves to nothing. Anything else but 0 is git failing, not answering.
+_NOT_RESOLVED = 1
+
+
 def worktree_holding(root: Path, branch: str) -> Path | None:
     """Where ``branch`` is checked out, if it is checked out anywhere.
 

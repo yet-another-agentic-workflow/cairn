@@ -1,11 +1,23 @@
 """Moving a task to its next status, and committing that in the store.
 
-Every skill ends in one. `task-create` leaves a task written down,
-`task-prepare` leaves it ready, `task-execute` leaves it in review, and
-the maintainer accepts it. All four are the same three steps — the
-status in ``00-meta.yml``, the directory into the tier that status
-implies, and both committed in the store — so they are one function with
-the status varying, rather than four skills each remembering the order.
+Every skill ends in one, and `task-execute` begins in one too.
+`task-create` leaves a task written down, `task-prepare` leaves it
+ready, `task-execute` starts it and leaves it in review, and the
+maintainer accepts it. All are the same three steps — the status in
+``00-meta.yml``, the directory into the tier that status implies, and
+both committed in the store — so they are one function with the status
+varying, rather than several skills each remembering the order.
+
+**Starting is the one with a precondition.** A plan is committed by the
+maintainer's read, which is ``task ready``; starting a ``backlog`` task
+would commit a plan nobody has read, so ``start_refusals`` sends it
+there instead. ``ready`` and ``review`` take any status, as they always
+have.
+
+**A directory out of its tier is moved even when the status is already
+the target.** A status set by hand and never moved is the shape that
+fails the pre-commit hook, and the transition to the status it already
+has is the command an agent reaches for to repair it.
 
 Before this, only accepting was a command. The other three were prose in
 a skill, and prose does not stage a directory: a task arrived in the
@@ -33,6 +45,7 @@ from ..repository import commit_paths
 from ..roadmap.loading import TASK_META_FILE, load_roadmap
 from ..roadmap.model import Roadmap, Task
 from .fields import set_status
+from .refusal import Refusal
 from .tiers import TASKS_DIRECTORY, organize, tier_for_status
 
 
@@ -41,6 +54,16 @@ from .tiers import TASKS_DIRECTORY, organize, tier_for_status
 # tier all have to read the same word.
 READY_STATUS = "ready"
 REVIEW_STATUS = "review"
+IN_PROGRESS_STATUS = "in-progress"
+
+# The status a plan nobody has read yet sits in. Starting from it is
+# refused, and the refusal names the command that records the read.
+BACKLOG_STATUS = "backlog"
+
+# What ``task start`` moves a task from: ready to begin, sent back from
+# review, unblocked, or resumed. Every other status is refused — backlog
+# for the reason above, and a finished task because it is finished.
+STARTS_FROM = (READY_STATUS, REVIEW_STATUS, "blocked", IN_PROGRESS_STATUS)
 
 
 @dataclass(frozen=True)
@@ -104,6 +127,30 @@ def plan(roadmap: Roadmap, task: Task, status: str | None = None
     )
 
 
+def start_refusals(task: Task) -> tuple[Refusal, ...]:
+    """Why this task cannot be started, or nothing when it can.
+
+    A function of the task alone, so the rule is tested with no git.
+
+    Args:
+        task: the task the id resolved to.
+
+    Returns:
+        One refusal, or none. A status has one reason to be refused.
+    """
+    if task.status in STARTS_FROM:
+        return ()
+    if task.status == BACKLOG_STATUS:
+        return (Refusal(
+            f"{task.id} is {BACKLOG_STATUS}, not {READY_STATUS}",
+            (f"its plan has not been read; the maintainer records that "
+             f"first: roady task ready {task.id}",)),)
+    return (Refusal(
+        f"{task.id} is {task.status}, which task start does not move "
+        f"from",
+        (f"it starts a task that is {', '.join(STARTS_FROM)}",)),)
+
+
 def perform(roadmap: Roadmap, change: Transition, identity: Identity,
             message: str) -> str | None:
     """Make the transition, and commit it in the store.
@@ -134,6 +181,7 @@ def perform(roadmap: Roadmap, change: Transition, identity: Identity,
     if change.changes_status:
         set_status(roadmap.root / change.source / TASK_META_FILE,
                    change.status)
+    if change.moves:
         organize(load_roadmap(roadmap.root), (change.task_id,))
     return commit_paths(roadmap.root, message, identity.name,
                         identity.email, change.paths)

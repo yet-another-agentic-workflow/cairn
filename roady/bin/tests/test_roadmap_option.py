@@ -44,6 +44,7 @@ MINIMAL_ARGUMENTS = {
     ("task", "place"): ("F001",),
     ("task", "check"): (),
     ("task", "ready"): ("F001",),
+    ("task", "start"): ("F001",),
     ("task", "review"): ("F001",),
     ("task", "accept"): ("F001",),
 }

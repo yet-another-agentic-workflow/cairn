@@ -316,6 +316,30 @@ bin/roady task ready F060
 
 ---
 
+## This task is being worked: say so
+
+### `bin/roady task start <ID>`
+
+**Who** agent (`task-execute`) · **Reference**
+[`doc/task.md`](reference/task.md#the-transition-commands)
+
+The same transition, to `in-progress`, and the first thing an execution
+does after cutting its branch. Set by hand, the status was refused by
+the harness or left the directory in the wrong tier, where the worked
+repository's pre-commit hook refused every code commit over it; this
+moves the directory too, even where the status already reads
+`in-progress`. It starts a task that is `ready`, `review` (sent back
+with findings), `blocked` or already `in-progress`, and refuses a
+`backlog` one, naming `task ready`: its plan has not been read.
+
+```sh
+bin/roady task start F060
+```
+
+---
+
+---
+
 ## This task is worked: put it up for review
 
 ### `bin/roady task review <ID>`
@@ -363,6 +387,12 @@ reason, and the command that would fix it. Each git command is printed
 as it runs, because these write repositories the maintainer is not
 standing in. Nothing here pushes.
 
+**Work `main` already holds is recorded, not landed.** Where the
+branch reached `main` first, `HEAD` has nothing ahead of it and the
+landing refuses; `--sha` naming this repository's commit, which `main`
+has to contain, writes the store alone — nothing merged, switched or
+deleted.
+
 Accepting is the maintainer's step and deliberately has no skill, which
 is why `bin/roady roadmap next` reports `human-review` for a task sitting
 in `review`.
@@ -371,6 +401,7 @@ in `review`.
 bin/roady task accept F060
 bin/roady task accept F060 --sha keepclone@d6c4c3d --sha cairn@50b4c5c
 bin/roady task accept F060 --dry-run
+bin/roady task accept F060 --sha keepclone@d6c4c3d  # main holds it
 ```
 
 ---
