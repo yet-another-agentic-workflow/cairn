@@ -211,20 +211,53 @@ def _inherited(tree: _Tree, member: _Manifest, written: str) -> str | None:
 def _workspace_root(tree: _Tree, member: _Manifest) -> _Manifest | None:
     """Cargo's own rule: `package.workspace`, else the nearest ancestor.
 
-    The nearest manifest at or above the member's directory that
-    declares `[workspace]`, the member's own included. Only listed
-    manifests count, and the search ends at the repository root.
+    `package.workspace` names the root, and no `exclude` is consulted.
+    Otherwise the root is the nearest manifest at or above the member's
+    directory, the member's own included, that declares `[workspace]`
+    and does not exclude the member; one that does is passed over and
+    the search goes on upwards. Only listed manifests count, and the
+    search ends at the repository root.
     """
     declared = _table(member.fields, "package").get(_WORKSPACE)
     if isinstance(declared, str):
-        candidates = (_at(member.directory, declared),)
-    else:
-        candidates = _ancestors(member.directory)
-    for directory in candidates:
-        found = tree.manifest(_at(directory, MANIFEST))
-        if found is not None and _WORKSPACE in found.fields:
+        return _declaring(tree, _at(member.directory, declared))
+    for directory in _ancestors(member.directory):
+        found = _declaring(tree, directory)
+        if found is not None and not _excludes(found, member.directory):
             return found
     return None
+
+
+def _declaring(tree: _Tree, directory: str) -> _Manifest | None:
+    """The listed manifest in a directory, when it declares `[workspace]`."""
+    found = tree.manifest(_at(directory, MANIFEST))
+    return found if found is not None and _WORKSPACE in found.fields else None
+
+
+def _excludes(workspace: _Manifest, directory: str) -> bool:
+    """Whether a workspace keeps the crate in a directory out of it.
+
+    Cargo's `is_excluded`: an `exclude` entry that is the directory or
+    one above it excludes the crate, unless a `members` entry is too.
+    Both are compared as written, relative to the root and component by
+    component, so a glob is not expanded: `members = ["crates/*"]` does
+    not bring back a crate `exclude = ["crates/x"]` keeps out, and
+    `crates/x` does not cover `crates/xy`.
+    """
+    config = _table(workspace.fields, _WORKSPACE)
+    return (_covers(workspace.directory, config.get("exclude"), directory)
+            and not _covers(workspace.directory, config.get("members"),
+                            directory))
+
+
+def _covers(root: str, entries: object, directory: str) -> bool:
+    """Whether a listed entry is the directory or one above it."""
+    if not isinstance(entries, list):
+        return False
+    inside = PurePosixPath(normpath(directory))
+    return any(isinstance(entry, str)
+               and inside.is_relative_to(_at(root, entry))
+               for entry in entries)
 
 
 def _ancestors(directory: str) -> Iterator[str]:
@@ -281,6 +314,19 @@ def _key_lines(text: str) -> dict[tuple[tuple[str, ...], str], int]:
     `[dependencies]` and under `[dev-dependencies]` are two lines. A
     header and a key are each handed to `tomllib` on their own, so
     quoting and dotted keys are TOML's to read and not this module's.
+
+    Each line is read alone, so three things put the line wrong, and
+    only the line, never what counts:
+
+    ```text
+    a line of a multi-line array that reads    taken for a header, and
+    as a header on its own (`  ["x"]`)          the keys after it filed
+    a line of a multi-line string that reads    under that table
+    as a header or a key (`[dependencies]`)
+    a quoted key holding `=` (`"a=b" = ...`)   cut at that `=`, so it
+                                                names nothing, and the
+                                                table's line stands in
+    ```
     """
     found: dict[tuple[tuple[str, ...], str], int] = {}
     table: tuple[str, ...] = ()

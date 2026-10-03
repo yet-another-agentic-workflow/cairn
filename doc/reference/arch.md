@@ -104,9 +104,10 @@ cargo   a `Cargo.toml`, read with `tomllib`. Each `path` or
         optional or not, reaches the depended-on crate's root file: its
         `[lib] path`, else `src/lib.rs`. `workspace = true` resolves
         through the workspace root — `package.workspace`, else the
-        nearest listed ancestor `Cargo.toml` declaring `[workspace]` —
-        which may lie outside every source root. A version, `git` or
-        registry dependency names nothing here
+        nearest listed ancestor `Cargo.toml` declaring a `[workspace]`
+        that does not exclude the crate, since Cargo passes over one
+        that does — which may lie outside every source root. A version,
+        `git` or registry dependency names nothing here
 ```
 
 An import inside its own slice is not a crossing and is not recorded:

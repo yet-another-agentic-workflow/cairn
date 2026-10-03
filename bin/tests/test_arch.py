@@ -1112,6 +1112,127 @@ class CargoCrossingTest(RegistryTestCase):
 
         self.assertEqual(reached, [CRYPTO_ROOT])
 
+    def test_a_manifest_declaring_a_workspace_is_its_own_root(self):
+        """The ancestor declares no such dependency, so only the
+        member's own `[workspace]` can resolve it."""
+        reached = self.reached(
+            '[package]\nname = "app"\n\n[workspace]\n\n'
+            "[workspace.dependencies]\n"
+            'crypto = { path = "../crypto" }\n\n'
+            f"{DEPENDS_ON_CRYPTO}",
+            extra={"core/Cargo.toml": "[workspace]\n"})
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_workspace_excluding_the_member_is_not_its_root(self):
+        """Cargo passes it over and, finding no other, refuses the
+        tree: no crossing, the way any root it cannot find is none."""
+        found = self.crossings(
+            DEPENDS_ON_CRYPTO,
+            extra={"core/Cargo.toml":
+                   WORKSPACE.replace("members = [\"crates/*\"]\n",
+                                     'members = ["crates/*"]\n'
+                                     'exclude = ["crates/app"]\n')})
+
+        self.assertEqual(found, ())
+
+    def test_an_excluded_member_resolves_through_the_next_root_up(self):
+        """`core/crates` excludes `app` and maps `crypto` nowhere it
+        could reach; `core`, the next root up, is the one Cargo takes."""
+        inner = "core/crates/Cargo.toml"
+        reached = self.reached(
+            DEPENDS_ON_CRYPTO,
+            extra={inner: '[workspace]\nexclude = ["app"]\n\n'
+                          "[workspace.dependencies]\n"
+                          'crypto = { path = "elsewhere" }\n'},
+            present=(*RUST_TRACKED, inner))
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_member_named_explicitly_overrides_an_exclude_above_it(
+            self):
+        """Cargo's `is_excluded`: an explicit `members` entry wins over
+        an `exclude` covering the same directory."""
+        reached = self.reached(
+            DEPENDS_ON_CRYPTO,
+            extra={"core/Cargo.toml":
+                   WORKSPACE.replace("members = [\"crates/*\"]\n",
+                                     'members = ["crates/app"]\n'
+                                     'exclude = ["crates"]\n')})
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_an_exclude_keeps_out_every_crate_under_it_whatever_the_glob(
+            self):
+        """`crates/*` is compared as written, so it names no directory
+        and does not bring `crates/app` back."""
+        found = self.crossings(
+            DEPENDS_ON_CRYPTO,
+            extra={"core/Cargo.toml":
+                   WORKSPACE.replace("members = [\"crates/*\"]\n",
+                                     'members = ["crates/*"]\n'
+                                     'exclude = ["crates"]\n')})
+
+        self.assertEqual(found, ())
+
+    def test_an_exclude_is_a_directory_and_not_a_prefix(self):
+        """`crates/ap` is not above `crates/app`."""
+        reached = self.reached(
+            DEPENDS_ON_CRYPTO,
+            extra={"core/Cargo.toml":
+                   WORKSPACE.replace("members = [\"crates/*\"]\n",
+                                     'members = ["crates/*"]\n'
+                                     'exclude = ["crates/ap"]\n')})
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_target_specific_build_dependency_is_read(self):
+        reached = self.reached(
+            "[target.'cfg(unix)'.build-dependencies]\n"
+            "crypto = { workspace = true }\n")
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_dependency_written_as_its_own_table_sits_at_its_header(
+            self):
+        """`[dependencies.crypto]` names the crate on the header line,
+        and no key line below it does."""
+        found = self.crossings(
+            f"{NO_DEPENDENCIES}\n[dependencies.crypto]\nworkspace = true\n")
+
+        self.assertEqual([one.location for one in found],
+                         [f"{APP_MANIFEST}:4"])
+
+    def test_a_table_written_inline_sits_at_the_line_naming_the_table(
+            self):
+        """No line names `crypto` on its own; the line opening the
+        inline table that holds it is where it is written."""
+        found = self.crossings(
+            f"{NO_DEPENDENCIES}\n[target.'cfg(unix)']\n"
+            "dependencies = { crypto = { workspace = true } }\n")
+
+        self.assertEqual([one.location for one in found],
+                         [f"{APP_MANIFEST}:5"])
+
+    def test_a_dotted_key_over_several_lines_sits_at_its_first(self):
+        found = self.crossings(
+            "[dependencies]\ncrypto.workspace = true\n"
+            "crypto.optional = true\n")
+
+        self.assertEqual([one.location for one in found],
+                         [f"{APP_MANIFEST}:2"])
+
+    def test_a_line_that_is_neither_a_header_nor_a_key_is_read_past(self):
+        """A nested array's line opens with `[` and holds an `=`, and
+        reads as TOML neither as a header nor as a key."""
+        found = self.crossings(
+            f"{NO_DEPENDENCIES}\n[package.metadata.matrix]\npairs = [\n"
+            '  ["a=b", "c"],\n]\n\n'
+            f"{DEPENDS_ON_CRYPTO}")
+
+        self.assertEqual([one.location for one in found],
+                         [f"{APP_MANIFEST}:10"])
+
 
 class CargoCheckTest(RegistryTestCase):
     """A Cargo crossing, judged by the rules an import is."""
