@@ -167,7 +167,7 @@ class BehindMainRefusalTest(unittest.TestCase):
 
         self.assertEqual(1, len(found))
         self.assertIn(f"git rebase {MAIN}", found[0].details[0])
-        self.assertIn("--sha <repo>@<commit>", found[0].details[1])
+        self.assertIn("--sha <repo>@<hash>", found[0].details[1])
 
 
 class AcceptMergedWorkTest(unittest.TestCase):
@@ -443,7 +443,7 @@ class AcceptMergedWorkTest(unittest.TestCase):
 
         self.assertEqual(EXIT_REFUSED, code)
         self.assertIn(f"already reachable from {MAIN}", errors)
-        self.assertIn("--sha <repo>@<commit>", errors)
+        self.assertIn("--sha <repo>@<hash>", errors)
         self.assertEqual("", output)
         self.assertEqual(store, self.store_state())
 

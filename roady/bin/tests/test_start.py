@@ -64,6 +64,14 @@ class StartRefusalTest(unittest.TestCase):
         self.assertEqual(1, len(found))
         self.assertIn("roady task ready T001", " ".join(found[0].details))
 
+    def test_a_backlog_status_in_the_working_set_is_sent_to_task_ready(self):
+        """The status is the other witness: a hand-moved directory with a
+        backlog status still has a plan nobody has read."""
+        found = start_refusals(a_task("backlog"))
+
+        self.assertEqual(1, len(found))
+        self.assertIn("roady task ready T001", " ".join(found[0].details))
+
     def test_a_directory_in_the_backlog_is_sent_to_ready_whatever_it_says(
             self):
         """A status is one line anybody can edit; the directory is the

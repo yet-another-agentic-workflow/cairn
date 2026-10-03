@@ -1086,14 +1086,14 @@ of the order rather than of a rollback:
 ```text
 F060 is ready, not review
 the tip commit is already reachable from main
-  if main already holds the work, name its commit to record it: --sha <repo>@<commit>
+  if main already holds the work, name its commit to record it: --sha <repo>@<hash>
 the working tree holds uncommitted changes
    M frontend/lib/notes/presentation/note_editor/note_editor_screen.dart
   ?? scratch.txt
 HEAD is detached; there is no branch to merge
 the branch is behind main by 2
   it cannot fast-forward onto main, and this command only ever moves a pointer forward; rebase it first: git rebase main
-  if main already holds the work another way — squashed or cherry-picked — record that commit from a branch level with main: --sha <repo>@<commit>
+  if main already holds the work another way — squashed or cherry-picked — record that commit from a branch level with main: --sha <repo>@<hash>
 no branch 'agent1' to return agent1 to
 'agent1' is checked out in {keepclone}/agent2
 'agent1' would not fast-forward onto fix/F060-slug

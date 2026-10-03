@@ -154,7 +154,7 @@ def refusals(task: Task, state: BranchState) -> tuple[Refusal, ...]:
         found.append(Refusal(
             f"the tip commit is already reachable from {MAIN_BRANCH}",
             (f"if {MAIN_BRANCH} already holds the work, name its commit "
-             f"to record it: --sha <repo>@<commit>",)))
+             f"to record it: --sha <repo>@<hash>",)))
     if state.uncommitted:
         found.append(Refusal(
             "the working tree holds uncommitted changes",
@@ -170,7 +170,7 @@ def refusals(task: Task, state: BranchState) -> tuple[Refusal, ...]:
              f"first: git rebase {MAIN_BRANCH}",
              f"if {MAIN_BRANCH} already holds the work another way — "
              f"squashed or cherry-picked — record that commit from a "
-             f"branch level with {MAIN_BRANCH}: --sha <repo>@<commit>")))
+             f"branch level with {MAIN_BRANCH}: --sha <repo>@<hash>")))
     return tuple(found)
 
 
