@@ -37,8 +37,8 @@ The rows marked **agent** are as much the point of this page as the rest
 deterministic, fast and costs no tokens, and working the same answer out
 by reasoning is none of the three.
 
-cairn needs Python 3 and PyYAML, plus git for the commands that ask what
-the repository holds.
+cairn needs uv, which runs it on Python 3.11 or later with PyYAML, plus
+git for the commands that ask what the repository holds.
 
 | Question |
 | -------- |

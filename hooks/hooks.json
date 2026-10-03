@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v cairn >/dev/null 2>&1; then cairn guard bash; fi"
+            "command": "if command -v cairn >/dev/null 2>&1; then UV_OFFLINE=1 cairn guard bash || exit 1; fi"
           }
         ]
       }

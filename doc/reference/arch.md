@@ -302,7 +302,7 @@ of the registry is still checked.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 `test_arch.py` writes fixtures into a temporary registry carrying both

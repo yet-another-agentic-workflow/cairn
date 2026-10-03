@@ -30,8 +30,8 @@ try:
     import yaml
 except ImportError as error:  # pragma: no cover - environment problem
     raise SystemExit(
-        "PyYAML is required. Install it with:\n"
-        "  pip install pyyaml        (or: apt install python3-yaml)"
+        "PyYAML is required, and bin/cairn declares it: run the launcher\n"
+        "itself, which uv starts with it, rather than as python3 bin/cairn."
     ) from error
 
 # The C implementations where the binding was built, the Python ones

@@ -9,6 +9,17 @@ done. Read [`../CLAUDE.md`](../CLAUDE.md) as well — everything there
 about interaction, code quality, testing, documentation and commits
 holds here, and this file carries only what is roady's alone.
 
+## Tests
+
+From `roady/`, on the floor `bin/roady` declares:
+
+```bash
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
+```
+
+Never through a bare `python3`: the machine's may be older than the
+floor, and the suite fails on purpose when it is.
+
 ## What roady must never assume
 
 - **cairn is not installed.** No module here imports `cairn_lib`, and

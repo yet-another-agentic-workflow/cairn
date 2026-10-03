@@ -239,7 +239,7 @@ an answer, and `arch check` is where the same fact is a defect.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 `test_context.py` builds the model directly rather than writing a

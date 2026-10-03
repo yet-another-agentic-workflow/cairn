@@ -47,11 +47,15 @@ agent keeps breaking becomes a guard
 ## Commands
 
 ```bash
-python3 -m unittest discover -s bin/tests            # cairn's suite
-cd roady && python3 -m unittest discover -s bin/tests  # roady's suite
+# cairn's suite, then roady's, on the floor the launchers declare
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
+cd roady && uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 bin/cairn adr check                                  # cairn's own records
 roady/bin/roady roadmap next                         # what to work on next
 ```
+
+Never through a bare `python3`: the machine's may be older than the
+floor, and each suite fails on purpose when it is.
 
 The fixture projects under `bin/tests/project/` and
 `roady/bin/tests/project/` are complete repositories. Run a command
@@ -74,8 +78,10 @@ ship with.
 - **Ask when a request is ambiguous**, particularly about intended
   behaviour.
 - **Explain what a new dependency buys** — and what it costs. These
-  tools depend on Python 3, PyYAML and git, and adding a fourth is a
-  decision, not a convenience.
+  tools depend on uv and git; uv brings Python 3.11 or later and PyYAML,
+  the one package the launchers declare. A package added to that list,
+  or a raised floor, is a new dependency, and a decision rather than a
+  convenience.
 
 ## Code quality
 

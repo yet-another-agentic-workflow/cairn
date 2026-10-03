@@ -1,6 +1,12 @@
 #!/bin/sh
 # Both suites, and the records that bind this repository.
 #
+# The suites run through uv on Python 3.11, the floor both launchers
+# declare, rather than on whatever `python3` the PATH names: a run on an
+# older interpreter would pass until code the floor allows lands. 3.11
+# and not ">=3.11" because the floor is where a newer-only construct
+# breaks. uv has to be on the PATH the committing client sees.
+#
 # `env -u` first: a hook runs with GIT_DIR and friends set, and the
 # suites drive git themselves — `git worktree add` refuses inside an
 # inherited working tree, and an identity passed as -c loses to
@@ -12,6 +18,10 @@ clean() {
         -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL "$@"
 }
 
-clean python3 -m unittest discover -s bin/tests -q || exit 1
-(cd roady && clean python3 -m unittest discover -s bin/tests -q) || exit 1
+clean uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests \
+    -q || exit 1
+cd roady || exit 1
+clean uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests \
+    -q || exit 1
+cd .. || exit 1
 exec bin/cairn adr check

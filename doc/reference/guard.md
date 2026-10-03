@@ -222,31 +222,33 @@ with no command — all silence.
 `permissionDecision: "deny"` is the shape Claude Code documents for
 `PreToolUse`. If a future version stops honouring it, the fallback is
 exit code `2` with the reason on stderr, which the harness has always fed
-back — that would change `cli.py`'s handler and this section, and
-nothing else.
+back — that would change `cli.py`'s handler, this section, and the
+hook's `|| exit 1`, which today turns every non-zero exit into `1`
+([below](#uvs-own-errors-exit-2-which-claude-code-reads-as-a-refusal)).
 
 ## Turning it on
 
-`.claude/settings.json` is tracked, so every worktree reads the same
-hook:
+The hook comes with the plugin, so a project that enables the plugin
+has it. It is `hooks/hooks.json`:
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "Bash",
    "hooks": [{"type": "command",
-              "command": "\"$CLAUDE_PROJECT_DIR/bin/cairn\" guard bash"}]}]}}
+              "command": "if command -v cairn >/dev/null 2>&1; then
+                          UV_OFFLINE=1 cairn guard bash || exit 1; fi"}]}]}}
 ```
 
-`$CLAUDE_PROJECT_DIR` is the session's own worktree, and the guard
-finds the root by walking up from the working directory, so each
-worktree guards itself with its own checkout and `frontend/`. Outside a
+(one line in the file). It runs the `cairn` on the PATH, and a machine
+without one is a machine that has not installed cairn, which is not
+broken: the hook says nothing and every call runs. The guard finds the
+root by walking up from the working directory, so each worktree is
+judged against its own configuration and `frontend/`. Outside a
 repository cairn can read there is nothing to compare against, and the
-guard stays silent rather than refusing — silence is every failure mode
-it has.
+guard stays silent rather than refusing.
 
-Claude Code asks the maintainer to approve a project hook before it runs
-it, per worktree, and a session that started before the file existed does
-not have it. **Until then the guard is inert** — the mechanism is
-verified with `/hooks`, which lists what the session actually loaded.
+A session that started before the plugin was enabled does not have the
+hook. **Until then the guard is inert** — the mechanism is verified with
+`/hooks`, which lists what the session actually loaded.
 
 To inspect a verdict by hand:
 
@@ -255,12 +257,44 @@ echo '{"tool_name":"Bash","cwd":"'"$PWD"'","tool_input":{"command":"fvm flutter 
   | bin/cairn guard bash
 ```
 
-To turn it off, remove the block from `.claude/settings.json` — and
-record why, because the next repeated violation will produce the same
-guard again.
+To turn it off, disable the plugin for the project, which takes the
+skills with it — and record why, because the next repeated violation
+will produce the same guard again.
 
-It needs what the rest of cairn needs: Python 3, and PyYAML for the
-groups the entry point registers beside this one.
+It needs what the rest of cairn needs: uv, which runs it on Python 3.11
+or later, and PyYAML for the groups the entry point registers beside
+this one.
+
+### uv's own errors exit 2, which Claude Code reads as a refusal
+
+`guard bash` never exits non-zero, but the launcher runs through uv
+before any of cairn does, and uv reports its own failures with `2`. A
+`PreToolUse` hook that exits `2` blocks the call. A plain `cairn guard
+bash` would refuse **every** Bash call whenever uv cannot start the
+launcher — no Python 3.11 it may use, or a cache with no PyYAML and no
+index to reach — with a uv error as the reason. Two clauses turn that
+back into a guard that fails open:
+
+| Clause | What it is for |
+| --- | --- |
+| `\|\| exit 1` | Any launcher failure becomes `1`, a hook error Claude Code shows and then runs the call past. A verdict is never touched: the deny object arrives with `0`, and `guard bash` has no other exit. |
+| `UV_OFFLINE=1` | uv never goes to the network from the hook. Without it a cold cache retries an unreachable index for 8 to 12 s per Bash call before failing; with it the call fails at once. |
+
+What each state costs, after both:
+
+| State | What the user sees |
+| --- | --- |
+| uv missing | `/usr/bin/env: 'uv': No such file or directory` as a hook error; the call runs |
+| no Python 3.11 uv may use | uv's "No interpreter found" as a hook error; the call runs |
+| cache without PyYAML | uv's "not found in the cache" as a hook error, at once; the call runs |
+| a new worktree, cache warm | its environment is built from the cache, offline, on the first call |
+| cairn not on the PATH | nothing |
+
+The price of `UV_OFFLINE=1`: on a machine whose uv cache has never held
+PyYAML, the guard stays off — with a notice on every call — until
+cairn, roady or a suite has run once outside the hook and fetched it.
+Silence is reserved for "cairn is not installed"; cairn installed
+without uv is a broken installation, and it says so.
 
 ## Structure
 
@@ -300,7 +334,7 @@ prints things should.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 `test_guard.py` drives `inspect()` over a fixture root — the directory

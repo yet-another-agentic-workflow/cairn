@@ -554,7 +554,7 @@ handler; the loading and model layers already carry what they need.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 The ranking tests build tasks in memory; the CLI and overview tests write

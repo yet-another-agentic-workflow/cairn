@@ -101,7 +101,7 @@ directory nobody created would be indistinguishable from an empty inbox.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 `test_friction.py` builds a temporary store per test, because the store

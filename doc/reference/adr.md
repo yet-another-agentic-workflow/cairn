@@ -412,7 +412,7 @@ say about the one file that broke it.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 `test_adr.py` writes fixtures into a temporary corpus that copies this

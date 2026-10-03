@@ -38,12 +38,36 @@ which question".
 
 ## Installation
 
-Python 3 and PyYAML, plus git for the commands that ask what the
-repository holds:
+uv and git — git for the commands that ask what the repository holds,
+uv for everything the launcher needs:
 
 ```sh
-pip install pyyaml        # or: apt install python3-yaml
+curl -LsSf https://astral.sh/uv/install.sh | sh    # or a package manager
 ```
+
+**What uv buys.** `bin/cairn` declares what it runs on in its first
+lines — Python 3.11 or later, and PyYAML — and uv provides both, per
+launcher, from its own cache. Nothing is installed into the machine's
+Python, and the `python3` every other program gets stays the one it
+was. 3.11 is the floor because it is the first Python with a TOML
+reader, `tomllib`, in its standard library.
+
+**What it costs:**
+
+* uv on every machine, and on the PATH of whatever runs a tool. A git
+  client without `~/.local/bin` on its PATH — an IDE, a GUI — cannot
+  find it, and this repository's pre-commit hook then refuses the commit
+  with `uv: not found`.
+* About 5 ms a call over a plain `python3` start.
+* One environment per launcher path, in uv's cache:
+  `~/.local/bin/cairn`, the checkout's `bin/cairn` and each worktree's
+  are three. Each is built from the cache on its first call and is not
+  removed with the worktree.
+* The first run on a machine needs the network, unless uv's cache
+  already holds PyYAML and a Python 3.11 is installed.
+
+Running a launcher as `python3 bin/cairn` bypasses all of that, and
+runs on whatever `python3` is.
 
 There is nothing to build. What installation means here is putting the
 two names on the `PATH`, from the checkout:
@@ -318,8 +342,13 @@ its own into a blocked call would be worse than no guard.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
+
+On the floor rather than on the newest Python uv has, because the floor
+is where a newer-only construct breaks. `test_interpreter.py` reads that
+floor out of `bin/cairn` and fails the suite on anything older, so a run
+on an older `python3` is a named failure rather than a quiet pass.
 
 **`bin/tests/project/` is a project, not a stub.** A corpus with a
 vocabulary, two decisions and a principle; two slices with a declared

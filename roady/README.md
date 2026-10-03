@@ -39,12 +39,36 @@ project reaches one, by name rather than by a path into this checkout.
 
 ## Installation
 
-Python 3 and PyYAML, plus git — most of what `task` does is a question
-about branches and working trees:
+uv and git — git because most of what `task` does is a question about
+branches and working trees, uv for everything the launcher needs:
 
 ```sh
-pip install pyyaml        # or: apt install python3-yaml
+curl -LsSf https://astral.sh/uv/install.sh | sh    # or a package manager
 ```
+
+**What uv buys.** `bin/roady` declares what it runs on in its first
+lines — Python 3.11 or later, and PyYAML — and uv provides both, per
+launcher, from its own cache. Nothing is installed into the machine's
+Python, and the `python3` every other program gets stays the one it
+was. The floor is cairn's too, so a machine running both needs one
+Python for them.
+
+**What it costs:**
+
+* uv on every machine, and on the PATH of whatever runs roady — a git
+  hook included. A git client without `~/.local/bin` on its PATH (an
+  IDE, a GUI) cannot find it, and a pre-commit hook running `roady task
+  check` then fails the commit where it used to find `python3`.
+* About 5 ms a call over a plain `python3` start.
+* One environment per launcher path, in uv's cache:
+  `~/.local/bin/roady`, the checkout's `bin/roady` and each worktree's
+  are three. Each is built from the cache on its first call and is not
+  removed with the worktree.
+* The first run on a machine needs the network, unless uv's cache
+  already holds PyYAML and a Python 3.11 is installed.
+
+Running a launcher as `python3 bin/roady` bypasses all of that, and
+runs on whatever `python3` is.
 
 There is nothing to build and nothing to register. What installation
 means here is putting the name on the `PATH`, from the checkout:
@@ -291,7 +315,7 @@ acceptable yet" from "git is missing".
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 **`bin/tests/project/` is a store, not a stub.** A schema, an epic, a

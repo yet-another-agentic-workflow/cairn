@@ -1123,7 +1123,7 @@ modules use each of them, and neither is the other's owner.
 ## Tests
 
 ```sh
-python3 -m unittest discover -s bin/tests
+uv run --python 3.11 --with pyyaml -m unittest discover -s bin/tests
 ```
 
 `test_task.py` drives `path` and `misplaced` against a roadmap in a
