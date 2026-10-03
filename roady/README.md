@@ -282,7 +282,7 @@ bin/
 what this working tree holds, what every branch and working tree
 holds, which branch is checked out where, what a branch carries, what
 is uncommitted, when one path was last committed, and the writes: a
-rename, a staged file, an amend. It never reads an exit code as an
+rename, a staged file, a pathspec commit. It never reads an exit code as an
 answer; `task/hook.py` is the one place that needs one, and says so.
 
 The plural readers are there because a maintainer drives several

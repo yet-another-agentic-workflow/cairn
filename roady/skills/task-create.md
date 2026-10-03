@@ -185,8 +185,16 @@ milestone with no position is refused.
 the task's `00-meta.yml` in one commit of the store, so every field
 filled before it rides that commit, and a field filled after it is left
 uncommitted with nothing but `roady task ready <ID>` to take it. Read
-the `carried` and `left` lines it prints: `left nothing` is the end of
-this skill.
+the `carried` and `left` lines it prints. The end of this skill is one
+`left` line, the description waiting for the maintainer's read:
+
+```text
+  left tasks/backlog/<id>-<slug>/10-description.md: roady task ready <ID> commits it
+```
+
+Any other `left` line under the task is a field `place` did not commit:
+one filled after it, or a milestone written by hand, which leaves it no
+field to change and so no reason to commit `00-meta.yml`.
 
 ---
 

@@ -359,7 +359,8 @@ transition commits the task's directory in every tier, so both sides of
 the move go in that one commit. A task in a final status has no next
 transition — a hand-finished task moved into `archive/` — so its line
 says no roady command commits it and prints the pathspec commit that
-would.
+would: both sides, or the destination alone for a task no commit ever
+held, whose source git does not know.
 
 The tier is a function of the status, so `organize` names the invariant
 rather than a direction: `backlog → ready` and `ready → backlog` are both
@@ -504,7 +505,8 @@ Title of F014
 
 A reorder inside one milestone is that one list. `--milestone none` is
 the list the task leaves and the field. A placement that changes no
-file's content commits nothing and says so, exit `0`:
+file's content — a task put where it already is, or `--milestone none`
+for a task in no milestone — commits nothing and says so, exit `0`:
 
 ```text
 nothing to commit; F014 is already placed there and its files are unchanged
@@ -516,7 +518,9 @@ created a task used to end with the order modified in the shared store
 and no command to commit it. `place` is not part of the review gate. It
 writes the task's `00-meta.yml` only when the milestone changes, so a
 reorder never commits a preparer's edits, and the description and the
-plan still ride `task ready` alone.
+plan still ride `task ready` alone. Its `left` line reads the task's
+directory as well as the files it wrote, so whatever of the task it did
+not commit is named, with the transition that will.
 
 **Only what it changed.** `plan` rewrites the list a task joins even
 when the text comes out identical, so the files are compared before
@@ -742,10 +746,14 @@ A bare git directory with a separate work tree — the "dotfiles" layout,
 with `rev-parse --show-toplevel … not a git repository`, whether the
 variables came from the shell or from a hook: every git call but the
 scan drops them and names its tree by `-C` alone, and `-C` cannot find
-that git. Kept so on purpose. Dropping them for the store's calls alone
-would mean telling a store call from a worked-repository one at every
-caller, and that threads a flag through `transition.py` and
-`landing.py`, whose writers F077 and F080 are reworking.
+that git. Kept so on purpose: a variable inherited by a call meant for
+the store answers it from the repository being committed, with no error
+to notice, and one rule for every call — its tree named by `-C` and
+nothing else — has no caller that can get it wrong. Dropping them for
+the store's calls alone would mean telling a store call from a
+worked-repository one at every caller, a flag threaded through
+`transition.py` and `landing.py`. Nothing in either stands in the way
+of that now; it is a change of its own, should the layout ever matter.
 
 ## The transition commands
 
@@ -893,13 +901,31 @@ Under the commit line, two halves, on every write to the store — `new`,
 `place`, `ready`, `start`, `review` and both ways of `accept`:
 
 ```yaml
-carried: the files the commit holds under the paths the command wrote —
-         a file in the task's directory by its name there, once even
-         when the commit moved it; anything else, a milestone list, by
-         its path in the store
+carried: the files the commit changed under the paths the command
+         wrote — a file in the task's directory by its name there, once
+         even when the commit moved it; anything else, a milestone
+         list, by its path in the store. A name the commit deleted
+         reads "gone.md (deleted)"
 left:    "left nothing", or one line per file git status still shows
-         under those paths, and what commits it
+         under those paths or in the task's directory in any tier, and
+         what commits it
 ```
+
+**The task's directory, not only what was written.** `place` commits
+less than the directory — `00-meta.yml` only when the milestone changes,
+the description never — so a session ending in it leaves a filled
+description behind, and the line has to say so rather than `left
+nothing`:
+
+```text
+  left tasks/backlog/<id>-<slug>/10-description.md: roady task ready <ID> commits it
+```
+
+**A deletion is named as one.** A bare name reads as a file the commit
+holds. Both sides of a move are one name and not a deletion; a rename
+inside the directory reads as git's `--no-renames` reports it, the old
+name deleted and the new one carried. A dry run's `would carry` marks
+a file that is no longer on disk the same way.
 
 **Read back from git after the write, never from what the command meant
 to write.** A line built from the intent prints the same whether the
@@ -931,6 +957,11 @@ the commit that would:
 ```text
   left tasks/archive/<id>-<slug>/: no roady command commits it; git -C ../keepclone-roadmap commit -- tasks/<id>-<slug> tasks/archive/<id>-<slug>
 ```
+
+That commit names the sides of a move git shows anything under, as a
+transition's own commit does: a task no commit ever held has no source
+git knows, and `git commit` refuses a pathspec naming nothing it knows —
+so its line names the destination alone, and runs as printed.
 
 A file git ignores in a task's directory — an artifact a task keeps out
 of the store on purpose — is neither carried nor left, and not named:

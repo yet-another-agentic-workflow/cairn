@@ -53,6 +53,12 @@ MAIN = "main"
 # by the test's own git.
 BOARD = "board"
 
+# Who runs a printed commit line by hand: the line names no identity,
+# and the machine running the suite may have none configured.
+HAND = {"GIT_AUTHOR_NAME": "Hand", "GIT_AUTHOR_EMAIL": "hand@example.com",
+        "GIT_COMMITTER_NAME": "Hand",
+        "GIT_COMMITTER_EMAIL": "hand@example.com"}
+
 # The statuses the fixture schema allows, which the table has to cover.
 EVERY_STATUS = ("backlog", "ready", "blocked", "in-progress", "review",
                 "done", "cancelled", "deprecated")
@@ -70,6 +76,13 @@ def carried_line(output: str) -> list[str]:
     line = [line for line in output.splitlines()
             if line.startswith("  carried ")][0]
     return line.removeprefix("  carried ").split(", ")
+
+
+def would_carry_line(output: str) -> list[str]:
+    """The names a dry run's ``would carry`` line gives, in its order."""
+    line = [line for line in output.splitlines()
+            if line.startswith("  would carry ")][0]
+    return line.removeprefix("  would carry ").split(", ")
 
 
 def account_lines(output: str) -> list[str]:
@@ -165,6 +178,24 @@ class ClassificationTest(unittest.TestCase):
         self.assertIsNone(left_by_a_move("tasks/backlog/T001-slug",
                                          "tasks/T001-slug", (), "T001",
                                          "ready"))
+
+    def test_a_move_s_pathspec_names_only_the_sides_git_shows(self):
+        left = left_by_a_move(
+            "tasks/T001-slug", "tasks/archive/T001-slug",
+            ("tasks/archive/T001-slug/00-meta.yml",), "T001", "cancelled")
+
+        self.assertEqual(("tasks/archive/T001-slug",), left.pathspec)
+
+    def test_a_name_every_side_of_which_was_deleted_says_so(self):
+        names = carried_names(
+            self.DIRECTORIES,
+            ("tasks/backlog/T001-slug/00-meta.yml",
+             "tasks/T001-slug/00-meta.yml",
+             "tasks/backlog/T001-slug/gone.md"),
+            ("tasks/backlog/T001-slug/00-meta.yml",
+             "tasks/backlog/T001-slug/gone.md"))
+
+        self.assertEqual(("00-meta.yml", "gone.md (deleted)"), names)
 
     def test_a_staged_move_is_left_once_with_both_sides_as_pathspec(self):
         left = left_by_a_move(
@@ -350,6 +381,25 @@ class TransitionReportTest(StoreFixture):
         self.assertNotIn("T002", " ".join(account_lines(output)))
         self.assertIn("A  tasks/T002-slug/30-plan.md", self.status())
 
+    def test_a_deleted_file_is_carried_as_a_deletion_once(self):
+        """A rename inside the directory reads as git's --no-renames
+        reports it: the old name deleted, the new one carried."""
+        directory = write_task(self.store, "T001", "backlog",
+                               tier=BACKLOG_TIER)
+        (directory / "gone.md").write_text("x\n", encoding="utf-8")
+        (directory / "old.md").write_text("y\n", encoding="utf-8")
+        self.commit(self.store, "the task")
+        (directory / "gone.md").unlink()
+        (directory / "old.md").rename(directory / "new.md")
+
+        code, output, errors = self.roady("task", "ready", "T001")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertEqual(["00-meta.yml", "10-description.md",
+                          "gone.md (deleted)", "new.md",
+                          "old.md (deleted)"], carried_line(output))
+        self.assertEqual("", self.status("tasks"))
+
     def test_a_file_the_task_ignores_is_neither_carried_nor_left(self):
         self.arrange(("T001", "in-progress", WORKING_SET_TIER))
         self.task_file(".gitignore").write_text("scratch.bin\n",
@@ -380,6 +430,24 @@ class OrganizeReportTest(StoreFixture):
                       "tasks/T002-slug tasks/archive/T002-slug",
                       output.splitlines())
         self.assertEqual(2, len(account_lines(output)))
+
+    def test_the_commit_printed_for_a_never_committed_task_runs(self):
+        """git refuses a pathspec naming nothing it knows, and the tier
+        a task no commit ever held was in is exactly that."""
+        self.arrange(("T001", "ready", WORKING_SET_TIER))
+        write_task(self.store, "T002", "cancelled")
+
+        _, output, _ = self.roady("task", "organize")
+
+        line = [line for line in output.splitlines()
+                if line.startswith("  left tasks/archive/T002-slug/")][0]
+        command = line.split("; ", 1)[1].split()
+        message = command.index("commit") + 1
+        command[message:message] = ["-m", "by hand"]
+        ran = subprocess.run(command, cwd=self.work, capture_output=True,
+                             text=True, env={**os.environ, **HAND})
+        self.assertEqual(0, ran.returncode, msg=ran.stderr)
+        self.assertEqual("", self.status("tasks"))
 
     def test_the_move_rides_the_next_transition_both_sides(self):
         """organize staged it; a transition that does not move the task
@@ -448,6 +516,46 @@ class PlaceReportTest(StoreFixture):
         self.assertEqual(" M tasks/T001-slug/00-meta.yml", self.status())
         self.assertEqual(["milestones/v1-slug/meta.yml"],
                          carried_line(output))
+        self.assertEqual(["  left tasks/T001-slug/00-meta.yml: roady task "
+                          "start T001 commits it"],
+                         [line for line in account_lines(output)
+                          if line.startswith("  left ")])
+
+    def test_placing_a_filled_task_leaves_its_description_to_ready(self):
+        """task-create's last step: the fields ride place's commit, and
+        the description waits for the maintainer's read."""
+        meta = self.task_file("00-meta.yml", BACKLOG_TIER, "T005-slug")
+        meta.write_text(meta.read_text(encoding="utf-8") + "impact: 3\n",
+                        encoding="utf-8")
+        self.task_file("10-description.md", BACKLOG_TIER,
+                       "T005-slug").write_text("# filled\n",
+                                               encoding="utf-8")
+
+        code, output, errors = self.roady("task", "place", "T005",
+                                          "--milestone", "v1", "--first")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertEqual(["00-meta.yml", "milestones/v1-slug/meta.yml"],
+                         carried_line(output))
+        self.assertEqual([f"  left tasks/{BACKLOG_TIER}/T005-slug/"
+                          f"10-description.md: roady task ready T005 "
+                          f"commits it"],
+                         [line for line in account_lines(output)
+                          if line.startswith("  left ")])
+        self.assertEqual(f" M tasks/{BACKLOG_TIER}/T005-slug/"
+                         f"10-description.md", self.status())
+
+    def test_taking_an_unplaced_task_out_of_the_plan_changes_nothing(self):
+        before = self.head()
+
+        code, output, errors = self.roady("task", "place", "T005",
+                                          "--milestone", "none")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertIn("nothing to commit; T005 is already placed there",
+                      output)
+        self.assertEqual(before, self.head())
+        self.assertEqual("", self.status())
 
     def test_a_placement_that_changes_no_file_commits_nothing(self):
         """Even where the list holds somebody's uncommitted edit: the
@@ -552,6 +660,31 @@ class AcceptReportTest(StoreFixture):
         self.assertEqual(would.removeprefix("  would carry ").split(", "),
                          carried_line(output))
 
+    def rehearsed_then_carried(self) -> tuple[list[str], list[str]]:
+        """What a dry run says it would carry, then what the run did."""
+        _, rehearsed, _ = self.accept("--dry-run")
+        code, output, errors = self.accept()
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        return would_carry_line(rehearsed), carried_line(output)
+
+    def test_a_dry_run_names_an_untracked_directory_file_by_file(self):
+        art = self.task_file("art")
+        art.mkdir()
+        (art / "x.txt").write_text("an artifact\n", encoding="utf-8")
+
+        would, carried = self.rehearsed_then_carried()
+
+        self.assertIn("art/x.txt", carried)
+        self.assertEqual(would, carried)
+
+    def test_a_dry_run_names_a_deletion_as_the_real_run_does(self):
+        self.task_file("30-plan.md").unlink()
+
+        would, carried = self.rehearsed_then_carried()
+
+        self.assertIn("30-plan.md (deleted)", carried)
+        self.assertEqual(would, carried)
+
     def test_a_landing_that_stops_before_the_store_prints_no_account(self):
         # main's worktree holds an untracked g.txt the merge would
         # overwrite, so the merge — the first step — refuses.
@@ -592,6 +725,61 @@ class AcceptReportTest(StoreFixture):
         _, output, _ = self.accept("--sha", f"keepclone@{self.tip}")
         self.assertEqual(would.removeprefix("  would carry ").split(", "),
                          carried_line(output))
+
+
+class NestedStoreTest(StoreFixture):
+    """The store inside the worked repository, as the fixture project
+    keeps it: one git, whose top is not the store, so every name git
+    gives has to be made the store's before a line prints it."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = Path(directory.name).resolve()
+        self.work = self.home / "keepclone"
+        self.store = self.work / "doc" / "roadmap"
+        (self.work / ".cairn").mkdir(parents=True)
+        (self.work / ".cairn" / "roady.yml").write_text(
+            "store: doc/roadmap\n", encoding="utf-8")
+        (self.store / ".cairn").mkdir(parents=True)
+        (self.store / ".cairn" / "roady.yml").write_text(
+            f"identity:\n  name: {BOARD}\n  email: board@example.com\n",
+            encoding="utf-8")
+        write_milestone(self.store, "v1", "  - T001")
+        (self.work / "f.txt").write_text("a\n", encoding="utf-8")
+        self.git(self.work, "init", "--quiet", f"--initial-branch={MAIN}")
+
+    def test_a_transition_names_the_files_by_the_store_s_paths(self):
+        self.arrange(("T001", "in-progress", WORKING_SET_TIER))
+        self.task_file("40-log.md").write_text("the log\n", encoding="utf-8")
+        (self.work / "f.txt").write_text("the work\n", encoding="utf-8")
+
+        code, output, errors = self.roady("task", "review", "T001")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertEqual(["00-meta.yml", "40-log.md"], carried_line(output))
+        self.assertIn("  left nothing", output.splitlines())
+        self.assertEqual(" M f.txt", self.git(self.work, "status",
+                                               "--porcelain"))
+
+    def test_a_merged_dry_run_names_what_the_real_run_then_carries(self):
+        self.arrange(("T001", "review", WORKING_SET_TIER))
+        self.git(self.work, "switch", "--quiet", "-c", "fix/T001-slug")
+        (self.work / "g.txt").write_text("b\n", encoding="utf-8")
+        tip = self.commit(self.work, "fix(meta): the work\n\nCloses T001")
+        self.git(self.work, "switch", "--quiet", MAIN)
+        self.git(self.work, "merge", "--quiet", "--ff-only",
+                 "fix/T001-slug")
+        self.task_file("40-log.md").write_text("the log\n", encoding="utf-8")
+
+        _, rehearsed, _ = self.roady("task", "accept", "T001", "--sha",
+                                     f"keepclone@{tip}", "--dry-run")
+        code, output, errors = self.roady("task", "accept", "T001",
+                                          "--sha", f"keepclone@{tip}")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertIn("40-log.md", carried_line(output))
+        self.assertEqual(would_carry_line(rehearsed), carried_line(output))
 
 
 if __name__ == "__main__":

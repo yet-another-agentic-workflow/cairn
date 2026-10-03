@@ -23,11 +23,11 @@ are what say that one has overtaken the other, so a board can notice
 that a plan is older than the work it depends on without anybody having
 written a date down.
 
-``committed_files``, ``uncommitted_files`` and ``files_under`` are what
-a store write is read back by: what its commit carried, and what it
-left. They are asked after the write rather than worked out from what
-the command meant to write, because a report built from the intent
-says the same thing whether the staging worked or not.
+``committed_files``, ``committed_deletions``, ``uncommitted_files`` and
+``files_under`` are what a store write is read back by: what its commit
+carried, and what it left. They are asked after the write rather than
+worked out from what the command meant to write, because a report built
+from the intent says the same thing whether the staging worked or not.
 
 The writers are ``move_path`` and ``commit_paths``, and both write
 through git rather than around it — a rename git has staged is a rename
@@ -375,9 +375,39 @@ def committed_files(root: Path, commit: str,
         RoadyError: git is not installed, ``root`` is not a working
             tree, or ``commit`` is not a commit here.
     """
+    return _changed_in(root, commit, paths)
+
+
+def committed_deletions(root: Path, commit: str,
+                        paths: Sequence[str]) -> tuple[str, ...]:
+    """The files one commit deleted under these paths.
+
+    The source side of a move among them: whether a name was deleted
+    or moved is the caller's to tell, from the other side.
+
+    Args:
+        root: a directory inside the git working tree.
+        commit: the commit to read.
+        paths: what to limit the answer to, relative to ``root``.
+
+    Returns:
+        The files, sorted and relative to ``root``.
+
+    Raises:
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or ``commit`` is not a commit here.
+    """
+    return _changed_in(root, commit, paths, "--diff-filter=D")
+
+
+def _changed_in(root: Path, commit: str, paths: Sequence[str],
+                *filters: str) -> tuple[str, ...]:
+    """The files one commit changed under these paths, relative to
+    ``root`` — which a store nested in a repository is not the top of,
+    so ``--relative`` is what keeps the names the store's."""
     listing = _git_output(root, "diff-tree", "-r", "-z", "--root",
                           "--no-commit-id", "--name-only", "--no-renames",
-                          "--relative", commit, "--", *paths)
+                          "--relative", *filters, commit, "--", *paths)
     return tuple(sorted(set(_names(listing))))
 
 

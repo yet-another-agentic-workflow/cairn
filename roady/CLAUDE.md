@@ -46,11 +46,14 @@ floor, and the suite fails on purpose when it is.
   `GIT_DIR` and `GIT_INDEX_FILE` to a hook in a linked worktree, and a
   git call inheriting them is answered by that repository whatever `-C`
   names. `repository.py` drops them and `GIT_WORK_TREE` from every call
-  but the one reading the tree being committed. The price: a repository
-  git finds only through those variables — a bare git directory with a
-  separate work tree, the "dotfiles" layout — fails there. Dropping them
-  for store calls alone would thread a flag through `transition.py` and
-  `landing.py`, which belong to F077 and F080.
+  but the one reading the tree being committed: one rule, every call
+  naming its tree by `-C` alone, has no caller that can get it wrong.
+  The price: a repository git finds only through those variables — a
+  bare git directory with a separate work tree, the "dotfiles" layout —
+  fails there. Dropping them for store calls alone would mean telling a
+  store call from a worked-repository one at every caller, a flag
+  through `transition.py` and `landing.py`; possible, and a change of
+  its own.
 - **The configuration is in one of two files.** `.cairn/roady.yml`
   naming a `store` marks a repository; the same filename naming none is
   a store's own, and carries `identity` and `overview`. Nothing is

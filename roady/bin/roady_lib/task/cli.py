@@ -58,6 +58,7 @@ from ..exits import EXIT_ERROR, EXIT_OK
 from ..repository import (
     ABBREVIATED_HASH,
     commit_paths,
+    committed_deletions,
     committed_files,
     files_under,
     present_files,
@@ -551,11 +552,26 @@ def _account(configuration: Configuration, change: transition.Transition,
     """
     if written is None:
         return None
+    return _read_account(configuration, change.paths, written,
+                         change.paths, change.task_id, change.status)
+
+
+def _read_account(configuration: Configuration,
+                  directories: Sequence[str], written: str,
+                  paths: Sequence[str], task_id: str,
+                  status: str) -> Account:
+    """Both halves of one store commit, as git answers them.
+
+    ``paths`` are what the command committed; what it can leave is
+    those and the task's directory in every tier, which a command
+    committing less than that directory leaves a filled field or a
+    description in.
+    """
     store = configuration.store
     return carried.account(
-        change.paths, committed_files(store, written, change.paths),
-        uncommitted_files(store, change.paths), change.task_id,
-        change.status)
+        directories, committed_files(store, written, paths),
+        committed_deletions(store, written, paths),
+        uncommitted_files(store, (*paths, *directories)), task_id, status)
 
 
 def report_status_change(configuration: Configuration,
@@ -714,11 +730,15 @@ def _would_carry(configuration: Configuration,
 
     The rehearsal of the read a real run makes after its commit: what
     the store's ``git status`` shows under the task's paths, and every
-    file of the directory a move takes along.
+    file of the directory a move takes along — and of those, the ones
+    no longer on disk, which the commit carries as deletions.
     """
     store = configuration.store
-    return carried.would_carry(change, files_under(store, (change.source,)),
-                               uncommitted_files(store, change.paths))
+    present = files_under(store, (change.source,))
+    uncommitted = uncommitted_files(store, change.paths)
+    missing = tuple(file for file in (*present, *uncommitted)
+                    if not (store / file).exists())
+    return carried.would_carry(change, present, uncommitted, missing)
 
 
 def report_would_carry(names: Sequence[str]) -> None:
@@ -851,15 +871,19 @@ def _changed_by(roadmap: Roadmap, placed: Placement) -> tuple[str, ...]:
 def _placement_account(configuration: Configuration, task: Task,
                        paths: Sequence[str],
                        written: str | None) -> Account | None:
-    """What the place commit carried and left, read back from git."""
+    """What the place commit carried and left, read back from git.
+
+    What it left is read over the task's directory too: ``place``
+    commits ``00-meta.yml`` only when the milestone changes, and the
+    description never, so a session ending in it leaves both behind
+    whenever they were filled — which is what the line has to say.
+    """
     if written is None:
         return None
-    store = configuration.store
     directories = transition.tier_directories(
         PurePosixPath(task.path).name)
-    return carried.account(
-        directories, committed_files(store, written, paths),
-        uncommitted_files(store, paths), task.id, task.status)
+    return _read_account(configuration, directories, written, paths,
+                         task.id, task.status)
 
 
 def report_placement_commit(configuration: Configuration, task_id: str,
@@ -997,7 +1021,8 @@ def report_placement(configuration: Configuration,
     print(_placement_line(placed))
     named = [configuration.relative(write.path)
              for write in placed.writes]
-    width = max(len(name) for name in named)
+    # An unplaced task taken out of the plan has no file to write.
+    width = max((len(name) for name in named), default=0)
     for name, write in zip(named, placed.writes):
         print(f"  {name.ljust(width)}  {write.summary}")
     for note in placed.notes:
