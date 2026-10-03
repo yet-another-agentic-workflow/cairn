@@ -352,7 +352,9 @@ class TransitionReportTest(StoreFixture):
         self.assertEqual(["00-meta.yml", "10-description.md"],
                          carried_line(output))
         self.assertIn("  left nothing", output.splitlines())
-        self.assertIn(f"roady task place {task_id}", output)
+        self.assertIn(f"roady task place {task_id} commits it when it "
+                      f"changes the milestone,\n    roady task ready "
+                      f"{task_id} otherwise", output)
         self.assertIn(f"10-description.md, once filled: roady task ready "
                       f"{task_id} commits it", output)
         self.assertEqual("", self.status())

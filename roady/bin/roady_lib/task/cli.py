@@ -248,7 +248,8 @@ def report_filled_next(task_id: str) -> None:
     modified description reads the same as a forgotten one.
     """
     print(f"  {TASK_META_FILE}, once filled: roady task place {task_id} "
-          f"commits it with the milestone")
+          f"commits it when it changes the milestone,")
+    print(f"    {transition.next_command(task_id, BACKLOG_STATUS)} otherwise")
     print(f"  {TASK_DESCRIPTION_FILE}, once filled: "
           f"{transition.next_command(task_id, BACKLOG_STATUS)} commits it")
 

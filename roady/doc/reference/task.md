@@ -69,7 +69,8 @@ F073: backlog
 doc/roadmap: committed 9f21ab0
   carried 00-meta.yml, 10-description.md
   left nothing
-  00-meta.yml, once filled: roady task place F073 commits it with the milestone
+  00-meta.yml, once filled: roady task place F073 commits it when it changes the milestone,
+    roady task ready F073 otherwise
   10-description.md, once filled: roady task ready F073 commits it
 ```
 
