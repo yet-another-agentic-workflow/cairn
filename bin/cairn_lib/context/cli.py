@@ -26,8 +26,8 @@ the checkout is refused rather than answered "outside every registry",
 which would be true of the question and false of the file. So is a path
 in another worktree nested inside this one — lexically inside the root,
 and none of its files. A relative path that names a file from here and
-another from the root is answered from here, and the block says which
-file it passed over.
+another from the root — or, for a new file, a directory in each — is
+answered from here, and the block says which one it passed over.
 """
 
 from __future__ import annotations
@@ -74,10 +74,11 @@ def add_group(groups) -> None:
         "path", nargs="+",
         help="files or directories, absolute or relative. A relative "
              "path is read from here when that exists, else from the "
-             "root when that exists, else from here; when both exist "
-             "as different files, the answer is from here and names "
-             "the root's file it passed over. A path outside this "
-             "checkout, or in another worktree nested in it, is "
+             "root when that exists; a new file, by its directory the "
+             "same way; else from here. When both are there and the "
+             "root's does not hold the other, the answer is from here and "
+             "names the root's reading it passed over. A path outside "
+             "this checkout, or in another worktree nested in it, is "
              "refused",
     )
     parser.add_argument(

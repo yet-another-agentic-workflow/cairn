@@ -27,6 +27,7 @@ program does not pay for repetition, and it is a contract.
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
 from typing import Mapping, Sequence
 
 from ..arch.model import ApprovedException, Slice
@@ -114,17 +115,20 @@ def _passed_over(placed: Sequence[Placed]) -> dict[str, list[str]]:
     """For each path answered, the root's files its spellings passed over.
 
     Two spellings of one path may pass over the same file; it is noted
-    once.
+    once, under the first spelling — the note names the file, and a
+    second spelling of it says nothing new.
     """
     notes: dict[str, list[str]] = {}
+    noted: set[tuple[str, Path]] = set()
     for query in placed:
         if query.passed_over is None:
             continue
-        note = (f"also: {query.typed} from the root is {query.passed_over};"
-                f" give an absolute path for that one")
-        held = notes.setdefault(query.form, [])
-        if note not in held:
-            held.append(note)
+        if (query.form, query.passed_over) in noted:
+            continue
+        noted.add((query.form, query.passed_over))
+        notes.setdefault(query.form, []).append(
+            f"also: {query.typed} from the root is {query.passed_over};"
+            f" give an absolute path for that one")
     return notes
 
 

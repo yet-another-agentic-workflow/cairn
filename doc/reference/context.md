@@ -95,23 +95,31 @@ one file are one query.
 tool, and the root is the fallback — an agent in `frontend/` also types
 the last line, the form every record uses:
 
-| From where you stand | From the root | What is asked                       |
-| -------------------- | ------------- | ----------------------------------- |
-| exists               | —             | the path from where you stand       |
-| missing              | exists        | the path from the root              |
-| missing              | missing       | the path from where you stand       |
+| From where you stand  | From the root         | What is asked                 |
+| --------------------- | --------------------- | ----------------------------- |
+| exists                | —                     | the path from where you stand |
+| missing               | exists                | the path from the root        |
+| its directory exists  | missing               | the path from where you stand |
+| no directory either   | its directory exists  | the path from the root        |
+| no directory either   | no directory either   | the path from where you stand |
 
-The reading from the root counts only while it stays inside the root:
-`../x` climbs out of where you stand, not out of the root. The last row
-is the file about to be written, placed where a shell would place it.
-An absolute path is read once. `..` is folded without touching the
-disk, because the file may not exist yet; only a path that then lands
-outside is resolved, for a prefix spelled through a symlink.
+The rows are read top down, and the first that fits is the answer. A
+file that does not exist yet in either reading is placed by the
+directory it would be written in: from `backend/`,
+`backend/src/main/kotlin/…/sync/NewThing.kt` is the root's
+`backend/src/…/sync/`, there being no `backend/backend/`, and from
+`lib/`, `notes/new.dart` is `lib/notes/new.dart`. The last row is a new
+file in a new directory, placed where a shell would place it. The
+reading from the root counts only while it stays inside the root: `../x`
+climbs out of where you stand, not out of the root. An absolute path is
+read once. `..` is folded without touching the disk, because the file
+may not exist yet; only a path that then lands outside is resolved, for
+a prefix spelled through a symlink.
 
-**When both exist as different files, the answer says which it passed
-over.** From `backend/`, `README.md` is `backend/README.md`, and the
-root has a `README.md` too. The answer is about the first; a note under
-the path names the second:
+**When both readings are there as different places, the answer says
+which it passed over.** From `backend/`, `README.md` is
+`backend/README.md`, and the root has a `README.md` too. The answer is
+about the first; a note under the path names the second:
 
 ```text
 backend/README.md
@@ -125,8 +133,12 @@ slice      outside every registry — no registry root covers this path
 The note is in the block, beside the path it concerns, rather than on
 stderr, where an agent reading the answer might never look; the exit
 code is the answer's. It is in the text only: `--json` carries no note.
-Two readings that are one file — a link to the root's — are noted
-nothing.
+For a new file, "there" is its directory: both directories existing is
+answered from here and noted the same way. Nothing is noted when the
+two readings are one place — a link to the root's — or when the root's
+holds the other: `.` from `lib/` is `lib`, and nobody means the root
+by it.
+Two spellings passing over the same file note it once.
 
 **A path outside the checkout is refused**, every such path named, with
 the checkout it was measured against, and nothing else is printed:

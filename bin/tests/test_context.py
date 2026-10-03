@@ -458,6 +458,20 @@ class PassedOverTest(unittest.TestCase):
         self.assertEqual("", written[4])
         self.assertLessEqual(max(len(line) for line in written), 79)
 
+    def test_two_spellings_passing_over_one_file_note_it_once(self):
+        found = [answer(self.THEME, corpus(), architecture(), {})]
+
+        written = lines(found, [
+            self.placed("lib/core/theme/colours.dart", self.THEME,
+                        self.OTHER),
+            self.placed("./lib/core/theme/colours.dart", self.THEME,
+                        self.OTHER)])
+
+        self.assertEqual(1, sum(line.lstrip().startswith("also:")
+                                for line in written))
+        self.assertTrue(written[1].startswith(
+            "also: lib/core/theme/colours.dart from the root is"))
+
     def test_a_path_with_nothing_passed_over_prints_as_before(self):
         found = [answer(self.NOTE, corpus(), architecture(), {})]
 
@@ -690,6 +704,23 @@ class PathFormsTest(ProjectCommandTestCase):
 
         self.assertTrue(output.startswith("lib/notes/new.dart\n"))
 
+    def test_a_new_file_typed_repo_relative_in_a_subdirectory_is_the_roots(
+            self):
+        """There is no lib/lib/ for lib/new.dart to be written in."""
+        _, output = self.run_command("context", "lib/new.dart",
+                                     where=PROJECT / "lib")
+
+        self.assertTrue(output.startswith("lib/new.dart\n\n"))
+
+    def test_dot_from_a_subdirectory_is_that_directory_and_notes_nothing(
+            self):
+        """Nobody means the root by `.`; the root holds it anyway."""
+        _, output = self.run_command("context", ".", "./",
+                                     where=PROJECT / "lib")
+
+        self.assertTrue(output.startswith("lib\n\n"))
+        self.assertNotIn("also:", output)
+
     def test_a_prefix_spelled_through_a_symlink_answers_the_same(self):
         """The shell's $PWD may be logical while the root is physical."""
         links = Path(tempfile.mkdtemp())
@@ -780,9 +811,44 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual("lib/notes/note.dart",
                          self.form("notes/note.dart", here="lib"))
 
-    def test_when_neither_reading_exists_it_is_read_from_here(self):
+    def test_a_new_file_whose_directory_neither_reading_has_is_from_here(
+            self):
         self.assertEqual("lib/notes/new.dart",
                          self.form("notes/new.dart", here="lib"))
+
+    def test_a_new_file_whose_directory_only_the_root_has_is_the_roots(
+            self):
+        found = place("lib/new.dart", self.root / "lib", self.root)
+
+        self.assertEqual("lib/new.dart", found.form)
+        self.assertIsNone(found.passed_over)
+
+    def test_a_new_file_whose_directory_both_have_is_from_here_noting_the_root(
+            self):
+        (self.root / "lib/lib").mkdir()
+
+        found = place("lib/new.dart", self.root / "lib", self.root)
+
+        self.assertEqual("lib/lib/new.dart", found.form)
+        self.assertEqual(self.root / "lib/new.dart", found.passed_over)
+
+    def test_a_new_file_whose_two_directories_are_one_passes_nothing_over(
+            self):
+        """lib/shared is a link to the root's shared/."""
+        (self.root / "shared").mkdir()
+        (self.root / "lib/shared").symlink_to(self.root / "shared")
+
+        found = place("shared/new.dart", self.root / "lib", self.root)
+
+        self.assertEqual("lib/shared/new.dart", found.form)
+        self.assertIsNone(found.passed_over)
+
+    def test_a_reading_inside_the_roots_passes_nothing_over(self):
+        """`.` from lib/ is lib, and the root's `.` holds it."""
+        found = place(".", self.root / "lib", self.root)
+
+        self.assertEqual("lib", found.form)
+        self.assertIsNone(found.passed_over)
 
     def test_two_files_both_existing_answer_from_here_keeping_the_other(
             self):
