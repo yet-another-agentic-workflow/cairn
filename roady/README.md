@@ -242,7 +242,7 @@ Worktrees sharing one `.git` are turned on together.
 > Every command sits under the noun it is about.
 
 ```text
-roady roadmap  status | next | overview | store | friction
+roady roadmap  status | next | overview | search | store | friction
 roady task     new | path | touching | deriving | organize | check |
                place | accept
 roady skills   list | path | install

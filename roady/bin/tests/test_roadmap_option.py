@@ -31,6 +31,7 @@ MINIMAL_ARGUMENTS = {
     ("roadmap", "next"): (),
     ("roadmap", "status"): (),
     ("roadmap", "overview"): (),
+    ("roadmap", "search"): ("trash",),
     ("roadmap", "store"): (),
     ("skills", "list"): (),
     ("skills", "path"): ("task-execute",),

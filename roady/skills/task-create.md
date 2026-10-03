@@ -9,7 +9,7 @@ description: >
 
 # Create Task Skill
 
-Version: **2.1**
+Version: **2.2**
 
 Turn an idea, a finding, a bug report or the tail of a design session into
 a structured task.
@@ -56,21 +56,22 @@ Search before writing: an existing task, an existing implementation, an
 existing ADR. If the work is already represented, extend that task instead
 of creating a second one.
 
-The board answers the first of those in one line each — the titles are on
-stdout, so the search is `grep`:
+The board answers the first of those, one line per task that holds the
+word anywhere in its files — description, plan, log, result — in every
+tier, done and cancelled included:
 
 ```sh
-roady roadmap status | grep -i trash
+roady roadmap search trash
+roady roadmap search "empty the trash"
 ```
 
 A title is not the whole task, and an idea already captured is often
-captured under a different word. `roady roadmap overview` writes every
-task's metadata *and* its whole description to `gen/tasks.csv`, which is
-the one place the abstracts can be searched at once:
-
-```sh
-roady roadmap overview && grep -i trash "$(roady roadmap store)/gen/tasks.csv"
-```
+captured under a different word, so search for two or three before
+concluding there is nothing. The term is a fixed string with case
+ignored. The status column tells a live duplicate, which you extend,
+from a finished one, which you cite. The store searched is the first
+line on stderr: an empty answer from the wrong board reads exactly like
+"no duplicate".
 
 ---
 

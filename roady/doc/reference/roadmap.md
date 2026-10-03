@@ -11,6 +11,7 @@ The overview above this reference is [the toolbox](../toolbox.md).
 | `roady roadmap next`     | "What should I work on next?"               |
 | `roady roadmap status`   | "Where does every task stand?" (a line each)|
 | `roady roadmap overview` | "What is on the board?" (`gen/tasks.csv`)   |
+| `roady roadmap search`   | "Which tasks say this?" (a line each)       |
 | `roady roadmap store`    | "Where are the records?"                    |
 
 ```sh
@@ -443,6 +444,57 @@ them.
 This command was `bin/task-overview.py` until it moved under `roadmap`.
 `roady roadmap task-overview` is kept as an alias for the old name.
 
+## roadmap search
+
+```sh
+bin/roady roadmap search trash
+bin/roady roadmap search "pull cursor"
+```
+
+Every task with a file holding the term, one line each, by id — `T2`
+before `T10` — with the id and status columns aligned as `status`
+aligns them:
+
+```text
+F002  backlog    Empty the trash on a timer
+F031  done       Restore a note from the trash
+F047  cancelled  Keep a trash can per label
+```
+
+and on stderr, first, the store it read:
+
+```text
+store: {cairn}/roadmap
+```
+
+**Every file of every task, in all three tiers.** The description, the
+plan, the log, the result and anything else in the directory, below it
+too. A title is one line and an idea already captured is usually
+captured under other words; the duplicate most easily missed is a task
+that is finished or abandoned, and the status column is what tells it
+from a live one. An id two directories claim gives a line for each.
+
+**The term is a fixed string, and case is ignored.** One argument; a
+phrase is quoted. `a.b` matches `a.b` and not `axb`, and `(trash)` is
+the eight characters typed — the one asking is usually an agent
+pasting a phrase, and a pattern language would answer a question it did
+not ask. An empty term is refused, exit `1`, rather than list every
+task.
+
+**No match is an answer**: exit `0`, nothing on stdout, and a second
+stderr line saying no task in that store holds the term. The store line
+is printed then too, because an empty answer from the wrong board reads
+exactly like "no duplicate".
+
+A grep over `gen/tasks.csv` answered the same question worse: the CSV
+holds each description as one multi-line cell, so most matching lines
+carried no id, and the plans, logs and results were not in it at all.
+
+Nothing is written, and the consistency warnings the loader collects
+are `status`'s to print, not this command's. `--roadmap` names another
+store as on every command; the command declares no option of its own
+beyond the term.
+
 ## roadmap store
 
 ```sh
@@ -487,13 +539,14 @@ of the project:
 
 ```sh
 cd "$(bin/roady roadmap store)"
-bin/roady roadmap overview && grep -i trash gen/tasks.csv
+bin/roady roadmap overview && head -1 gen/tasks.csv
 ```
 
-That pair is why: `overview` writes `<store>/gen/tasks.csv`, so the
-relative path in the second half only resolves where the file lands.
-Run from a checkout it greps a `gen/` that is not there, finds nothing
-and exits reporting success — which reads as "no duplicate".
+`overview` writes `<store>/gen/tasks.csv` wherever it is run from, so a
+path relative to the store only resolves standing in it; from a
+checkout, `gen/tasks.csv` names a directory that is not there. That is
+one reason the duplicate search is [`search`](#roadmap-search) rather
+than a grep over the file.
 
 Nothing points anywhere for this to work. A store is recognised by its
 own `.cairn/roady.yml` declaring no `store:`, and a repository found
@@ -514,6 +567,7 @@ bin/roady_lib/roadmap/
 ├── aging.py       whether a ready task's plan predates what it waits on
 ├── listing.py     one line per task, for `status`
 ├── overview.py    CSV rendering, for `overview`
+├── search.py      which tasks' files hold a term, for `search`
 └── cli.py         add_group(), the handlers, and this group's exit code
 ```
 
@@ -549,7 +603,7 @@ a copy of it. Every accessor raises `RoadmapError` naming the key it
 wanted: half a metadata file is worse than none, because the half that is
 there looks complete.
 
-`RoadmapError` derives from `CairnError`, so the entry point reports it
+`RoadmapError` derives from `RoadyError`, so the entry point reports it
 as `error: …` with exit code 1 without knowing this group exists.
 
 A further roadmap command is a new `add_parser` call in `cli.py` plus a

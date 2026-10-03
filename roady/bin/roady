@@ -18,6 +18,7 @@ Usage:
     bin/roady roadmap next [--json]
     bin/roady roadmap status [--details] [--sort KEYS] [--quiet]
     bin/roady roadmap overview [--output FILE] [--quiet]
+    bin/roady roadmap search <term>
     bin/roady task path <ID>
     bin/roady task touching <path>... [--json]
     bin/roady task check [<ID>...] [--install-hook]

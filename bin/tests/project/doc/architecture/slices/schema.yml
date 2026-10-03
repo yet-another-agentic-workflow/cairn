@@ -1,10 +1,10 @@
 version: "1.0"
 
 description: >
-  The record format for the slice registries: frontend/doc/slices/ and
-  backend/doc/slices/. One schema covers both, because one tool reads both
-  and the two components are cut on the same idea — a slice owns paths, and
-  reaches another slice through a named port.
+  The record format for the slice registries a project declares under
+  `registries:` below. One schema covers all of them, because one tool reads
+  them all and every component is cut on the same idea — a slice owns
+  paths, and reaches another slice through a named port.
 
   A slice is a directory holding `meta.yml` and a prose page. The fields
   below are what a program can check; the page is what a reader needs. Both
@@ -19,9 +19,9 @@ description: >
   level can be cut without a new format.
 
   `bin/cairn arch check` reads this file rather than carrying a copy of it,
-  and the pre-commit hook runs that check after `adr check`.
-  doc/architecture/slices/README.md is the page beside it: what the two
-  registries are, and the C4 mapping the words here assume.
+  and the pre-commit hook runs that check after `adr check`. What a
+  project's registries are, and how they map onto its components, is a
+  page the project writes beside this file.
 
 ###############################################################################
 # Layout

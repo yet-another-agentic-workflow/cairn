@@ -111,6 +111,24 @@ bin/roady roadmap overview --output gen/v1.csv
 
 ## Where is that task, and how do I make or move one?
 
+### `bin/roady roadmap search <term>`
+
+**Who** both, and **agent** especially · **Reference**
+[`doc/roadmap.md`](reference/roadmap.md#roadmap-search)
+
+Is this already on the board? One line per task whose files hold the
+term — id, status, title — read from every file of every task in all
+three tiers, so a duplicate captured under another title, or finished
+long ago, is still found. The term is a fixed string with case ignored,
+and the store searched is the first line on stderr, because an empty
+answer reads as "no duplicate" whichever board it came from. It is the
+search `task-create` runs before writing anything.
+
+```sh
+bin/roady roadmap search trash
+bin/roady roadmap search "pull cursor"
+```
+
 ### `bin/roady task new`
 
 **Who** both, and **agent** especially · **Reference**

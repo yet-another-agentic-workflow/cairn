@@ -35,6 +35,7 @@ from .ordering import (
 from .overview import write_overview
 from .ranking import recommend_next
 from .reporting import build_payload, render_text
+from .search import holding, search_lines
 
 EXIT_NO_RECOMMENDATION = 2
 
@@ -59,6 +60,7 @@ def add_group(groups) -> None:
     _add_next_command(commands)
     _add_status_command(commands)
     _add_overview_command(commands)
+    _add_search_command(commands)
     _add_store_command(commands)
 
 
@@ -122,6 +124,24 @@ def _run_store(arguments) -> int:
     still in it, and every path a reader built from it too.
     """
     print(arguments.configuration.store.resolve())
+    return EXIT_OK
+
+
+def _run_search(arguments) -> int:
+    """The tasks holding the term on stdout, the store on stderr.
+
+    The store goes first, and also when nothing matched: an empty
+    answer reads as "no duplicate" whichever board it came from, so the
+    line is what shows a worktree read the wrong one.
+    """
+    store = arguments.configuration.store.resolve()
+    print(f"store: {store}", file=sys.stderr)
+    found = holding(_load(arguments), arguments.term)
+    for line in search_lines(found):
+        print(line)
+    if not found:
+        print(f"no task in {store} holds '{arguments.term}'",
+              file=sys.stderr)
     return EXIT_OK
 
 
@@ -200,6 +220,21 @@ def _add_overview_command(commands) -> None:
         help="suppress consistency warnings",
     )
     parser.set_defaults(run=_run_overview)
+
+
+def _add_search_command(commands) -> None:
+    parser = commands.add_parser(
+        "search",
+        help="list every task whose files hold a term, as "
+             "'<id> <status> <title>'",
+        description="Read every file of every task, in all three "
+                    "tiers, for one fixed string, case ignored; quote "
+                    "a phrase. One line per task on stdout, by id. The "
+                    "store searched is the first line on stderr, and "
+                    "no match is an empty answer, exit 0.",
+    )
+    parser.add_argument("term", help="the word or phrase to look for")
+    parser.set_defaults(run=_run_search)
 
 
 def _add_store_command(commands) -> None:
