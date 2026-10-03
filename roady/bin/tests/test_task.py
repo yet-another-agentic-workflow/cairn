@@ -1948,7 +1948,8 @@ class FromInsideTheStoreTest(unittest.TestCase):
                                            "--install-hook")
 
         self.assertEqual(EXIT_ERROR, code)
-        self.assertIn("working tree", errors)
+        self.assertIn("'task check --install-hook' configures a working "
+                      "tree's git", errors)
         self.assertEqual("", output)
 
     def test_accept_refuses_and_says_which_tree_it_needed(self):

@@ -313,7 +313,8 @@ def _run_deriving(arguments) -> int:
     return EXIT_OK
 
 
-def working_tree(configuration: Configuration, command: str) -> Path:
+def working_tree(configuration: Configuration, command: str,
+                 need: str = "reads a working tree") -> Path:
     """The checkout this command acts on, or why there is not one.
 
     ``accept`` lands a working tree's branch and ``check
@@ -322,7 +323,9 @@ def working_tree(configuration: Configuration, command: str) -> Path:
     not name one on a command's behalf: a project is worked by several
     worktrees at once, and the one a stored path named would be
     somebody else's. ``check`` itself runs there, and leaves out only
-    the scan a working tree is needed for.
+    the scan a working tree is needed for. The same holds where
+    ``--roadmap`` names a store from no repository at all: the store's
+    parent would be a guess, and is not offered to these.
 
     Raised rather than refused. A :class:`Refusal` is an answer about
     the task — "F074 is ready, not review" — and this is the wrong
@@ -331,14 +334,17 @@ def working_tree(configuration: Configuration, command: str) -> Path:
     Args:
         configuration: for its root, which is None inside a store.
         command: the name to put in the message.
+        need: what the command does with the working tree, as the
+            message says it.
 
     Raises:
-        TaskError: the working directory is a store.
+        TaskError: the working directory is a store, or in no
+            repository.
     """
     if configuration.root is not None:
         return configuration.root
     raise TaskError(
-        f"'task {command}' reads a working tree, and "
+        f"'task {command}' {need}, and "
         f"{configuration.store} is a store rather than one. Run it "
         f"from the worktree holding the work; roady will not name a "
         f"checkout on your behalf, because a project is worked by "
@@ -383,7 +389,8 @@ def _run_check(arguments) -> int:
 def _install_hook(configuration: Configuration,
                   task_ids: Sequence[str]) -> int:
     """Turn the hook on for the working tree this was run in."""
-    root = working_tree(configuration, "check --install-hook")
+    root = working_tree(configuration, "check --install-hook",
+                        "configures a working tree's git")
     if task_ids:
         raise TaskError(
             f"'task check --install-hook' turns the hook on for every "
@@ -927,7 +934,7 @@ def _add_path_command(commands) -> None:
     parser.add_argument(
         "id", help="the task id, in any case: F048 and f048 both work",
     )
-    parser.set_defaults(run=_run_path)
+    parser.set_defaults(run=_run_path, guesses_repository=True)
 
 
 def _add_touching_command(commands) -> None:
@@ -948,7 +955,7 @@ def _add_touching_command(commands) -> None:
         "--json", action="store_true",
         help="print the answer as JSON, with what matched",
     )
-    parser.set_defaults(run=_run_touching)
+    parser.set_defaults(run=_run_touching, guesses_repository=True)
 
 
 def _add_deriving_command(commands) -> None:
@@ -965,7 +972,7 @@ def _add_deriving_command(commands) -> None:
         "--json", action="store_true",
         help="print the answer as JSON",
     )
-    parser.set_defaults(run=_run_deriving)
+    parser.set_defaults(run=_run_deriving, guesses_repository=True)
 
 
 def _add_organize_command(commands) -> None:

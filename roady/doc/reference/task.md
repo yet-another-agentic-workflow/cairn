@@ -616,14 +616,20 @@ measured from where the store was read from. The files are the same in
 every worktree of the repository, so the prefix is too: a worktree
 inside the checkout scans for what the main checkout scans for, and a
 hook cannot pass in one what it stops in the other. `--roadmap` names
-the store whose rules are read; the files scanned stay the working
-tree's.
+the store whose rules are read, and nothing else: the files scanned stay
+the working tree's, and the prefix is still spelled from where the
+repository declares its store, so `--roadmap /abs/roadmap` scans for
+`../roadmap/tasks` wherever the configuration says `../roadmap`. A store
+declared by its absolute path is looked for by that path.
 
-In a pre-commit hook git exports `GIT_DIR` and `GIT_INDEX_FILE` naming
-the worktree being committed. The scan keeps them — that is the tree and
-the index being committed — and every git call about the store runs
-without them, or the duplicate sweep would be answered by the worked
-repository and miss a duplicate on a store branch.
+In a pre-commit hook git exports `GIT_INDEX_FILE`: `.git/index`,
+relative, in the main worktree; the worktree's own index, absolute, in
+a linked one; an absolute `next-index-*.lock` for `commit -- <paths>`
+in either. A linked worktree gets `GIT_DIR` as well; the main one does
+not. The scan keeps them, because that is the tree and the index being
+committed; every other git call drops them and `GIT_WORK_TREE`, or the
+duplicate sweep would be answered by the worked repository and miss a
+duplicate on a store branch.
 
 The tier half reads the roadmap through the same loader `path` uses, and
 compares each task's directory with the tier its status implies. It is
@@ -641,6 +647,18 @@ alone is missing from one list and still in another — and that is two
 files to repair. There is no exception for a terminal status: `milestone:
 v1` on a deprecated task claims a plan that does not contain it, and git
 history keeps the record of where it once sat.
+
+### A repository git finds only through its variables is not supported
+
+A bare git directory with a separate work tree — the "dotfiles" layout,
+`GIT_DIR=~/.dotfiles GIT_WORK_TREE=~` — holding its store inside fails
+with `rev-parse --show-toplevel … not a git repository`, whether the
+variables came from the shell or from a hook: every git call but the
+scan drops them and names its tree by `-C` alone, and `-C` cannot find
+that git. Kept so on purpose. Dropping them for the store's calls alone
+would mean telling a store call from a worked-repository one at every
+caller, and that threads a flag through `transition.py` and
+`landing.py`, whose writers F077 and F080 are reworking.
 
 ## The transition commands
 
@@ -770,10 +788,17 @@ not name a checkout on your behalf, because a project is worked by
 several at once.
 ```
 
-`check --install-hook` refuses the same way, for the same reason — it
-configures a working tree's git. They are the only two in this group
-that do; `check` itself, `path`, `new`, `organize`, `place`, `ready`,
-`review`, `touching` and `deriving` all answer from a store.
+`check --install-hook` refuses the same way, for the same reason, and
+says it: `'task check --install-hook' configures a working tree's git`.
+They are the only two in this group that do; `check` itself, `path`,
+`new`, `organize`, `place`, `ready`, `review`, `touching` and `deriving`
+all answer from a store.
+
+Both refuse, too, where `--roadmap` names a store from a directory in no
+repository at all. The store's parent would be a guess at the
+repository, and only `path`, `touching` and `deriving` — what cairn
+asks, all of them reads — are given it; `check` there skips its path
+scan as it does in a store.
 
 **The refusal does not name a checkout to use instead**, and that is
 deliberate. Three to five worktrees share one store, and any checkout a

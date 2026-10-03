@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from roady_lib.cli import build_parser, main  # noqa: E402
-from roady_lib.exits import EXIT_OK  # noqa: E402
+from roady_lib.exits import EXIT_ERROR, EXIT_OK  # noqa: E402
 from test_toolbox import canonical  # noqa: E402
 
 # The fewest arguments each command parses with. A command the walk
@@ -175,6 +175,34 @@ class TwoStoresTest(unittest.TestCase):
         self.assertTrue((self.named / "gen" / "tasks.csv").is_file())
         self.assertFalse((self.configured / "gen").exists())
 
+    def declare(self, text: str) -> None:
+        """What the named store says about itself."""
+        (self.named / ".cairn").mkdir()
+        (self.named / ".cairn" / "roady.yml").write_text(text,
+                                                         encoding="utf-8")
+
+    def test_the_named_store_s_declared_overview_is_where_it_lands(self):
+        self.declare("overview: board.csv\n")
+
+        code, _, errors = self.run_command(
+            "--roadmap", str(self.named), "roadmap", "overview")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertTrue((self.named / "board.csv").is_file())
+        self.assertFalse((self.named / "gen").exists())
+
+    def test_a_write_to_the_named_store_commits_as_its_identity(self):
+        self.declare("identity: {name: Named Board, "
+                     "email: board@example.com}\n")
+
+        code, output, errors = self.run_command(
+            "task", "review", "T002", "--roadmap", str(self.named))
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertEqual("Named Board <board@example.com>",
+                         self.git(self.named, "log", "-1",
+                                  "--format=%an <%ae>"), output)
+
     def test_skills_answer_the_same_with_the_flag_as_without(self):
         _, without, _ = self.run_command("skills", "list")
         code, with_flag, errors = self.run_command(
@@ -182,6 +210,83 @@ class TwoStoresTest(unittest.TestCase):
 
         self.assertEqual(EXIT_OK, code, errors)
         self.assertEqual(without, with_flag)
+
+
+class NoConfigurationTest(unittest.TestCase):
+    """The flag where no ``roady.yml`` is found: cairn's seam.
+
+    The store's parent stands in for the repository, and that is a
+    guess. It is given to the commands cairn asks, which read and print;
+    a command acting on a working tree gets none and says so, rather
+    than landing, configuring or scanning a tree nobody named.
+    """
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        parent = Path(directory.name).resolve()
+        self.outside = parent / "outside"
+        self.outside.mkdir()
+        self.product = parent / "product"
+        self.store = self.product / "doc" / "roadmap"
+        task = self.store / "tasks" / "F001-slug"
+        task.mkdir(parents=True)
+        (task / "00-meta.yml").write_text(
+            "id: F001\ntitle: \"Title of F001\"\nstatus: review\n",
+            encoding="utf-8")
+        (self.product / "doc" / "notes.md").write_text(
+            "// as roadmap/" + "tasks/F001-slug/ says\n", encoding="utf-8")
+        self.git("init", "--quiet")
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", "the product and its board")
+
+    def git(self, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["git", "-C", str(self.product), "-c", "user.name=Test",
+             "-c", "user.email=test@example.com", *arguments],
+            capture_output=True, text=True, check=False,
+        )
+        return completed.stdout.strip()
+
+    def run_outside(self, *argv) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.outside)
+        try:
+            with redirect_stdout(output), redirect_stderr(errors):
+                code = main([*argv, "--roadmap", str(self.store)])
+        finally:
+            os.chdir(here)
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_path_prints_relative_to_the_store_s_parent(self):
+        code, output, errors = self.run_outside("task", "path", "F001")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertEqual("roadmap/tasks/F001-slug\n", output)
+
+    def test_check_skips_the_scan_rather_than_scan_a_guessed_tree(self):
+        code, output, errors = self.run_outside("task", "check")
+
+        self.assertEqual(EXIT_OK, code, output)
+        self.assertEqual("no findings\n", output)
+        self.assertIn("path references not scanned", errors)
+
+    def test_accept_refuses_rather_than_land_a_guessed_branch(self):
+        code, output, errors = self.run_outside("task", "accept", "F001",
+                                                "--dry-run")
+
+        self.assertEqual(EXIT_ERROR, code, output)
+        self.assertIn("'task accept' reads a working tree", errors)
+
+    def test_install_hook_refuses_rather_than_configure_a_guessed_clone(
+            self):
+        code, output, errors = self.run_outside("task", "check",
+                                                "--install-hook")
+
+        self.assertEqual(EXIT_ERROR, code, output)
+        self.assertIn("'task check --install-hook' configures", errors)
+        self.assertEqual("", self.git("config", "core.hooksPath"))
 
 
 if __name__ == "__main__":

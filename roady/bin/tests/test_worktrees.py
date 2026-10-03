@@ -156,6 +156,73 @@ class HookEnvironmentTest(WorktreeFixture):
         self.assertEqual(EXIT_FINDINGS, code, errors)
         self.assertIn("F001: claimed as", output)
 
+    def test_a_work_tree_the_hook_names_does_not_answer_for_the_store(
+            self):
+        """``GIT_WORK_TREE`` alone moves the top of every tree git is
+        asked about to the worked one, and the sweep with it."""
+        with mock.patch.dict(os.environ,
+                             {"GIT_WORK_TREE": str(self.worktree)}):
+            code, output, errors = self.run_in(self.worktree, "task",
+                                               "check")
+
+        self.assertEqual(EXIT_FINDINGS, code, errors)
+        self.assertIn("F001: claimed as", output)
+
+    def test_an_index_the_hook_names_is_not_where_the_store_stages(self):
+        """``GIT_INDEX_FILE`` alone is the index a store write would
+        stage into: the worked repository's, which then carries a task
+        file into its next commit while the store's own index lags."""
+        index = {"GIT_INDEX_FILE": str(self.linked / "index")}
+        with mock.patch.dict(os.environ, index):
+            code, output, errors = self.run_in(self.worktree, "task",
+                                               "review", "F001")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertNotIn("tasks/", self.git(self.worktree, "ls-files"),
+                         output)
+        self.assertEqual("", self.git(self.store, "status",
+                                      "--porcelain"))
+
+
+class HookIndexTest(WorktreeFixture):
+    """The scan reads the index git hands a hook, not the tree's own.
+
+    A commit limited to paths is built from a temporary index git names
+    in ``GIT_INDEX_FILE``, and that index — not the one the worktree
+    keeps — is what the commit will hold.
+    """
+
+    def setUp(self):
+        super().setUp()
+        store = self.repository("roadmap")
+        self.claim(store, "F001-first")
+        self.commit(store, "the first task")
+        self.main = self.worked("work", "../roadmap")
+        (self.main / ".gitignore").write_text("scratch.md\n",
+                                              encoding="utf-8")
+        self.commit(self.main, "ignore the scratch file")
+        (self.main / "scratch.md").write_text(
+            "// as ../roadmap/" + "tasks/F001-first/ says\n",
+            encoding="utf-8")
+        self.index = self.parent / "next-index"
+
+    def stage_in_the_hook_s_index(self, name: str) -> None:
+        """What ``git add -f`` does to an index other than the tree's."""
+        environment = {**os.environ, "GIT_INDEX_FILE": str(self.index)}
+        subprocess.run(["git", "-C", str(self.main), "add", "-f", name],
+                       env=environment, capture_output=True, text=True,
+                       check=True)
+
+    def test_a_file_only_the_hook_s_index_holds_is_scanned(self):
+        self.stage_in_the_hook_s_index("scratch.md")
+
+        with mock.patch.dict(os.environ,
+                             {"GIT_INDEX_FILE": str(self.index)}):
+            code, output, errors = self.run_in(self.main, "task", "check")
+
+        self.assertEqual(EXIT_FINDINGS, code, errors)
+        self.assertIn("scratch.md:1: F001 named by path", output)
+
 
 class NestedWorktreeTest(WorktreeFixture):
     """A worktree where Claude Code puts one: two levels inside.
@@ -228,6 +295,41 @@ class NestedWorktreeTest(WorktreeFixture):
                 self.assertEqual(EXIT_FINDINGS, code, output)
                 self.assertIn("notes.md:1: F001 named by path", output)
 
+    def test_the_flag_naming_the_store_finds_the_same_reference(self):
+        """``--roadmap`` replaces the store and not the spelling: the
+        files still name it the way the repository declares it."""
+        sibling = self.add_worktree(self.main, self.parent / "agent2",
+                                    "agent2")
+        trees = (self.main, sibling, self.nested)
+        for tree in trees:
+            (tree / "notes.md").write_text(self.naming_a_task_by_path(),
+                                           encoding="utf-8")
+        flag = ["--roadmap", str(self.store)]
+        positions = {"before the group": [*flag, "task", "check"],
+                     "between group and command": ["task", *flag, "check"],
+                     "after the command": ["task", "check", *flag]}
+
+        for tree in trees:
+            for where, argv in positions.items():
+                with self.subTest(tree=tree.name, where=where):
+                    code, output, errors = self.run_in(tree, *argv)
+
+                    self.assertEqual(EXIT_FINDINGS, code, errors)
+                    self.assertIn("notes.md:1: F001 named by path",
+                                  output)
+
+    def test_a_write_from_the_nested_worktree_names_the_store_plainly(
+            self):
+        """The store is read through the main checkout, as
+        ``<main>/../roadmap``; a line naming it that way is one more
+        spelling of one directory for a reader to reconcile."""
+        code, output, errors = self.run_in(self.nested, "task", "review",
+                                           "F001")
+
+        self.assertEqual(EXIT_OK, code, errors)
+        self.assertIn(f"git -C {self.store} commit", output)
+        self.assertIn(f"{self.store}: committed", output)
+
     def test_a_commit_through_a_hook_running_check_lands(self):
         self.install_hook_running_check()
         (self.nested / "work.txt").write_text("done\n", encoding="utf-8")
@@ -237,6 +339,40 @@ class NestedWorktreeTest(WorktreeFixture):
 
         self.assertNotEqual(before, self.git(self.nested, "rev-parse",
                                              "HEAD"))
+
+
+class DeclaredAbsoluteStoreTest(WorktreeFixture):
+    """``store:`` naming the store outright, which no worktree anchors.
+
+    A file in the repository names such a store the way the
+    configuration does, by its absolute path, and that is the spelling
+    the scan has to look for from every worktree and under the flag.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.store = self.repository("roadmap")
+        self.claim(self.store, "F001-first")
+        self.commit(self.store, "the first task")
+        self.main = self.worked("work", str(self.store))
+        self.nested = self.add_worktree(
+            self.main, self.main / ".claude" / "worktrees" / "agent1",
+            "agent1")
+
+    def test_a_reference_by_the_absolute_path_is_found(self):
+        reference = f"// as {self.store}/" + "tasks/F001-first/ says\n"
+        for tree in (self.main, self.nested):
+            (tree / "notes.md").write_text(reference, encoding="utf-8")
+        flagged = ("task", "check", "--roadmap", str(self.store))
+
+        for tree in (self.main, self.nested):
+            for argv in (("task", "check"), flagged):
+                with self.subTest(tree=tree.name, argv=" ".join(argv)):
+                    code, output, errors = self.run_in(tree, *argv)
+
+                    self.assertEqual(EXIT_FINDINGS, code, errors)
+                    self.assertIn("notes.md:1: F001 named by path",
+                                  output)
 
 
 if __name__ == "__main__":

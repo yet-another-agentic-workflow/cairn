@@ -19,7 +19,9 @@ declared by the parser class every group and every command is built
 from, so it is accepted before the group, between group and command and
 after the command — and a command added later takes it without asking.
 It replaces the store and nothing else; which repository a command
-works on stays the working directory's.
+works on stays the working directory's. In no repository it is the
+fallback, and the store's parent stands in for one only for a command
+that says it takes that guess with ``guesses_repository=True``.
 
 roady is one half of a pair and shares no code with the other. cairn asks
 it one question — which unfinished tasks touch a path — by running
@@ -86,7 +88,32 @@ def _configuration(arguments) -> Configuration:
 
     The flag replaces the store, read with its own ``roady.yml``, and
     keeps the root discovery found — ``None`` when the working
-    directory is a store.
+    directory is a store — and the anchor, so a file still names the
+    store the way the repository declares it.
+
+    Only ``NoConfiguration`` falls back; see :func:`_named_store_alone`.
+    A store whose pointer no longer resolves has an answer and it is
+    wrong, and ``--roadmap`` standing in for it would hand back a
+    guessed repository while the file that needs repairing went
+    unmentioned.
+    """
+    named = getattr(arguments, "roadmap", None)
+    try:
+        found = for_directory(Path.cwd())
+    except NoConfiguration:
+        if named is None:
+            raise
+        return _named_store_alone(arguments, named.resolve())
+    if named is None:
+        return found
+    store = named.resolve()
+    return Configuration.of_store(found.root, store,
+                                  store_configuration(store),
+                                  found.anchor)
+
+
+def _named_store_alone(arguments, store: Path) -> Configuration:
+    """The flag's store, where the working directory is in no repository.
 
     A project may hold work records without holding roady's
     configuration: cairn asks ``task touching`` about a store it names
@@ -95,25 +122,17 @@ def _configuration(arguments) -> Configuration:
     fallback — and a command that names no store still fails the way it
     always did, saying what it looked for.
 
-    Only ``NoConfiguration`` falls back. A store whose pointer no
-    longer resolves has an answer and it is wrong, and ``--roadmap``
-    standing in for it would hand back a guessed repository while the
-    file that needs repairing went unmentioned.
+    The store's parent stands in for the repository, and that is a
+    guess. Only a command declaring ``guesses_repository`` — the ones
+    cairn asks, which read the store and print — is given it; every
+    other one gets no root, as in a store, so a command that lands,
+    configures or scans a working tree refuses or skips that half
+    rather than act on a tree nobody named.
     """
-    named = getattr(arguments, "roadmap", None)
-    try:
-        found = for_directory(Path.cwd())
-    except NoConfiguration:
-        if named is None:
-            raise
-        store = named.resolve()
-        return Configuration.of(store.parent, {"store": str(store)},
-                                store_configuration(store))
-    if named is None:
-        return found
-    store = named.resolve()
-    return Configuration.of_store(found.root, store,
-                                  store_configuration(store))
+    guessed = getattr(arguments, "guesses_repository", False)
+    return Configuration.of(store.parent if guessed else None,
+                            {"store": str(store)},
+                            store_configuration(store))
 
 
 def build_parser() -> argparse.ArgumentParser:

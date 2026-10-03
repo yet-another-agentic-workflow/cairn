@@ -34,8 +34,12 @@ holds here, and this file carries only what is roady's alone.
 - **A hook's git environment is not the store's.** git exports
   `GIT_DIR` and `GIT_INDEX_FILE` to a hook in a linked worktree, and a
   git call inheriting them is answered by that repository whatever `-C`
-  names. `repository.py` drops them from every call but the one reading
-  the tree being committed.
+  names. `repository.py` drops them and `GIT_WORK_TREE` from every call
+  but the one reading the tree being committed. The price: a repository
+  git finds only through those variables — a bare git directory with a
+  separate work tree, the "dotfiles" layout — fails there. Dropping them
+  for store calls alone would thread a flag through `transition.py` and
+  `landing.py`, which belong to F077 and F080.
 - **The configuration is in one of two files.** `.cairn/roady.yml`
   naming a `store` marks a repository; the same filename naming none is
   a store's own, and carries `identity` and `overview`. Nothing is
@@ -69,6 +73,14 @@ has one meaning everywhere — the store — and replaces nothing else: the
 repository a command works on, and the branch `accept` lands, stay the
 working directory's. It is declared once, by the parser class in
 `cli.py`; a new command gets it from there and must not declare its own.
+
+Where the working directory is in no repository the flag is the
+fallback, and there is no working directory's repository to keep. The
+store's parent stands in for one only for a command declaring
+`guesses_repository` — `task touching`, `task deriving` and `task
+path`, the reads cairn asks. Every other command gets no root, as in a
+store: a new command that writes or reads a working tree must not
+declare it.
 
 `task accept` is the one command that writes to two repositories'
 histories — the store's, and the work's. It commits the store under the

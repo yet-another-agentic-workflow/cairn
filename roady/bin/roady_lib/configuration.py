@@ -137,6 +137,10 @@ class Configuration:
     never read from a module-level variable: a temporary directory has
     to be a valid answer to "which repository", which is what the test
     suite is built on.
+
+    ``anchor`` is where a relative ``store`` was read from — the root,
+    or its place in the main worktree — and None when the store was
+    named by an absolute path or there is no root to read one from.
     """
 
     root: Path | None
@@ -171,15 +175,18 @@ class Configuration:
         place in it. The files are the same in every worktree, so the
         spelling a scan looks for has to be too — a nested worktree
         scanning for an absolute path would pass what the main checkout
-        catches.
+        catches. With no anchor the store was named outright, and a
+        file names it the same way: absolute.
+
+        ``relpath`` rather than ``relative_to``, which refuses a path
+        outside the anchor — and a store named by ``--roadmap`` arrives
+        absolute, outside every checkout, however the repository
+        declares it.
         """
-        anchor = self.anchor or self.root
-        if anchor is None:
+        if self.anchor is None:
             return path.as_posix()
-        try:
-            return path.relative_to(anchor).as_posix()
-        except ValueError:
-            return path.as_posix()
+        return Path(os.path.relpath(os.path.normpath(path),
+                                    self.anchor)).as_posix()
 
     @classmethod
     def defaults(cls, root: Path) -> "Configuration":
@@ -217,16 +224,17 @@ class Configuration:
         """A repository's root and a store already resolved.
 
         What ``--roadmap`` builds: the store it names, read with its own
-        file, and the root the working directory is in — the flag
-        replaces the store and nothing else.
+        file, and the root and anchor the working directory's
+        configuration has — the flag replaces the store and nothing
+        else, so a file names it the way the repository declares it.
 
         Args:
             root: resolved, or None when the working directory is a
                 store.
             store: absolute.
             store_document: what the store's own file held, or None.
-            anchor: where a relative store was resolved from, when that
-                was not ``root``.
+            anchor: where a relative store was resolved from, or None
+                when it was declared absolute; see the class.
         """
         declared = _value(store_document or {}, STORE_DEFAULTS,
                           "overview")
@@ -234,7 +242,7 @@ class Configuration:
                     else _resolve(store, declared, "overview"))
         return cls(root=root, store=store, overview=overview,
                    identity=_identity(store_document or {}),
-                   anchor=anchor or root)
+                   anchor=anchor)
 
 
 def configuration_file(directory: Path) -> Path:
@@ -261,10 +269,13 @@ def store_of(root: Path | None, repository: dict) -> Path:
 
 def _located(root: Path | None,
              repository: dict) -> tuple[Path, Path | None]:
-    """The store, and the directory its relative value was read from."""
+    """The store, and the directory its relative value was read from —
+    None when the value was not relative."""
     value = _value(repository, REPOSITORY_DEFAULTS, "store")
     store = _resolve(root, value, "store")
-    if root is None or _declared_absolute(value) or _inside(store, root):
+    if root is None or _declared_absolute(value):
+        return store, None
+    if _inside(store, root):
         return store, root
     anchor = _anchor(root, store)
     return anchor / store.relative_to(root), anchor

@@ -120,7 +120,11 @@ working directory's. It is also the fallback: asked about a store on
 the command line, roady answers in a repository that has no `roady.yml`
 at all. That is how `cairn context` reaches it. Only "no repository
 found" falls back — a file that is there and will not be read has to
-reach the user.
+reach the user. There the store's parent stands in for the repository,
+and it is a guess, so only `task touching`, `task deriving` and `task
+path` — what cairn asks, all of them reads — are given it. Every other
+command gets none, as in a store: `task accept` and `task check
+--install-hook` refuse, and `task check` skips its path scan.
 
 **The working directory is the only thing that says which repository.**
 Not a stored path, not a flag's default, not an inferred sibling. A
@@ -163,7 +167,8 @@ not name a checkout on your behalf, because a project is worked by
 several at once.
 ```
 
-`task check --install-hook` says the same. Neither names a checkout to
+`task check --install-hook` refuses the same way, saying it configures
+a working tree's git. Neither names a checkout to
 use instead — that is the whole point. Nothing is written per clone,
 nothing points at anything, and a fresh clone of a store works with no
 setup step.
