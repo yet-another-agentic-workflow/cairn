@@ -268,7 +268,7 @@ this one.
 ### uv's own errors exit 2, which Claude Code reads as a refusal
 
 `guard bash` never exits non-zero, but the launcher runs through uv
-before any of cairn does, and uv reports its own failures with `2`. A
+before any of cairn does, and uv reports the failures below with `2`. A
 `PreToolUse` hook that exits `2` blocks the call. A plain `cairn guard
 bash` would refuse **every** Bash call whenever uv cannot start the
 launcher — no Python 3.11 it may use, or a cache with no PyYAML and no
@@ -287,7 +287,8 @@ What each state costs, after both:
 | uv missing | `/usr/bin/env: 'uv': No such file or directory` as a hook error; the call runs |
 | no Python 3.11 uv may use | uv's "No interpreter found" as a hook error; the call runs |
 | cache without PyYAML | uv's "not found in the cache" as a hook error, at once; the call runs |
-| a new worktree, cache warm | its environment is built from the cache, offline, on the first call |
+| `UV_PYTHON` naming a Python below 3.11 | the launcher's refusal, naming the floor, as a hook error; the call runs |
+| a new launcher path, cache warm | its environment is built from the cache, offline, on the first call |
 | cairn not on the PATH | nothing |
 
 The price of `UV_OFFLINE=1`: on a machine whose uv cache has never held

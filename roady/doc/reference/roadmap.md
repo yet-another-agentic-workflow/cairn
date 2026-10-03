@@ -89,7 +89,10 @@ is filled.
 
 Exit codes: `0` the command succeeded, `1` the roadmap could not be read
 or the output not written, `2` `next` has nothing it can recommend right
-now.
+now. The launcher's own failures are not answers: a `2` that uv returns
+comes with an `error:` line on stderr, which roady prints only with
+`1`, and `env` exits `127` when uv is not on the PATH
+([the README](../../README.md#exit-codes)).
 
 ### How it ranks
 

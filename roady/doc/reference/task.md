@@ -487,7 +487,9 @@ doc/roadmap/00-RULES.md.
 
 Exit codes: `0` nothing found, `2` findings, `1` the check could not run.
 `2` rather than `1` because a finding is an answer — the same reason
-`roadmap next` returns it when it has nothing to recommend.
+`roadmap next` returns it when it has nothing to recommend. A `2` with
+an `error:` line on stderr is uv's, not a finding
+([the README](../../README.md#exit-codes)).
 
 The second kind is what makes the hook block a commit mid-edit: a status
 flipped to `done` without the move is exactly the tree the tiers exist to
@@ -963,7 +965,9 @@ Every reason that applies is reported, not the first — one round trip
 instead of three. They go to **stderr**, and stdout stays empty: this
 command's stdout is the record of a transition, and a refusal is not
 one. Exit code `2`, for `check`'s reason: a script has to be able to
-tell "not acceptable yet" from "git is missing".
+tell "not acceptable yet" from "git is missing". A `2` with an `error:`
+line on stderr is uv's, not a refusal
+([the README](../../README.md#exit-codes)).
 
 The unclean-tree rule counts an untracked file too, and it is about the
 worked repository rather than the store: a tree with changes in it is

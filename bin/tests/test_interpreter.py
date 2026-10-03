@@ -1,11 +1,10 @@
-"""Tests that this suite runs on the Python its launcher declares.
+"""Tests that this suite and the launcher run on the Python it declares.
 
 ``bin/cairn`` runs through uv on the floor its inline metadata names, but
 nothing makes the suite do the same: run by a bare ``python3`` that is
 older, it imports the libraries directly and passes until a construct
-the floor allows lands in them. This makes the wrong
-interpreter a failure that names the floor and the command to run
-instead.
+the floor allows lands in them. This makes the wrong interpreter a
+failure that names the floor and the command to run instead.
 
 The floor is read from the launcher, never copied here. A copy would be
 a second statement of the same fact, and the two could drift apart with
@@ -15,11 +14,17 @@ reading the repository the suite happens to be run in.
 The reader is a line match rather than a TOML parse because it has to
 work on exactly the interpreters it exists to refuse, and those have no
 ``tomllib``.
+
+The launcher's own check states the floor a second time, as a literal:
+reading the metadata there would put a file read and a parse in front of
+every command. What keeps the two together is ``LauncherFloorTest``,
+which runs the real launcher just below and at the declared floor.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -55,6 +60,23 @@ def below_floor(version: tuple, floor: tuple[int, int]) -> str | None:
             f"-m unittest discover -s bin/tests")
 
 
+def run_launcher_reporting(version: tuple) -> subprocess.CompletedProcess:
+    """Run the real launcher with ``--help`` on an interpreter claiming
+    to be ``version``.
+
+    The suite's own interpreter is at or above the floor, so the refusal
+    can only be reached by making ``sys.version_info`` say otherwise
+    before the launcher's first line runs; everything after that is the
+    launcher's own code.
+    """
+    program = (f"import runpy, sys\n"
+               f"sys.version_info = {tuple(version)!r}\n"
+               f"sys.argv = [{str(LAUNCHER)!r}, '--help']\n"
+               f"runpy.run_path({str(LAUNCHER)!r}, run_name='__main__')\n")
+    return subprocess.run([sys.executable, "-c", program],
+                          capture_output=True, text=True)
+
+
 class ThisInterpreterTest(unittest.TestCase):
 
     def test_the_suite_runs_on_the_floor_the_launcher_declares(self):
@@ -79,6 +101,7 @@ class FloorTest(unittest.TestCase):
     def test_the_refusal_names_the_command_that_runs_on_the_floor(self):
         reason = below_floor((3, 10, 12), (3, 11))
 
+        self.assertIsNotNone(reason)
         self.assertIn("uv run --python 3.11 --with pyyaml", reason)
 
     def test_an_interpreter_at_or_above_the_floor_runs(self):
@@ -99,6 +122,31 @@ class FloorTest(unittest.TestCase):
     def test_a_launcher_declaring_no_floor_is_an_error_not_no_floor(self):
         with self.assertRaises(ValueError):
             declared_floor('#!/usr/bin/env python3\n"""cairn."""\n')
+
+
+class LauncherFloorTest(unittest.TestCase):
+    """uv only warns when UV_PYTHON names an interpreter below the floor,
+    and ``python3 bin/cairn`` bypasses uv; the launcher refuses both."""
+
+    def test_the_launcher_refuses_an_interpreter_below_its_floor(self):
+        major, minor = declared_floor(LAUNCHER.read_text(encoding="utf-8"))
+
+        completed = run_launcher_reporting((major, minor - 1, 12))
+
+        self.assertEqual(1, completed.returncode)
+        self.assertEqual("", completed.stdout)
+        self.assertEqual(
+            f"cairn needs Python {major}.{minor} or later, this is "
+            f"{major}.{minor - 1}.12; run bin/cairn itself, which starts "
+            f"it through uv\n", completed.stderr)
+
+    def test_the_launcher_runs_on_its_floor(self):
+        major, minor = declared_floor(LAUNCHER.read_text(encoding="utf-8"))
+
+        completed = run_launcher_reporting((major, minor, 0))
+
+        self.assertEqual(0, completed.returncode, completed.stderr)
+        self.assertIn("usage: cairn", completed.stdout)
 
 
 if __name__ == "__main__":

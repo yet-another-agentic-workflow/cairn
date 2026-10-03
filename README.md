@@ -57,7 +57,7 @@ reader, `tomllib`, in its standard library.
 * uv on every machine, and on the PATH of whatever runs a tool. A git
   client without `~/.local/bin` on its PATH — an IDE, a GUI — cannot
   find it, and this repository's pre-commit hook then refuses the commit
-  with `uv: not found`.
+  with `env: 'uv': No such file or directory` and exit 1.
 * About 5 ms a call over a plain `python3` start.
 * One environment per launcher path, in uv's cache:
   `~/.local/bin/cairn`, the checkout's `bin/cairn` and each worktree's
@@ -66,8 +66,10 @@ reader, `tomllib`, in its standard library.
 * The first run on a machine needs the network, unless uv's cache
   already holds PyYAML and a Python 3.11 is installed.
 
-Running a launcher as `python3 bin/cairn` bypasses all of that, and
-runs on whatever `python3` is.
+Running a launcher as `python3 bin/cairn` bypasses all of that, and so
+does a `UV_PYTHON` naming an older Python, which uv only warns about.
+The launcher refuses both below 3.11, naming the floor and the Python
+it found.
 
 There is nothing to build. What installation means here is putting the
 two names on the `PATH`, from the checkout:
@@ -333,6 +335,11 @@ point knows the list of groups and nothing about any command.
 returns `2` when the decision graph breaks one of its rules — an answer
 rather than a failure, which is why it is not `1`: a script could not
 otherwise tell "the graph is broken" from "git is missing".
+
+The launcher's own failures are not answers: a `2` that uv returns
+comes with an `error:` line on stderr, which cairn prints only with
+`1`; `env` exits `127` when uv is not on the PATH, and an interpreter
+below 3.11 is refused with `1`.
 
 `guard bash` is the one command that returns `0` on every path,
 including its own failures. Its verdict is a payload the harness reads,

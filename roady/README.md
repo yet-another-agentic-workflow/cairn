@@ -67,8 +67,10 @@ Python for them.
 * The first run on a machine needs the network, unless uv's cache
   already holds PyYAML and a Python 3.11 is installed.
 
-Running a launcher as `python3 bin/roady` bypasses all of that, and
-runs on whatever `python3` is.
+Running a launcher as `python3 bin/roady` bypasses all of that, and so
+does a `UV_PYTHON` naming an older Python, which uv only warns about.
+The launcher refuses both below 3.11, naming the floor and the Python
+it found.
 
 There is nothing to build and nothing to register. What installation
 means here is putting the name on the `PATH`, from the checkout:
@@ -311,6 +313,11 @@ check` when it found a finding, and `task accept` and `task place` when
 a precondition refuses. All of them are answers rather than failures,
 which is why none is `1` — a script could not otherwise tell "not
 acceptable yet" from "git is missing".
+
+The launcher's own failures are not answers: a `2` that uv returns
+comes with an `error:` line on stderr, which roady prints only with
+`1`; `env` exits `127` when uv is not on the PATH, and an interpreter
+below 3.11 is refused with `1`.
 
 ## Tests
 

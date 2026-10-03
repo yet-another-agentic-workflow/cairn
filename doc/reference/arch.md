@@ -299,6 +299,11 @@ of the registry is still checked.
 | `1`  | the registries could not be read                            |
 | `2`  | `check` found something                                     |
 
+The launcher's own failures are not answers: a `2` that uv returns
+comes with an `error:` line on stderr, which cairn prints only with
+`1`, and `env` exits `127` when uv is not on the PATH
+([the README](../../README.md#exit-codes)).
+
 ## Tests
 
 ```sh
