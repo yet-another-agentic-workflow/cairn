@@ -537,6 +537,36 @@ def commit_named(root: Path, revision: str) -> Commit | None:
 _NOT_RESOLVED = 1
 
 
+def commits_brought_in(root: Path, commit: str) -> tuple[Commit, ...]:
+    """The commit, and for a merge every commit it brought in.
+
+    What a merge put on its first parent's line is the merge and the
+    commits of the side it merged, which is where a footer is: the
+    merge's own message is git's, and names the branch, not the task.
+    For any other commit that line is the commit alone.
+
+    Args:
+        root: a directory inside the git working tree to ask.
+        commit: the full hash of a commit that resolved here.
+
+    Returns:
+        The commits reachable from ``commit`` and not from its first
+        parent, newest first; a root commit has no parent, and nothing
+        but itself is reachable from it.
+
+    Raises:
+        RoadyError: git is not installed, ``root`` is not a working
+            tree, or ``commit`` is not a commit here.
+    """
+    parents = _git_output(root, "log", "-1", "--format=%P", commit,
+                          "--").split()
+    excluded = [f"^{parents[0]}"] if parents else []
+    listing = _git_output(root, "log", "-z", "--format=%H%n%B", commit,
+                          *excluded, "--")
+    return tuple(_commit(record) for record in listing.split("\0")
+                 if record.strip())
+
+
 def worktree_holding(root: Path, branch: str) -> Path | None:
     """Where ``branch`` is checked out, if it is checked out anywhere.
 

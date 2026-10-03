@@ -16,9 +16,14 @@ asked — a store's sibling or a stored path would be a guess — so the
 entries naming another repository are recorded as typed, unverified,
 as ``--sha`` always has been.
 
-What is recorded is what was typed, not a resolved hash: the landing
-path records ``--sha`` verbatim, and two spellings of one field would
-be two things to keep true.
+**This repository's commit is named by its hash.** What is recorded is
+what was typed, not a resolved hash: the landing path records ``--sha``
+verbatim, and two spellings of one field would be two things to keep
+true. So what is typed has to stay true: ``main``, ``HEAD~1`` or a tag
+resolve today to a commit main holds, and the record would name
+whatever they point at next week. A hash prefix of at least seven
+characters, which the resolved commit's hash begins with, is the only
+spelling that cannot move.
 
 ``read`` is the only git reader here. ``refusals`` and ``plan`` are
 functions of what it returns, so every rule is tested with no git, as
@@ -28,12 +33,20 @@ the store.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
 from ..configuration import Identity
-from ..repository import Commit, commit_named, is_ancestor, repository_name
+from ..repository import (
+    ABBREVIATED_HASH,
+    Commit,
+    commit_named,
+    commits_brought_in,
+    is_ancestor,
+    repository_name,
+)
 from ..roadmap.model import FINISHED_STATUS, Roadmap, Task
 from . import transition
 from .accept import (
@@ -45,9 +58,16 @@ from .accept import (
 from .refusal import Refusal
 
 # What separates the repository from the commit in a ``--sha`` entry.
-# Split at the last one: a repository directory may hold an ``@``, and
-# a revision this path accepts is a hash or a name, which does not.
+# Split at the last one that is not git's own ``@{``: a repository
+# directory may hold an ``@``, a hash does not, and ``HEAD@{1}`` is one
+# revision, so it is refused for what it is rather than read as a
+# repository called ``work@HEAD``.
 REPOSITORY_SEPARATOR = "@"
+REVISION_SUFFIX = "{"
+
+# The one spelling of this repository's commit that cannot move: a hex
+# hash, as long as the prefix a line of output prints, or longer.
+COMMIT_HASH = re.compile(rf"[0-9a-fA-F]{{{ABBREVIATED_HASH},}}")
 
 
 @dataclass(frozen=True)
@@ -55,11 +75,28 @@ class NamedCommit:
     """One ``--sha`` entry naming this repository, and what git says.
 
     ``commit`` is None when the revision resolves to nothing here.
+    ``brought_in`` is that commit and, for a merge, the commits it
+    merged: where the footer this path cross-checks is.
     """
 
     entry: str
+    revision: str
     commit: Commit | None
     on_main: bool
+    brought_in: tuple[Commit, ...] = ()
+
+    @property
+    def named_by_hash(self) -> bool:
+        """Whether the revision is a hash of the commit it resolved to.
+
+        A hex string can still be a branch or a tag's name, and git
+        prefers the ref; so the resolved commit's hash has to begin
+        with it, not only look like one.
+        """
+        if not COMMIT_HASH.fullmatch(self.revision):
+            return False
+        return (self.commit is None
+                or self.commit.hash.startswith(self.revision.lower()))
 
 
 @dataclass(frozen=True)
@@ -91,9 +128,11 @@ def split_entry(entry: str) -> tuple[str, str] | None:
         The two halves, neither empty, or None when there is no
         separator or a half is missing.
     """
-    repository, separator, revision = entry.rpartition(
-        REPOSITORY_SEPARATOR)
-    if not separator or not repository or not revision:
+    index = entry.rfind(REPOSITORY_SEPARATOR)
+    while index != -1 and entry.startswith(REVISION_SUFFIX, index + 1):
+        index = entry.rfind(REPOSITORY_SEPARATOR, 0, index)
+    repository, revision = entry[:index], entry[index + 1:]
+    if index == -1 or not repository or not revision:
         return None
     return repository, revision
 
@@ -128,13 +167,18 @@ def read(root: Path, entries: Sequence[str]) -> MergedWork:
 def _named_commit(root: Path, entry: str, revision: str) -> NamedCommit:
     """One entry of this repository: its commit, and whether main has it.
 
-    ``is_ancestor`` is asked only of a commit that resolved, because it
-    raises on one that does not — and a typo is a refusal, not an error.
+    ``is_ancestor`` and ``commits_brought_in`` are asked only of a
+    commit that resolved, because they raise on one that does not — and
+    a typo is a refusal, not an error.
     """
     commit = commit_named(root, revision)
-    on_main = (commit is not None
-               and is_ancestor(root, commit.hash, MAIN_BRANCH))
-    return NamedCommit(entry=entry, commit=commit, on_main=on_main)
+    if commit is None:
+        return NamedCommit(entry=entry, revision=revision, commit=None,
+                           on_main=False)
+    return NamedCommit(
+        entry=entry, revision=revision, commit=commit,
+        on_main=is_ancestor(root, commit.hash, MAIN_BRANCH),
+        brought_in=commits_brought_in(root, commit.hash))
 
 
 def refusals(task: Task, work: MergedWork) -> tuple[Refusal, ...]:
@@ -168,14 +212,17 @@ def _none_names_this_repository(repository: str) -> Refusal:
     return Refusal(
         f"no --sha names a commit of {repository}",
         (f"{MAIN_BRANCH} holds the work only if this repository's "
-         f"commit says so; name it: --sha {repository}@<commit>",))
+         f"commit says so; name it: --sha {repository}@<hash>",))
 
 
 def _unverified(work: MergedWork) -> tuple[Refusal, ...]:
-    """The entries of this repository that name no commit main holds."""
+    """The entries of this repository that name no commit main holds,
+    or name one by a spelling that could later name another."""
     found = []
     for named in work.own:
-        if named.commit is None:
+        if not named.named_by_hash:
+            found.append(_not_a_hash(named, work.repository))
+        elif named.commit is None:
             found.append(Refusal(
                 f"{named.entry} names no commit of {work.repository}"))
         elif not named.on_main:
@@ -184,6 +231,16 @@ def _unverified(work: MergedWork) -> tuple[Refusal, ...]:
                 ("this records work main already holds; land the "
                  "branch first, or accept from it",)))
     return tuple(found)
+
+
+def _not_a_hash(named: NamedCommit, repository: str) -> Refusal:
+    return Refusal(
+        f"{named.entry} does not name a commit of {repository} by its "
+        f"hash",
+        (f"a branch, a tag or HEAD names another commit once it moves, "
+         f"and the record keeps what was typed; name the commit by its "
+         f"hash, {ABBREVIATED_HASH} characters or more: "
+         f"--sha {repository}@<hash>",))
 
 
 def plan(roadmap: Roadmap, task: Task,
@@ -198,8 +255,7 @@ def plan(roadmap: Roadmap, task: Task,
     Returns:
         The transition to ``done``, and the entries to record.
     """
-    commits = [named.commit for named in work.own
-               if named.commit is not None]
+    commits = [commit for named in work.own for commit in named.brought_in]
     return MergedAcceptance(
         change=transition.plan(roadmap, task, FINISHED_STATUS),
         work=work.entries,

@@ -113,13 +113,14 @@ open `40-log.md`:
 roady task start <TaskID>
 ```
 
-It sets `in-progress`, moves the directory into the tier that status
-implies, and commits that directory alone in the store, so the board
-says the task is being worked and the worked repository's pre-commit
-hook has nothing to report about it. A task sent back from `review`, or
-a `blocked` one whose blocker is gone, starts the same way; a `backlog`
-task is refused, because its plan has not been read — that is `roady
-task ready`, and the maintainer's.
+It sets `in-progress` and commits that task's directory alone in the
+store, so the board says the task is being worked and the worked
+repository's pre-commit hook has nothing to report about it. A task
+sent back from `review`, or a `blocked` one whose blocker is gone,
+starts the same way. A `backlog` task is refused — by its status, or by
+a directory still in `backlog/` whatever its status says — because its
+plan has not been read: that is `roady task ready`, and the
+maintainer's. A directory in `archive/` is refused as finished.
 
 The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write

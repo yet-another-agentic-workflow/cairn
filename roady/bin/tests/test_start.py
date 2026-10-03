@@ -2,9 +2,11 @@
 
 The store is a sibling of the worked repository, as it is in cairn and
 keepclone, because the claim that matters is about the pair: after
-``start``, the check the worked repository's pre-commit hook runs has
-nothing to say about the task. A hand-set status left in the wrong
-tier is what failed that hook, so it is the case most of these build.
+``ready`` and ``start``, the check the worked repository's pre-commit
+hook runs has nothing to say about the task. A hand-set status left in
+the wrong tier is what failed that hook, so it is the case most of
+these build — and ``start`` refuses it, because a directory still in
+the backlog is a plan nobody has read, whatever its status line says.
 
 No string here writes a task's path out in full, so that this file does
 not trip the check it exercises.
@@ -42,14 +44,14 @@ from test_task import write_milestone, write_task  # noqa: E402
 FINAL_STATUSES = ("done", "cancelled", "deprecated")
 
 
-def a_task(status: str) -> Task:
+def a_task(status: str, tier: str = WORKING_SET_TIER) -> Task:
+    path = Path("tasks", tier, "T001-slug").as_posix()
     return Task(id="T001", name="T001-slug", title="Title of T001",
-                status=status, milestone="v1", epic=None,
-                path="tasks/T001-slug")
+                status=status, milestone="v1", epic=None, path=path)
 
 
 class StartRefusalTest(unittest.TestCase):
-    """Which statuses start moves from, over data and no git."""
+    """Which statuses and tiers start moves from, over data and no git."""
 
     def test_every_status_it_starts_from_has_nothing_to_refuse(self):
         for status in ("ready", "review", "blocked", IN_PROGRESS_STATUS):
@@ -57,18 +59,40 @@ class StartRefusalTest(unittest.TestCase):
                 self.assertEqual((), start_refusals(a_task(status)))
 
     def test_a_backlog_task_is_sent_to_task_ready(self):
-        found = start_refusals(a_task("backlog"))
+        found = start_refusals(a_task("backlog", BACKLOG_TIER))
 
         self.assertEqual(1, len(found))
         self.assertIn("roady task ready T001", " ".join(found[0].details))
 
+    def test_a_directory_in_the_backlog_is_sent_to_ready_whatever_it_says(
+            self):
+        """A status is one line anybody can edit; the directory is the
+        other witness that the plan has not been read."""
+        for status in STARTS_FROM:
+            with self.subTest(status=status):
+                found = start_refusals(a_task(status, BACKLOG_TIER))
+
+                self.assertEqual(1, len(found))
+                self.assertIn(f"{BACKLOG_TIER}/", found[0].reason)
+                self.assertIn("roady task ready T001",
+                              " ".join(found[0].details))
+
     def test_a_finished_task_is_refused(self):
         for status in FINAL_STATUSES:
             with self.subTest(status=status):
-                found = start_refusals(a_task(status))
+                found = start_refusals(a_task(status, ARCHIVE_TIER))
 
                 self.assertEqual(1, len(found))
                 self.assertIn(status, found[0].reason)
+
+    def test_a_directory_in_the_archive_is_refused_whatever_it_says(self):
+        for status in STARTS_FROM:
+            with self.subTest(status=status):
+                found = start_refusals(a_task(status, ARCHIVE_TIER))
+
+                self.assertEqual(1, len(found))
+                self.assertIn(f"{ARCHIVE_TIER}/", found[0].reason)
+                self.assertNotIn("task ready", " ".join(found[0].details))
 
 
 class StartFixture(unittest.TestCase):
@@ -169,46 +193,69 @@ class StartTest(StartFixture):
     def test_a_blocked_task_is_started(self):
         self.assert_started_from("blocked")
 
-    def test_a_ready_task_left_in_the_backlog_is_moved_in_one_commit(
-            self):
-        self.arrange("ready", tier=BACKLOG_TIER)
-
-        code, _, errors = self.start()
-
-        self.assertEqual(EXIT_OK, code, msg=errors)
-        self.assertIn(f"status: {IN_PROGRESS_STATUS}", self.meta())
-        self.assertNotIn(f"{BACKLOG_TIER}/T001-slug", self.tracked())
-        self.assertIn(f"tasks/{BACKLOG_TIER}/T001-slug/00-meta.yml",
-                      self.tip_files())
-        self.assertIn("tasks/T001-slug/00-meta.yml", self.tip_files())
-
-    def test_a_hand_set_status_left_in_the_backlog_is_moved_and_committed(
-            self):
-        """The shape the hand edit left (D018, T065): the status is
-        already the target, so only the move is left to make."""
-        self.arrange(IN_PROGRESS_STATUS, tier=BACKLOG_TIER)
+    def assert_refused_where_it_stands(self, tier: str,
+                                       expected: str) -> None:
+        """Refused, exit 2; the store's history, index and tree as they
+        were, and the directory still in [tier]."""
+        before = self.git(self.store, "rev-parse", "HEAD")
+        status_before = self.git(self.store, "status", "--porcelain")
 
         code, output, errors = self.start()
 
-        self.assertEqual(EXIT_OK, code, msg=errors)
-        self.assertIn("committed", output)
-        self.assertNotIn(f"{BACKLOG_TIER}/T001-slug", self.tracked())
-        self.assertIn("tasks/T001-slug/00-meta.yml", self.tip_files())
-        self.assertEqual("", self.git(self.store, "status", "--porcelain"))
+        self.assertEqual(EXIT_REFUSED, code)
+        self.assertIn(expected, errors)
+        self.assertEqual("", output)
+        self.assertEqual(before, self.git(self.store, "rev-parse", "HEAD"))
+        self.assertEqual(status_before,
+                         self.git(self.store, "status", "--porcelain"))
+        self.assertIn(f"{tier}/T001-slug", self.tracked())
 
-    def test_after_start_the_hook_check_has_nothing_to_say_about_it(self):
+    def test_a_ready_task_left_in_the_backlog_is_refused_and_not_moved(
+            self):
+        self.arrange("ready", tier=BACKLOG_TIER)
+
+        self.assert_refused_where_it_stands(BACKLOG_TIER,
+                                            "roady task ready T001")
+        self.assertIn("status: ready", self.meta(BACKLOG_TIER))
+
+    def test_a_hand_set_status_left_in_the_backlog_is_sent_to_ready(self):
+        """The shape the hand edit left (D018, T065), with a plan nobody
+        has read beside it: committing it is what the backlog gate is
+        for, so the status line does not get it past."""
+        self.arrange(IN_PROGRESS_STATUS, tier=BACKLOG_TIER)
+        plan = self.store / "tasks" / BACKLOG_TIER / "T001-slug" / "p.md"
+        plan.write_text("a plan nobody has read\n", encoding="utf-8")
+
+        self.assert_refused_where_it_stands(BACKLOG_TIER,
+                                            "roady task ready T001")
+        self.assertIn(f"?? tasks/{BACKLOG_TIER}/T001-slug/p.md",
+                      self.git(self.store, "status", "--porcelain"))
+
+    def test_a_finished_task_hand_set_back_stays_in_the_archive(self):
+        self.arrange(IN_PROGRESS_STATUS, tier=ARCHIVE_TIER)
+
+        self.assert_refused_where_it_stands(ARCHIVE_TIER,
+                                            f"{ARCHIVE_TIER}/")
+
+    def test_after_ready_then_start_the_hook_check_has_nothing_to_say(
+            self):
+        """``ready`` repairs the hand edit's shape, and is the read the
+        backlog was waiting for; ``start`` then has nothing to move."""
         for status in ("ready", IN_PROGRESS_STATUS):
             with self.subTest(left_in_the_backlog=status):
                 self.setUp()
                 self.arrange(status, tier=BACKLOG_TIER)
                 refused_before, _, _ = self.check()
 
-                self.start()
+                self.run_in(self.work, "task", "ready", "T001")
+                started, _, start_errors = self.start()
                 code, output, errors = self.check()
 
                 self.assertNotEqual(EXIT_OK, refused_before)
+                self.assertEqual(EXIT_OK, started, msg=start_errors)
                 self.assertEqual(EXIT_OK, code, msg=output + errors)
                 self.assertNotIn("T001", output)
+                self.assertIn(f"status: {IN_PROGRESS_STATUS}", self.meta())
 
     def test_another_tasks_staged_change_stays_staged_and_out(self):
         # T002 hand-set and left in the backlog, by another agent.
@@ -282,7 +329,8 @@ class StartTest(StartFixture):
 
 
 class SharedMoveTest(StartFixture):
-    """``ready`` shares the transition, and so the repair."""
+    """``ready`` shares the transition, and so the repair ``start``
+    refuses to make."""
 
     def test_ready_on_a_ready_task_left_in_the_backlog_moves_it(self):
         self.arrange("ready", tier=BACKLOG_TIER)

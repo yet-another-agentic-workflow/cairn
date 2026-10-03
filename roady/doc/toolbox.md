@@ -326,11 +326,14 @@ bin/roady task ready F060
 The same transition, to `in-progress`, and the first thing an execution
 does after cutting its branch. Set by hand, the status was refused by
 the harness or left the directory in the wrong tier, where the worked
-repository's pre-commit hook refused every code commit over it; this
-moves the directory too, even where the status already reads
-`in-progress`. It starts a task that is `ready`, `review` (sent back
-with findings), `blocked` or already `in-progress`, and refuses a
-`backlog` one, naming `task ready`: its plan has not been read.
+repository's pre-commit hook refused every code commit over it. It
+starts a task that is `ready`, `review` (sent back with findings),
+`blocked` or already `in-progress`, and refuses a `backlog` one, naming
+`task ready`: its plan has not been read. The directory is read as well
+as the status, so a task still in `backlog/` is refused the same way
+whatever its status says, and one in `archive/` as finished — `start`
+never moves a directory out of either. A hand-set `in-progress` left in
+`backlog/` is repaired by `task ready`, which moves it.
 
 ```sh
 bin/roady task start F060
@@ -389,9 +392,10 @@ standing in. Nothing here pushes.
 
 **Work `main` already holds is recorded, not landed.** Where the
 branch reached `main` first, `HEAD` has nothing ahead of it and the
-landing refuses; `--sha` naming this repository's commit, which `main`
-has to contain, writes the store alone — nothing merged, switched or
-deleted.
+landing refuses; `--sha` naming this repository's commit by its hash,
+which `main` has to contain, writes the store alone — nothing merged,
+switched or deleted. A branch name, a tag or `HEAD~1` is refused: the
+record keeps what was typed, and those move.
 
 Accepting is the maintainer's step and deliberately has no skill, which
 is why `bin/roady roadmap next` reports `human-review` for a task sitting

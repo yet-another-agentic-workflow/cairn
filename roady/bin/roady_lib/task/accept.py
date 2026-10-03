@@ -167,7 +167,10 @@ def refusals(task: Task, state: BranchState) -> tuple[Refusal, ...]:
             f"the branch is behind {MAIN_BRANCH} by {state.behind}",
             (f"it cannot fast-forward onto {MAIN_BRANCH}, and this "
              f"command only ever moves a pointer forward; rebase it "
-             f"first: git rebase {MAIN_BRANCH}",)))
+             f"first: git rebase {MAIN_BRANCH}",
+             f"if {MAIN_BRANCH} already holds the work another way — "
+             f"squashed or cherry-picked — record that commit from a "
+             f"branch level with {MAIN_BRANCH}: --sha <repo>@<commit>")))
     return tuple(found)
 
 

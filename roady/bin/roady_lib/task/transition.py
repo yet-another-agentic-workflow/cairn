@@ -8,16 +8,21 @@ maintainer accepts it. All are the same three steps — the status in
 both committed in the store — so they are one function with the status
 varying, rather than several skills each remembering the order.
 
-**Starting is the one with a precondition.** A plan is committed by the
-maintainer's read, which is ``task ready``; starting a ``backlog`` task
-would commit a plan nobody has read, so ``start_refusals`` sends it
-there instead. ``ready`` and ``review`` take any status, as they always
-have.
+**Starting is the one with a precondition, and it reads the tier as
+well as the status.** A plan is committed by the maintainer's read,
+which is ``task ready``; starting a ``backlog`` task would commit a plan
+nobody has read, so ``start_refusals`` sends it there instead. A status
+is one line anybody can edit, so it is not the only witness: a
+directory still in ``backlog/`` has not been read either, whatever its
+status says, and one in ``archive/`` is finished. ``start`` therefore
+never moves a directory out of either. ``ready`` and ``review`` take any
+status, as they always have.
 
 **A directory out of its tier is moved even when the status is already
 the target.** A status set by hand and never moved is the shape that
-fails the pre-commit hook, and the transition to the status it already
-has is the command an agent reaches for to repair it.
+fails the pre-commit hook. ``task ready`` is what repairs it — the read
+it records is what the backlog was waiting for — and ``review`` repairs
+it the same way; ``start`` refuses it, for the reason above.
 
 Before this, only accepting was a command. The other three were prose in
 a skill, and prose does not stage a directory: a task arrived in the
@@ -46,7 +51,14 @@ from ..roadmap.loading import TASK_META_FILE, load_roadmap
 from ..roadmap.model import Roadmap, Task
 from .fields import set_status
 from .refusal import Refusal
-from .tiers import TASKS_DIRECTORY, organize, tier_for_status
+from .tiers import (
+    ARCHIVE_TIER,
+    BACKLOG_TIER,
+    TASKS_DIRECTORY,
+    organize,
+    tier_for_status,
+    tier_of,
+)
 
 
 # The status each skill leaves a task in. Named here rather than spelled
@@ -56,6 +68,10 @@ READY_STATUS = "ready"
 REVIEW_STATUS = "review"
 IN_PROGRESS_STATUS = "in-progress"
 
+# The status a task waits in for something outside it. No command moves
+# a task into it; ``start`` is the way back out.
+BLOCKED_STATUS = "blocked"
+
 # The status a plan nobody has read yet sits in. Starting from it is
 # refused, and the refusal names the command that records the read.
 BACKLOG_STATUS = "backlog"
@@ -63,7 +79,8 @@ BACKLOG_STATUS = "backlog"
 # What ``task start`` moves a task from: ready to begin, sent back from
 # review, unblocked, or resumed. Every other status is refused — backlog
 # for the reason above, and a finished task because it is finished.
-STARTS_FROM = (READY_STATUS, REVIEW_STATUS, "blocked", IN_PROGRESS_STATUS)
+STARTS_FROM = (READY_STATUS, REVIEW_STATUS, BLOCKED_STATUS,
+               IN_PROGRESS_STATUS)
 
 
 @dataclass(frozen=True)
@@ -130,25 +147,47 @@ def plan(roadmap: Roadmap, task: Task, status: str | None = None
 def start_refusals(task: Task) -> tuple[Refusal, ...]:
     """Why this task cannot be started, or nothing when it can.
 
-    A function of the task alone, so the rule is tested with no git.
+    The status and the tier are both read, and either refuses: a status
+    is one hand-editable line, and the directory is the other witness to
+    where the task stands. A function of the task alone, so the rule is
+    tested with no git.
 
     Args:
         task: the task the id resolved to.
 
     Returns:
-        One refusal, or none. A status has one reason to be refused.
+        One refusal, or none. The backlog's comes first, because its
+        repair — ``task ready`` — is the one a command can make.
     """
+    tier = tier_of(task)
+    if task.status == BACKLOG_STATUS or tier == BACKLOG_TIER:
+        return (_unread(task, tier),)
+    if tier == ARCHIVE_TIER or task.status not in STARTS_FROM:
+        return (_finished(task, tier),)
+    return ()
+
+
+def _unread(task: Task, tier: str) -> Refusal:
+    """The backlog's refusal, naming the tier where the status hides it."""
+    where = f"is {task.status}, not {READY_STATUS}"
+    if task.status != BACKLOG_STATUS:
+        where = f"is {task.status}, but still in {tier}/"
+    return Refusal(
+        f"{task.id} {where}",
+        (f"its plan has not been read; the maintainer records that "
+         f"first: roady task ready {task.id}",))
+
+
+def _finished(task: Task, tier: str) -> Refusal:
+    """A finished task's refusal, naming the tier where the status
+    would otherwise read as one start takes."""
+    where = f"is {task.status}"
     if task.status in STARTS_FROM:
-        return ()
-    if task.status == BACKLOG_STATUS:
-        return (Refusal(
-            f"{task.id} is {BACKLOG_STATUS}, not {READY_STATUS}",
-            (f"its plan has not been read; the maintainer records that "
-             f"first: roady task ready {task.id}",)),)
-    return (Refusal(
-        f"{task.id} is {task.status}, which task start does not move "
-        f"from",
-        (f"it starts a task that is {', '.join(STARTS_FROM)}",)),)
+        where += f", but still in {tier}/"
+    return Refusal(
+        f"{task.id} {where}, which task start does not move from",
+        (f"it starts a task that is {', '.join(STARTS_FROM)}, and "
+         f"never one in {BACKLOG_TIER}/ or {ARCHIVE_TIER}/",))
 
 
 def perform(roadmap: Roadmap, change: Transition, identity: Identity,

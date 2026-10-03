@@ -687,7 +687,7 @@ store untracked, so the next `task organize` failed with `fatal: source
 directory is empty`, and the log and the result an execution wrote
 reached the archive in no commit at all.
 
-### `start` is the one that refuses a status
+### `start` is the one that refuses, by status and by tier
 
 `ready` and `review` move a task from whatever status it has. `start`
 moves one that is `ready`, `review` (sent back with findings),
@@ -707,6 +707,18 @@ plan is committed by the maintainer's read, which is `task ready`;
 nobody has read. Starting a finished task — `done`, `cancelled`,
 `deprecated` — is refused because it is finished.
 
+**The directory is read as well as the status.** The status is one line
+anybody can edit, and the tier is the other witness to where a task
+stands. A directory still in `backlog/` gets the backlog's refusal
+whatever its status says, and one in `archive/` a finished task's — so
+`start` never moves a directory out of either:
+
+```text
+$ bin/roady task start F060
+F060 is in-progress, but still in backlog/
+  its plan has not been read; the maintainer records that first: roady task ready F060
+```
+
 It reads no working tree, cuts no branch and checks no `depends_on`:
 `task-execute` still cuts the branch, and whether the work a task waits
 on is done is that skill's contract.
@@ -716,10 +728,13 @@ on is done is that skill's contract.
 A status set by hand and never moved — `in-progress` left in
 `backlog/` — is what the pre-commit hook's `task check` refuses every
 code commit over. A transition to the status the task already has
-still moves its directory and commits both sides, so `start` on that
-task repairs it and the hook has nothing more to say about it. `ready`
-and `review` do the same, sharing the step; a task already in its tier
-is not moved, and a status already in place is not rewritten.
+still moves its directory and commits both sides. **`task ready` is the
+repair**: it moves the directory into the working set, and it is the
+read the backlog was waiting for; `start` then has nothing to move, and
+the hook has nothing more to say about the task. `review` repairs the
+same way, sharing the step. `start` refuses the shape instead, as
+above. A task already in its tier is not moved, and a status already in
+place is not rewritten.
 
 ### The commit is limited to one task, and that is load-bearing
 
@@ -940,27 +955,52 @@ F060: review -> done
 ```
 
 **The work is checked, not asserted.** Each `--sha` reads as
-`<repo>@<commit>`, split at the last `@`. At least one has to name the
+`<repo>@<commit>`, split at the last `@` that does not open git's own
+`@{…}` — so a repository whose directory holds an `@` still reads, and
+`keepclone@HEAD@{1}` is refused for its revision rather than read as a
+repository called `keepclone@HEAD`. At least one entry has to name the
 repository accepting runs in — by the name a landing accept records,
 the directory holding its git directory — and every one that does has
 to resolve to a commit `main` contains. That repository is the only one
 that can be asked; an entry naming another is recorded as typed, as
-`--sha` always is. What is recorded is what was typed, not a resolved
-hash.
+`--sha` always is.
+
+**This repository's commit is named by its hash.** What is recorded is
+what was typed, not a resolved hash, so what is typed has to keep
+naming the same commit: `main`, `HEAD~1` or a tag resolve today to a
+commit `main` holds, and next week to another. The revision has to be
+a hex hash of at least seven characters, in either case, that the
+resolved commit's hash begins with — a branch called `abcdef1`, or an
+annotated tag's own hash, resolves to a commit it does not begin.
+
+```text
+$ bin/roady task accept F060 --sha keepclone@main
+keepclone@main does not name a commit of keepclone by its hash
+  a branch, a tag or HEAD names another commit once it moves, and the record keeps what was typed; name the commit by its hash, 7 characters or more: --sha keepclone@<hash>
+```
 
 It refuses, exit `2` and nothing written in either repository: a task
 not in `review`; an entry with no `@`; no entry naming this repository;
-one naming a commit that does not resolve here; one naming a commit
-`main` does not hold. **It does not refuse** an unclean tree, a
+one of this repository not named by its hash; one naming a commit that
+does not resolve here — a tree or a blob's hash included; one naming a
+commit `main` does not hold. **It does not refuse** an unclean tree, a
 detached `HEAD`, a branch behind `main`, or any of the landing's
 refusals about the home branch: those exist because landing switches
 and merges in the working tree, and this path does neither.
 
 The footer cross-check reads the commits of this repository that
-`--sha` named, and warns on stderr when none carries `Closes <ID>` —
-here it is the one check that catches a typo naming an unrelated
-commit `main` happens to hold. `--dry-run` prints the same and writes
-nothing.
+`--sha` named — and, for a merge commit, every commit it brought in
+(`<commit>^1..<commit>`), because the merge's own message is git's and
+the footer is on the work it merged, as landing reads every commit
+ahead — and warns on stderr when none carries `Closes <ID>`. Here it is
+the one check that catches a typo naming an unrelated commit `main`
+happens to hold. `--dry-run` prints the same and writes nothing.
+
+From a branch that is *behind* `main` with commits of its own — what a
+squash or a cherry-pick onto `main` leaves — `HEAD` is not level with
+`main`, so the landing path answers, and its refusal of a branch behind
+`main` carries a second detail line pointing here: record the commit
+`main` holds from a branch level with it.
 
 A store *inside* the worked repository is not solved here: the commit
 lands on whatever branch that checkout holds, as `ready` and `review`
@@ -1052,6 +1092,8 @@ the working tree holds uncommitted changes
   ?? scratch.txt
 HEAD is detached; there is no branch to merge
 the branch is behind main by 2
+  it cannot fast-forward onto main, and this command only ever moves a pointer forward; rebase it first: git rebase main
+  if main already holds the work another way — squashed or cherry-picked — record that commit from a branch level with main: --sha <repo>@<commit>
 no branch 'agent1' to return agent1 to
 'agent1' is checked out in {keepclone}/agent2
 'agent1' would not fast-forward onto fix/F060-slug
@@ -1206,7 +1248,8 @@ afterwards.
 `merged.py` is the other way of accepting, kept out of `accept.py`
 because it shares the store's write and nothing of the branch reading.
 `read` is its one git reader — the `--sha` entries naming this
-repository, resolved, and asked whether `main` holds them; `refusals`
+repository, resolved, asked whether `main` holds them, and read with
+the commits a merge brought in; `refusals`
 and `plan` are functions of what it returns, tested with no git; and
 `perform` writes the store through `transition.perform` with the
 message `accept.recorded_message` writes for a landing too. It never

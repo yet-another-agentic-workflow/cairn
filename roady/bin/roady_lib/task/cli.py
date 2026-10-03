@@ -13,8 +13,9 @@ by its path, a task whose location and status disagree, an id two
 directories claim, and a task and a milestone that contradict each other
 — and the pre-commit hook runs it. ``ready``, ``start`` and ``review``
 are the status moves a skill makes, each committed in the store; only
-``start`` refuses a status, and ``backlog`` is the one it sends to
-``ready``. ``accept`` makes the one transition that touches several: a
+``start`` refuses, a task in the backlog or the archive by its status
+or by its directory, and the backlog is what it sends to ``ready``.
+``accept`` makes the one transition that touches several: a
 reviewed task set done, archived, and both committed in the store,
 naming the commit that did the work — landing the branch first, or,
 where ``main`` already holds the work and ``--sha`` names it, writing
@@ -1142,9 +1143,11 @@ def _add_start_command(commands) -> None:
         description="What task-execute begins with, and what a task "
                     "sent back from review returns by. It moves a task "
                     "that is ready, review, blocked or already "
-                    "in-progress, and refuses a backlog task: its plan "
-                    "has not been read, and 'task ready' records that "
-                    "it has.",
+                    "in-progress, and refuses a backlog task — by its "
+                    "status or by a directory still in backlog/ — "
+                    "because its plan has not been read, and 'task "
+                    "ready' records that it has. A task in archive/ is "
+                    "refused whatever its status says.",
     )
     parser.add_argument(
         "id", help="the task id, in any case: F060 and f060 both work",
@@ -1192,7 +1195,7 @@ def _add_accept_command(commands) -> None:
              "replaces that default entirely, which is how a change "
              "spanning two repositories records both. With nothing "
              "ahead of main, this repository's commit has to be one "
-             "main holds",
+             "main holds, named by its hash",
     )
     parser.add_argument(
         "--dry-run", action="store_true",

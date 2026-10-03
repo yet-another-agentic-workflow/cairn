@@ -25,6 +25,7 @@ from roady_lib.cli import main  # noqa: E402
 from roady_lib.exits import EXIT_OK  # noqa: E402
 from roady_lib.repository import Commit  # noqa: E402
 from roady_lib.roadmap.model import Task  # noqa: E402
+from roady_lib.task import accept as landing_accept  # noqa: E402
 from roady_lib.task.cli import EXIT_REFUSED  # noqa: E402
 from roady_lib.task.merged import (  # noqa: E402
     MergedWork,
@@ -41,11 +42,11 @@ REVIEWED = Task(id="T001", name="T001-slug", title="Title of T001",
                 status="review", milestone="v1", epic=None,
                 path="tasks/T001-slug")
 
-ON_MAIN = NamedCommit(
-    entry="keepclone@2cce4b5",
-    commit=Commit(hash="2cce4b5ff1e0d9c7a06b3f4e8d2a1b0c9e8f7a65",
-                  message="fix(meta): the work\n\nCloses T001"),
-    on_main=True)
+THE_WORK = Commit(hash="2cce4b5ff1e0d9c7a06b3f4e8d2a1b0c9e8f7a65",
+                  message="fix(meta): the work\n\nCloses T001")
+
+ON_MAIN = NamedCommit(entry="keepclone@2cce4b5", revision="2cce4b5",
+                      commit=THE_WORK, on_main=True, brought_in=(THE_WORK,))
 
 RECORDED = MergedWork(repository="keepclone", entries=(ON_MAIN.entry,),
                       malformed=(), own=(ON_MAIN,))
@@ -110,6 +111,63 @@ class MergedRefusalTest(unittest.TestCase):
         self.assertIsNone(split_entry("c1"))
         self.assertIsNone(split_entry("keepclone@"))
         self.assertIsNone(split_entry("@c1"))
+
+    def test_git_s_own_at_brace_stays_in_the_revision(self):
+        """So ``work@HEAD@{1}`` is refused for its revision, not read as
+        a repository called ``work@HEAD``."""
+        self.assertEqual(("work", "HEAD@{1}"), split_entry("work@HEAD@{1}"))
+        self.assertEqual(("my@repo", "main@{u}"),
+                         split_entry("my@repo@main@{u}"))
+        self.assertIsNone(split_entry("HEAD@{1}"))
+
+    def test_a_revision_that_can_move_is_refused_and_told_to_use_a_hash(
+            self):
+        for revision in ("HEAD", "main", "v1", "HEAD~1", "HEAD@{1}",
+                         "2cce4b"):
+            with self.subTest(revision=revision):
+                named = replace(ON_MAIN, entry=f"keepclone@{revision}",
+                                revision=revision)
+
+                found = refusals(REVIEWED, replace(RECORDED, own=(named,)))
+
+                self.assertEqual(1, len(found))
+                self.assertIn("by its hash", found[0].reason)
+                self.assertIn("--sha keepclone@<hash>", found[0].details[0])
+
+    def test_a_hex_name_whose_commit_it_does_not_begin_is_refused(self):
+        """A branch or a tag may be called ``abcdef1``, and git prefers
+        the ref; an annotated tag's own hash peels to another commit."""
+        named = replace(ON_MAIN, entry="keepclone@abcdef1",
+                        revision="abcdef1")
+
+        found = refusals(REVIEWED, replace(RECORDED, own=(named,)))
+
+        self.assertEqual(1, len(found))
+        self.assertIn("by its hash", found[0].reason)
+
+    def test_a_hash_is_read_in_either_case(self):
+        named = replace(ON_MAIN, entry="keepclone@2CCE4B5FF",
+                        revision="2CCE4B5FF")
+
+        self.assertEqual(
+            (), refusals(REVIEWED, replace(RECORDED, own=(named,))))
+
+
+class BehindMainRefusalTest(unittest.TestCase):
+    """The landing path's refusal of a branch main has moved past."""
+
+    def test_it_points_at_sha_for_work_main_holds_another_way(self):
+        """A squash or a cherry-pick leaves the branch behind and its
+        commits unmerged, though main holds the work."""
+        state = landing_accept.BranchState(
+            branch="fix/T001-slug", commits=(THE_WORK,), uncommitted=(),
+            behind=1, main_worktree=Path("/elsewhere/keepclone"))
+
+        found = landing_accept.refusals(REVIEWED, state)
+
+        self.assertEqual(1, len(found))
+        self.assertIn(f"git rebase {MAIN}", found[0].details[0])
+        self.assertIn("--sha <repo>@<commit>", found[0].details[1])
 
 
 class AcceptMergedWorkTest(unittest.TestCase):
@@ -195,7 +253,7 @@ class AcceptMergedWorkTest(unittest.TestCase):
                 / "00-meta.yml")
 
     def test_it_records_the_named_commit_and_closes_the_task(self):
-        code, _, errors = self.accept("--sha", f"keepclone@{self.tip}")
+        code, output, errors = self.accept("--sha", f"keepclone@{self.tip}")
 
         self.assertEqual(EXIT_OK, code, msg=errors)
         self.assertIn("status: done",
@@ -205,6 +263,8 @@ class AcceptMergedWorkTest(unittest.TestCase):
         self.assertIn(f"Work: keepclone@{self.tip}", message)
         self.assertIn("Closes T001", message)
         self.assertEqual("", self.git(self.store, "status", "--porcelain"))
+        written = self.git(self.store, "rev-parse", "HEAD")
+        self.assertIn(f"committed {written[:7]}", output)
 
     def test_nothing_in_the_worked_repository_moves(self):
         before = self.worked_repository()
@@ -252,6 +312,66 @@ class AcceptMergedWorkTest(unittest.TestCase):
                 self.assertEqual(EXIT_REFUSED, code, msg=errors)
                 self.assertEqual("", output)
                 self.assertEqual(store, self.store_state())
+
+    def test_a_name_that_resolves_to_the_work_today_is_refused(self):
+        """Each of these names the commit main holds now; the record
+        keeps what was typed, and next week it names another."""
+        self.git(self.work, "tag", "v1", MAIN)
+        for revision in ("HEAD", MAIN, "v1", "fix/T001-slug", "HEAD~0",
+                         "HEAD@{0}"):
+            with self.subTest(revision=revision):
+                store = self.store_state()
+
+                code, output, errors = self.accept(
+                    "--sha", f"keepclone@{revision}")
+
+                self.assertEqual(EXIT_REFUSED, code, msg=output)
+                self.assertIn("by its hash", errors)
+                self.assertEqual(store, self.store_state())
+
+    def test_a_tree_named_by_its_hash_is_refused(self):
+        tree = self.git(self.work, "rev-parse", f"{MAIN}^{{tree}}")
+        store = self.store_state()
+
+        code, output, errors = self.accept("--sha", f"keepclone@{tree}")
+
+        self.assertEqual(EXIT_REFUSED, code, msg=errors)
+        self.assertIn("names no commit", errors)
+        self.assertEqual("", output)
+        self.assertEqual(store, self.store_state())
+
+    def test_a_merge_commit_is_read_with_the_commits_it_brought_in(self):
+        """The merge's message is git's; the footer is on the commit it
+        merged, as it would be on a branch landing reads in full."""
+        self.git(self.worktree, "switch", "--quiet", "-c", "two",
+                 self.base)
+        (self.worktree / "h.txt").write_text("c\n", encoding="utf-8")
+        self.commit(self.worktree, "fix(meta): the rest\n\nCloses T001")
+        self.git(self.work, "merge", "--quiet", "--no-ff", "-m",
+                 "Merge branch 'two'", "two")
+        self.git(self.worktree, "switch", "--quiet", "--detach", MAIN)
+        merge = self.git(self.work, "rev-parse", "--short=7", MAIN)
+
+        code, _, errors = self.accept("--sha", f"keepclone@{merge}")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertNotIn("Closes T001", errors)
+
+    def test_a_branch_with_work_ahead_still_lands_with_sha_beside_it(
+            self):
+        """--sha takes the record's path only when nothing is ahead of
+        main; beside work to land, it names that work, as it always has."""
+        (self.worktree / "more.txt").write_text("m\n", encoding="utf-8")
+        ahead = self.commit(self.worktree, "fix(meta): more\n\nCloses T001")
+
+        code, output, errors = self.accept("--sha", f"keepclone@{ahead}")
+
+        self.assertEqual(EXIT_OK, code, msg=errors)
+        self.assertNotIn("nothing merged", output)
+        self.assertTrue(self.git(self.work, "rev-parse", MAIN)
+                        .startswith(ahead))
+        self.assertEqual("", self.git(self.work, "branch", "--list",
+                                      "fix/T001-slug"))
 
     def test_another_repository_beside_this_one_is_recorded_as_typed(
             self):
