@@ -10,10 +10,13 @@ does not permit into a finding, the same pass reports the ports no
 crossing used, and `arch usage` counts them. A second scan is how two
 answers about one repository start to disagree.
 
-**Language follows the file extension**, not a registry field. `.dart`
-takes the Dart rules and `.kt` the Kotlin ones, so a third component in
-either language is one `registries:` block in the schema and no code
-change here.
+**Language follows the file name**, not a registry field. `.dart` takes
+the Dart rules and `.kt` the Kotlin ones, so a third component in either
+language is one `registries:` block in the schema and no code change
+here. Rust is read from its manifests rather than its source: a file
+called `Cargo.toml` is one crossing per dependency on another slice's
+crate, written at the manifest's line and reaching that crate's root
+file. `cargo.py` says which dependencies count and why.
 
 What it deliberately does not see:
 
@@ -28,6 +31,8 @@ prose             account/KeyMaterial.kt names ...sync.Snapshot, and
                   anchoring is what stops that becoming an invented edge
 a call with no    sync writes accounts.last_seq in plain SQL. No import
 import           records it, which is why it is on the slice's page
+a `use` line      no `.rs` file is opened. A crate the manifest does not
+                  name does not compile, so the manifest is the record
 ```
 
 Nothing here writes, and a file is opened only to read its imports.
@@ -41,7 +46,7 @@ from pathlib import Path, PurePosixPath
 from posixpath import normpath
 from typing import Collection, Iterator, Mapping
 
-from . import ports
+from . import cargo, ports
 from .errors import ArchError
 from .loading import read_yaml_mapping
 from .model import Architecture, Crossing, Registry, Slice
@@ -53,7 +58,8 @@ _KOTLIN_IMPORT = re.compile(r"^import\s+([\w.*]+)")
 
 # The file extensions this knows how to read, and the language each one
 # is. A file under a source root with any other suffix carries no import
-# — `application.yml`, a migration, an asset — and is not opened.
+# — `application.yml`, a migration, an asset, a `.rs` file — and is not
+# opened, unless it is a Cargo manifest, which is read by its name.
 _DART = ".dart"
 _KOTLIN = ".kt"
 
@@ -78,11 +84,17 @@ _ALL = "*"
 
 @dataclass(frozen=True)
 class _Scan:
-    """What reading one registry's source needs, gathered once."""
+    """What reading one registry's source needs, gathered once.
+
+    ``present`` is the whole working tree and ``sources`` this
+    registry's share of it. Only a manifest needs the first: a Cargo
+    workspace root may lie outside every source root.
+    """
 
     root: Path
     architecture: Architecture
     registry: Registry
+    present: frozenset[str]
     sources: frozenset[str]
     prefixes: Mapping[str, str]
 
@@ -121,7 +133,7 @@ def _registry_crossings(architecture: Architecture, registry: Registry,
     roots, and the schema says why.
     """
     scan = _Scan(root=architecture.root, architecture=architecture,
-                 registry=registry,
+                 registry=registry, present=present,
                  sources=_source_files(registry, present),
                  prefixes=_package_prefixes(architecture.root, registry))
     for path in sorted(scan.sources):
@@ -142,11 +154,13 @@ def _source_files(registry: Registry,
 def _file_crossings(scan: _Scan, path: str,
                     source: Slice) -> Iterator[Crossing]:
     """One file's imports, read by the rules of its language."""
-    suffix = PurePosixPath(path).suffix
-    if suffix == _DART:
+    file = PurePosixPath(path)
+    if file.suffix == _DART:
         yield from _dart_crossings(scan, path, source)
-    elif suffix == _KOTLIN:
+    elif file.suffix == _KOTLIN:
         yield from _kotlin_crossings(scan, path, source)
+    elif file.name == cargo.MANIFEST:
+        yield from _cargo_crossings(scan, path, source)
 
 
 def _dart_crossings(scan: _Scan, path: str,
@@ -189,6 +203,23 @@ def _kotlin_crossings(scan: _Scan, path: str,
                                       scan.sources):
             yield from _crossing(scan, path, line, source, written,
                                  imported)
+
+
+def _cargo_crossings(scan: _Scan, path: str,
+                     source: Slice) -> Iterator[Crossing]:
+    """A manifest's dependencies, each reaching its crate's root file.
+
+    The crate root is what a Rust `via` names, so a Cargo crossing is
+    covered, excepted and counted by the same join as an import. A root
+    outside this registry's sources is not one, as a Dart import into a
+    test root is not.
+    """
+    for dependency in cargo.dependencies(scan.root, path, scan.present):
+        imported = _in_sources(scan, dependency.crate_root)
+        if imported is None:
+            continue
+        yield from _crossing(scan, path, dependency.line, source,
+                             dependency.written, imported)
 
 
 def _port(written: str) -> str:

@@ -233,7 +233,8 @@ Whether the registries still describe the code: a field the schema does
 not allow, two slices claiming one path, a path under `frontend/lib`,
 `frontend/test` or `backend/src` that no slice owns, a port that names
 nothing, an exception with no reason — and an import under `frontend/lib`
-or `backend/src/main` crossing a boundary `may_depend_on` does not permit.
+or `backend/src/main`, or a Cargo dependency in a `Cargo.toml` under a
+source root, crossing a boundary `may_depend_on` does not permit.
 The pre-commit hook runs it after `adr check`, so running it yourself only
 moves a refusal earlier, where it is cheap. Over-permission — a port
 nothing goes through any more — prints as a notice and leaves the exit

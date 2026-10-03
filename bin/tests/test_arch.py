@@ -866,6 +866,310 @@ class CrossingTest(RegistryTestCase):
                     SYNC, owns=["src/com/a/**"])}
 
 
+# One Cargo workspace of two crates, one slice each. The workspace root
+# sits above the source root, where nothing owns it, which is where a
+# repository keeping its crates under one directory puts it.
+RUST_REGISTRIES = {
+    "component": {
+        "directory": f"{REGISTRY}/",
+        "source_roots": ["core/crates"],
+    },
+}
+
+APP = {
+    "id": "app",
+    "title": "The facade a shell sees",
+    "owns": ["core/crates/app/**"],
+    "may_depend_on": [],
+    "approved_exceptions": [],
+    "doc": ["doc/slices/app/app.md"],
+}
+
+CRYPTO = {
+    "id": "crypto",
+    "title": "Keys and seals",
+    "owns": ["core/crates/crypto/**"],
+    "may_depend_on": [],
+    "approved_exceptions": [],
+    "doc": ["doc/slices/crypto/crypto.md"],
+}
+
+APP_MANIFEST = "core/crates/app/Cargo.toml"
+CRYPTO_MANIFEST = "core/crates/crypto/Cargo.toml"
+CRYPTO_ROOT = "core/crates/crypto/src/lib.rs"
+
+WORKSPACE = """\
+[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+crypto = { path = "crates/crypto" }
+serde = "1.0"
+"""
+
+# What `app` writes when it reaches `crypto`: the line a crossing sits
+# at is the second.
+DEPENDS_ON_CRYPTO = "[dependencies]\ncrypto = { workspace = true }\n"
+
+NO_DEPENDENCIES = '[package]\nname = "app"\n'
+
+RUST_SOURCES = {
+    "core/Cargo.toml": WORKSPACE,
+    CRYPTO_MANIFEST: '[package]\nname = "crypto"\n',
+    CRYPTO_ROOT: "pub fn seal() {}\n",
+    "core/crates/app/src/lib.rs": "pub fn open() {}\n",
+}
+
+RUST_TRACKED = (*RUST_SOURCES, APP_MANIFEST,
+                "doc/slices/app/app.md", "doc/slices/crypto/crypto.md")
+
+
+def rust_slices(**overrides) -> dict[str, str]:
+    """The two-crate registry, with one field of `app` changed."""
+    return {f"{REGISTRY}/app/meta.yml": meta(APP, **overrides),
+            f"{REGISTRY}/crypto/meta.yml": meta(CRYPTO)}
+
+
+class CargoCrossingTest(RegistryTestCase):
+    """A Rust crossing: a manifest's dependency on another slice's crate,
+    reaching the file a Rust `via` names."""
+
+    def crossings(self, manifest: str, extra=None, present=RUST_TRACKED,
+                  files=None, registries=RUST_REGISTRIES):
+        sources = {**RUST_SOURCES, APP_MANIFEST: manifest, **(extra or {})}
+        architecture = self.architecture(
+            files or rust_slices(), registries=registries, sources=sources,
+            present=present)
+        return imports.crossings(architecture, present)
+
+    def reached(self, manifest: str, **kwargs) -> list[str]:
+        return [one.imported for one in self.crossings(manifest, **kwargs)]
+
+    def test_a_path_dependency_reaches_the_crate_root_of_another_slice(
+            self):
+        found = self.crossings(
+            '[dependencies]\ncrypto = { path = "../crypto" }\n')
+
+        self.assertEqual([(one.source, one.target, one.imported)
+                          for one in found],
+                         [("app", "crypto", CRYPTO_ROOT)])
+
+    def test_workspace_true_resolves_through_a_root_outside_the_sources(
+            self):
+        """`core/Cargo.toml` is under no source root, and its
+        `[workspace.dependencies]` path is relative to itself."""
+        self.assertEqual(self.reached(DEPENDS_ON_CRYPTO), [CRYPTO_ROOT])
+
+    def test_a_lib_path_names_the_crate_root_in_place_of_src_lib_rs(self):
+        root = "core/crates/crypto/src/crypto.rs"
+        reached = self.reached(
+            DEPENDS_ON_CRYPTO,
+            extra={CRYPTO_MANIFEST: '[package]\nname = "crypto"\n\n'
+                                    '[lib]\npath = "src/crypto.rs"\n',
+                   root: "pub fn seal() {}\n"},
+            present=(*RUST_TRACKED, root))
+
+        self.assertEqual(reached, [root])
+
+    def test_a_target_specific_dependency_is_read(self):
+        reached = self.reached(
+            "[target.'cfg(not(target_family = \"wasm\"))'.dependencies]\n"
+            "crypto = { workspace = true }\n")
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_build_dependency_is_read(self):
+        reached = self.reached(
+            "[build-dependencies]\ncrypto = { workspace = true }\n")
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_an_optional_dependency_is_read(self):
+        reached = self.reached(
+            "[dependencies]\n"
+            "crypto = { workspace = true, optional = true }\n")
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+    def test_a_dev_dependency_is_not_read_plain_or_per_target(self):
+        """A test constructs what it exercises; the schema exempts the
+        test roots for the same reason."""
+        found = self.crossings(
+            "[dev-dependencies]\ncrypto = { workspace = true }\n\n"
+            "[target.'cfg(unix)'.dev-dependencies]\n"
+            'crypto = { path = "../crypto" }\n')
+
+        self.assertEqual(found, ())
+
+    def test_a_version_or_git_dependency_is_no_crossing(self):
+        """Neither names a crate this repository holds, even when a
+        crate of the same name is in the workspace."""
+        found = self.crossings(
+            '[dependencies]\ncrypto = "1.0"\n\n'
+            "[build-dependencies]\n"
+            'crypto = { git = "https://example.com/crypto.git" }\n')
+
+        self.assertEqual(found, ())
+
+    def test_a_dependency_on_a_crate_its_own_slice_owns_is_no_crossing(
+            self):
+        found = self.crossings(
+            '[dependencies]\nmacros = { path = "macros" }\n',
+            extra={"core/crates/app/macros/Cargo.toml":
+                       '[package]\nname = "macros"\n',
+                   "core/crates/app/macros/src/lib.rs": "\n"},
+            present=(*RUST_TRACKED, "core/crates/app/macros/Cargo.toml",
+                     "core/crates/app/macros/src/lib.rs"))
+
+        self.assertEqual(found, ())
+
+    def test_a_crossing_sits_at_the_line_naming_it_in_its_counted_table(
+            self):
+        """The `[dev-dependencies]` above names the same crate first,
+        and is not where the edge is written."""
+        found = self.crossings(
+            "[dev-dependencies]\ncrypto = { workspace = true }\n\n"
+            "[dependencies]\nserde = { workspace = true }\n"
+            "crypto = { workspace = true }\n")
+
+        self.assertEqual([(one.location, one.written) for one in found],
+                         [(f"{APP_MANIFEST}:6", "crypto")])
+
+    def test_one_crate_in_two_counted_tables_is_two_crossings_in_line_order(
+            self):
+        """Two lines write it, the way two import lines would."""
+        found = self.crossings(
+            "[build-dependencies]\ncrypto = { workspace = true }\n\n"
+            f"{DEPENDS_ON_CRYPTO}")
+
+        self.assertEqual([one.location for one in found],
+                         [f"{APP_MANIFEST}:2", f"{APP_MANIFEST}:5"])
+
+    def test_a_crate_under_a_test_root_is_no_crossing(self):
+        """`may_depend_on` governs the source roots, so a crate root
+        outside them is not one, as a Dart import into one is not."""
+        fake = "core/testing/fake"
+        found = self.crossings(
+            '[dependencies]\nfake = { path = "../../testing/fake" }\n',
+            extra={f"{fake}/Cargo.toml": '[package]\nname = "fake"\n',
+                   f"{fake}/src/lib.rs": "\n"},
+            present=(*RUST_TRACKED, f"{fake}/Cargo.toml",
+                     f"{fake}/src/lib.rs"),
+            files={f"{REGISTRY}/app/meta.yml": meta(APP),
+                   f"{REGISTRY}/crypto/meta.yml": meta(
+                       CRYPTO, owns=["core/crates/crypto/**",
+                                     "core/testing/**"])},
+            registries={"component": {
+                **RUST_REGISTRIES["component"],
+                "test_roots": ["core/testing"]}})
+
+        self.assertEqual(found, ())
+
+    def test_a_manifest_that_will_not_parse_is_skipped_and_the_rest_read(
+            self):
+        """The broken manifest sorts first, so a scan that stopped at it
+        would read nothing after."""
+        bench = "core/crates/app/bench/Cargo.toml"
+        found = self.crossings(
+            "[dependencies\ncrypto = \n",
+            extra={bench: '[dependencies]\n'
+                          'crypto = { path = "../../crypto" }\n'},
+            present=(*RUST_TRACKED, bench))
+
+        self.assertEqual([one.path for one in found], [bench])
+
+    def test_a_use_line_with_no_manifest_dependency_is_no_crossing(self):
+        """No `.rs` file is opened: what the manifest does not name does
+        not compile."""
+        found = self.crossings(
+            NO_DEPENDENCIES,
+            extra={"core/crates/app/src/lib.rs": "use crypto::seal;\n"})
+
+        self.assertEqual(found, ())
+
+    def test_a_workspace_root_the_tree_does_not_list_resolves_nothing(
+            self):
+        """Only what git listed is read, which is also what keeps the
+        search for a root inside the repository."""
+        present = tuple(path for path in RUST_TRACKED
+                        if path != "core/Cargo.toml")
+
+        self.assertEqual(self.crossings(DEPENDS_ON_CRYPTO, present=present),
+                         ())
+
+    def test_package_workspace_names_a_root_that_is_not_an_ancestor(self):
+        """The ancestor declares no such dependency here, so only the
+        root `package.workspace` names can resolve it."""
+        reached = self.reached(
+            '[package]\nname = "app"\nworkspace = "../../../ws"\n\n'
+            f"{DEPENDS_ON_CRYPTO}",
+            extra={"core/Cargo.toml": "[workspace]\n",
+                   "ws/Cargo.toml": "[workspace]\n\n"
+                                    "[workspace.dependencies]\n"
+                                    'crypto = { path = '
+                                    '"../core/crates/crypto" }\n'},
+            present=(*RUST_TRACKED, "ws/Cargo.toml"))
+
+        self.assertEqual(reached, [CRYPTO_ROOT])
+
+
+class CargoCheckTest(RegistryTestCase):
+    """A Cargo crossing, judged by the rules an import is."""
+
+    def check_manifest(self, manifest: str = DEPENDS_ON_CRYPTO,
+                       **overrides):
+        return self.check(rust_slices(**overrides), RUST_TRACKED,
+                          registries=RUST_REGISTRIES,
+                          sources={**RUST_SOURCES, APP_MANIFEST: manifest})
+
+    def test_an_edge_whose_via_is_the_crate_root_is_used(self):
+        findings = self.check_manifest(
+            may_depend_on=[depends("crypto", CRYPTO_ROOT)])
+
+        self.assertEqual(messages(findings), [])
+
+    def test_a_via_covering_the_whole_crate_is_used_too(self):
+        findings = self.check_manifest(
+            may_depend_on=[depends("crypto", "core/crates/crypto/**")])
+
+        self.assertEqual(messages(findings), [])
+
+    def test_an_undeclared_slice_s_crate_is_an_imports_error_at_its_line(
+            self):
+        findings = self.check_manifest(f"{NO_DEPENDENCIES}\n"
+                                       f"{DEPENDS_ON_CRYPTO}")
+
+        self.assertEqual([(one.path, one.rule) for one in findings],
+                         [(f"{APP_MANIFEST}:5", "imports")])
+        self.assertIn(f"imports {CRYPTO_ROOT}, and 'app' → 'crypto' is an "
+                      f"edge the registry does not declare",
+                      messages(findings)[0])
+
+    def test_a_dependency_on_an_undeclared_slice_refuses_a_commit(self):
+        findings = self.check_manifest()
+
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(checking.errors(findings), findings)
+
+    def test_a_declared_edge_no_manifest_uses_is_still_an_unused_notice(
+            self):
+        findings = self.check_manifest(
+            NO_DEPENDENCIES, may_depend_on=[depends("crypto", CRYPTO_ROOT)])
+
+        self.assertEqual([(one.rule, one.severity) for one in findings],
+                         [("unused", checking.NOTICE)])
+        self.assertIn("no import goes through any of its via",
+                      messages(findings)[0])
+
+    def test_an_exception_from_the_manifest_covers_its_dependency(self):
+        """Nothing new is needed: the crate root is a path, and `from`
+        names the manifest that writes it."""
+        findings = self.check_manifest(approved_exceptions=[exception(
+            CRYPTO_ROOT, **{"from": APP_MANIFEST})])
+
+        self.assertEqual(messages(findings), [])
+
+
 class CheckChildRulesTest(RegistryTestCase):
 
     def child(self, sources=None, **overrides):
@@ -1023,26 +1327,17 @@ class CheckTrapRulesTest(TrapTestCase):
         self.assertEqual(findings[0].path, f"{TRAP_PAGE}:5")
 
 
-class WorkingTreeCheckTest(unittest.TestCase):
-    """``arch check`` against a tree, not against a handed-in list.
+class GitTreeTestCase(unittest.TestCase):
+    """A temporary repository, and the command driven inside it."""
 
-    Every case above passes ``present`` as a literal, which can say
-    nothing about what git answers. These build a repository, write into
-    it, and drive the command, because what is claimed is the join.
-    """
-
-    def setUp(self):
-        self.root = write_registry(both_slices())
+    def start(self, files: dict[str, str],
+              registries: dict | None = None) -> None:
+        self.root = write_registry(files, registries)
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         (self.root / ".cairn").mkdir()
         (self.root / ".cairn" / "cairn.yml").write_text(
             "# the defaults, which is this registry's layout\n",
             encoding="utf-8")
-        for name in ("doc/slices/notes/notes.md",
-                     "doc/slices/sync/sync.md"):
-            self.write(name, "# A slice\n")
-        for name in ("src/notes/note.dart", "src/sync/sync.dart"):
-            self.write(name, "// nothing imported\n")
         self.git("init", "--quiet")
 
     def git(self, *arguments: str) -> None:
@@ -1061,16 +1356,36 @@ class WorkingTreeCheckTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def check(self) -> tuple[int, str]:
+    def run_command(self, *argv: str) -> tuple[int, str]:
         out, err = StringIO(), StringIO()
         here = os.getcwd()
         os.chdir(self.root)
         try:
             with redirect_stdout(out), redirect_stderr(err):
-                code = main(["arch", "check"])
+                code = main(list(argv))
         finally:
             os.chdir(here)
         return code, out.getvalue()
+
+    def check(self) -> tuple[int, str]:
+        return self.run_command("arch", "check")
+
+
+class WorkingTreeCheckTest(GitTreeTestCase):
+    """``arch check`` against a tree, not against a handed-in list.
+
+    Every case above passes ``present`` as a literal, which can say
+    nothing about what git answers. These build a repository, write into
+    it, and drive the command, because what is claimed is the join.
+    """
+
+    def setUp(self):
+        self.start(both_slices())
+        for name in ("doc/slices/notes/notes.md",
+                     "doc/slices/sync/sync.md"):
+            self.write(name, "# A slice\n")
+        for name in ("src/notes/note.dart", "src/sync/sync.dart"):
+            self.write(name, "// nothing imported\n")
 
     def test_the_registry_as_committed_is_no_finding(self):
         self.commit()
@@ -1120,6 +1435,49 @@ class WorkingTreeCheckTest(unittest.TestCase):
 
         self.assertEqual(code, EXIT_FINDINGS, output)
         self.assertIn("src/_gen/thing.dart", output)
+
+
+class CargoWorkingTreeTest(GitTreeTestCase):
+    """Both commands over a Cargo workspace git lists, whose root sits
+    above the source root."""
+
+    def setUp(self):
+        self.start(rust_slices(
+            may_depend_on=[depends("crypto", CRYPTO_ROOT)]),
+            RUST_REGISTRIES)
+        for name, text in RUST_SOURCES.items():
+            self.write(name, text)
+        self.write(APP_MANIFEST, DEPENDS_ON_CRYPTO)
+        for name in ("doc/slices/app/app.md",
+                     "doc/slices/crypto/crypto.md"):
+            self.write(name, "# A slice\n")
+        self.commit()
+
+    def test_manifests_the_registry_permits_are_no_finding(self):
+        code, output = self.check()
+
+        self.assertEqual((code, output), (EXIT_OK, "no findings\n"))
+
+    def test_a_manifest_naming_a_slice_it_has_no_edge_to_refuses(self):
+        self.write(CRYPTO_MANIFEST, '[package]\nname = "crypto"\n\n'
+                                    '[dependencies]\n'
+                                    'app = { path = "../app" }\n')
+
+        code, output = self.check()
+
+        self.assertEqual(code, EXIT_FINDINGS, output)
+        self.assertIn(f"{CRYPTO_MANIFEST}:5: imports "
+                      f"core/crates/app/src/lib.rs", output)
+
+    def test_usage_lists_the_manifest_under_the_via_it_went_through(self):
+        code, output = self.run_command("arch", "usage")
+        lines = output.splitlines()
+        via = next(number for number, line in enumerate(lines)
+                   if line.startswith(f"    {CRYPTO_ROOT} "))
+
+        self.assertEqual(code, EXIT_OK)
+        self.assertEqual(lines[via].split()[-1], "1")
+        self.assertEqual(lines[via + 1], f"      {APP_MANIFEST}")
 
 
 class CommandTest(unittest.TestCase):

@@ -49,7 +49,7 @@ frontend/lib/notes/domain/label_service.dart:5: imports frontend/lib/sync/domain
 | `ports`    | a `via` or an `import` naming nothing that exists, a `via` naming a path the target slice does not own, a `from` that is not a path the slice owns |
 | `children` | a child depending on a slice its parent may not            |
 | `docs`     | a `doc` path the working tree has not got                  |
-| `imports`  | an import under a source root crossing a boundary `may_depend_on` does not permit and no `approved_exception` covers |
+| `imports`  | an import or a Cargo dependency under a source root crossing a boundary `may_depend_on` does not permit and no `approved_exception` covers |
 | `unused`   | an `approved_exceptions` entry no import matches (error), and a `via` or an edge no import goes through (notice) |
 | `traps`    | a `trap:` block that will not parse, has no heading above it, carries no `binds` or an undeclared key, binds a glob matching no file in the working tree, or sits in a markdown file outside the scanned roots |
 
@@ -83,12 +83,12 @@ broken line is never two findings.
 
 ### What the import scan reads
 
-Every `.dart` file under `frontend/lib` and every `.kt` file under
-`backend/src/main` that the working tree holds, in whichever slice owns
-it. Language
-follows the file extension rather than a registry field, so a third
-component in either language is one `registries:` block in the schema
-and no code change.
+Every `.dart` file under `frontend/lib`, every `.kt` file under
+`backend/src/main` and every `Cargo.toml` under a Rust component's
+source roots that the working tree holds, in whichever slice owns it.
+Language follows the file name rather than a registry field, so a third
+component in any of these languages is one `registries:` block in the
+schema and no code change.
 
 ```text
 dart    a line beginning `import '…'`. Relative against the importing
@@ -98,10 +98,31 @@ dart    a line beginning `import '…'`. Relative against the importing
         a dependency and not a crossing
 kotlin  a line beginning `import …`, resolved the way a `via` written
         as a class is. A wildcard names its package rather than a class
+cargo   a `Cargo.toml`, read with `tomllib`. Each `path` or
+        `workspace = true` dependency in `[dependencies]`,
+        `[build-dependencies]` or either under `[target.'<cfg>']`,
+        optional or not, reaches the depended-on crate's root file: its
+        `[lib] path`, else `src/lib.rs`. `workspace = true` resolves
+        through the workspace root — `package.workspace`, else the
+        nearest listed ancestor `Cargo.toml` declaring `[workspace]` —
+        which may lie outside every source root. A version, `git` or
+        registry dependency names nothing here
 ```
 
 An import inside its own slice is not a crossing and is not recorded:
 `may_depend_on` says nothing about it.
+
+**A Cargo crossing sits at the manifest's line and reaches the crate
+root.** `tomllib` keeps no positions, so the line is found in the text,
+under the table the dependency was counted from; what counts as a
+dependency never is. A crate written in two counted tables is two
+crossings, as two import lines are. Because the crossing reaches the
+crate root, a Rust `via` names that file or a glob covering it
+(`core/crates/keepclone-crypto/src/lib.rs`,
+`core/crates/keepclone-crypto/**`), and an `approved_exceptions` entry
+naming the root with `from:` the manifest covers it. The crate is the
+grain: a `via` naming any other file of a crate is gone through by
+nothing.
 
 ### What it still cannot see
 
@@ -125,6 +146,22 @@ a file written this session is read, and an ignored one never is.
 **The test roots.** Both roots are owned — every file under either
 belongs to exactly one slice — and the dependency rule covers the
 source roots only. The schema says why.
+
+**A dev-dependency.** Neither `[dev-dependencies]` nor its per-target
+form is read, for the reason the test roots are exempt: a test
+constructs the collaborators of what it exercises.
+
+**A `use` line.** No `.rs` file is opened. rustc refuses a crate the
+manifest does not name, so a `use` could add only a dependency declared
+and never referenced — which rustc's `unused_crate_dependencies` lint
+is for — or a port finer than a crate, which would need the module tree
+resolved.
+
+**A manifest Cargo would refuse.** One that will not parse, a
+`workspace = true` with no workspace root to resolve it, a path with no
+manifest or crate root behind it: none contributes a crossing, and the
+scan of every other file goes on. The trace is the edge it carried,
+reported as unused.
 
 ### Why it started clean
 
@@ -251,6 +288,7 @@ bin/cairn_lib/arch/
 ├── traps.py      the markdown walk: fences, headings, and the binding
 ├── ports.py      what a via, an exception and an import statement name
 ├── imports.py    the scan: every import that leaves its own slice
+├── cargo.py      what a Cargo.toml depends on, resolved to crate roots
 ├── checking.py   the rules, each naming the file and what is wrong
 ├── errors.py     ArchError, so the top level reports it like any group
 └── cli.py        add_group(), both handlers, and every rendering
