@@ -104,14 +104,15 @@ def _read(store: Path, directory: Path) -> Rfc | Unreadable:
     """One RFC directory's header, or why it could not be read."""
     meta = directory / META_FILE
     where = meta.relative_to(store).as_posix()
+    name = directory.name
     try:
         header = parse(meta.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return Unreadable(where, f"no {META_FILE}")
+        return Unreadable(where, name, f"no {META_FILE}")
     except (OSError, MalformedDocument) as error:
-        return Unreadable(where, f"cannot be read: {error}")
+        return Unreadable(where, name, f"cannot be read: {error}")
     if not isinstance(header, dict):
-        return Unreadable(where, "does not hold a YAML mapping")
+        return Unreadable(where, name, "does not hold a YAML mapping")
     return _rfc(header, directory, store)
 
 

@@ -416,6 +416,35 @@ bin/roady task accept F060 --sha keepclone@d6c4c3d  # main holds it
 
 ## What does the maintainer owe an answer to?
 
+### `bin/roady rfc new`
+
+**Who** agent (the lead) · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-new)
+
+Allocates the next free RFC id against every working tree and branch of
+the store's repository, writes the header with every key the schema
+declares — empty but the id, the title and `draft` — and the body's
+headings, and commits that directory alone in the store, as roady. An
+RFC nobody committed is one no other worktree sees.
+
+```sh
+bin/roady rfc new --slug keep-deleted-notes \
+    --title "Keep deleted notes for thirty days"
+bin/roady rfc new --slug keep-deleted-notes --title "..." --dry-run
+```
+
+### `bin/roady rfc path <ID>`
+
+**Who** agent · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-path)
+
+The RFC's directory, one line, so it composes into the next command; an
+RFC is referred to by its id, as a task is.
+
+```sh
+bin/roady rfc path RFC003
+```
+
 ### `bin/roady rfc check`
 
 **Who** both · **Reference**

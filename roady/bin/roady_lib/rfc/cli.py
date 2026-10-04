@@ -16,10 +16,18 @@ from typing import Sequence
 
 from ..configuration import Configuration
 from ..exits import EXIT_OK
+from ..task.cli import report_committed, report_nothing_committed
+from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
+from ..task.paths import repository_relative
+from ..task.transition import titled_message
 from .checking import check
+from .errors import RfcError
+from .ids import directories_claiming, rfc_sweep
 from .loading import board_ids, load_rfc_schema, load_rfcs, load_vocabulary
 from .model import ERROR, WARNING, Finding, Records, Vocabulary
+from .new import NEW_STATE, Allocation, allocate, create
 from .schema import RfcSchema
+from .writing import account, commit_rfc, state_command
 
 # Findings are an answer, not a failure, as for ``task check``: 1 stays
 # "could not do the work".
@@ -36,7 +44,112 @@ def add_group(groups) -> None:
                     "rfc section.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    _add_new_command(commands)
+    _add_path_command(commands)
     _add_check_command(commands)
+
+
+def _run_new(arguments) -> int:
+    configuration = arguments.configuration
+    store = configuration.store
+    slug = _validated_slug(arguments.slug)
+    schema = load_rfc_schema(store)
+    swept = rfc_sweep(store, schema.directory, schema.id_prefix)
+    allocation = allocate(swept, schema, slug, arguments.title)
+    if arguments.dry_run:
+        report_allocation(configuration, allocation, dry_run=True)
+        print("next: drop --dry-run to create it")
+        return EXIT_OK
+    create(store, allocation)
+    report_allocation(configuration, allocation, dry_run=False)
+    # Committed here, as task new commits: an RFC nobody committed is
+    # one no other worktree sees.
+    written = commit_rfc(
+        store, allocation.directory,
+        titled_message("create", allocation.rfc_id, arguments.title),
+        configuration.identity)
+    report_write(configuration, allocation.directory, written,
+                 allocation.rfc_id, NEW_STATE)
+    print(f"next: fill them; {state_command(allocation.rfc_id, NEW_STATE)}"
+          f" commits the edits, and roady rfc check reads them")
+    return EXIT_OK
+
+
+def _validated_slug(text: str) -> str:
+    if not is_slug(text):
+        raise RfcError(
+            f"'{text}' is not a slug; lower case words and digits "
+            f"joined by single hyphens, as in keep-deleted-notes")
+    return text
+
+
+def report_allocation(configuration: Configuration,
+                      allocation: Allocation, dry_run: bool) -> None:
+    """The id, what it was chosen against, and the two files."""
+    swept = allocation.sweep
+    refs = swept.counted(BRANCH, REMOTE)
+    trees = swept.counted(WORKING_TREE)
+    print(f"{allocation.rfc_id}: next free; "
+          f"{counted(refs, 'branch', 'branches')} and "
+          f"{counted(trees, 'working tree', 'working trees')} claim "
+          f"{counted(len(swept.claimed_ids), 'id', 'ids')}")
+    verb = "would create " if dry_run else ""
+    named = [f"{verb}{in_store(configuration, file.path)}"
+             for file in allocation.files]
+    width = max(len(name) for name in named)
+    for name, file in zip(named, allocation.files):
+        print(f"  {name.ljust(width)}  {file.summary}")
+
+
+def report_write(configuration: Configuration, directory: str,
+                 written: str | None, rfc_id: str, state: str) -> None:
+    """The commit and its account, or the sentence saying there was
+    none and what is left beside it."""
+    found = account(configuration.store, directory, written, rfc_id,
+                    state)
+    if written is None:
+        report_nothing_committed(configuration,
+                                 f"{rfc_id} is already {state}", found)
+        return
+    report_committed(configuration, written, found)
+
+
+def _run_path(arguments) -> int:
+    configuration = arguments.configuration
+    schema = load_rfc_schema(configuration.store)
+    records = load_rfcs(configuration.store, schema)
+    name = located(records, schema, arguments.id, configuration)
+    print(in_store(configuration, f"{schema.directory}/{name}"))
+    return EXIT_OK
+
+
+def in_store(configuration: Configuration, path: str) -> str:
+    """A path in the store, as this repository names it.
+
+    Through ``repository_relative``, which normalises first: a store
+    declared ``../roadmap`` would otherwise print as ``../roadmap/...``,
+    a path that resolves only from the root.
+    """
+    return repository_relative(configuration.root,
+                               configuration.store / path)
+
+
+def located(records: Records, schema: RfcSchema, rfc_id: str,
+            configuration: Configuration) -> str:
+    """The one directory claiming this id, or the error saying why not.
+
+    Raises:
+        RfcError: no directory claims it, or more than one does.
+    """
+    names = directories_claiming(records.names, schema.id_prefix, rfc_id)
+    where = in_store(configuration, schema.directory)
+    if not names:
+        raise RfcError(f"no RFC with id '{rfc_id}' in {where}")
+    if len(names) > 1:
+        raise RfcError(f"'{rfc_id}' is claimed by {len(names)} "
+                       f"directories in {where}: {', '.join(names)}; "
+                       f"roady rfc check reports it")
+    return names[0]
 
 
 def _run_check(arguments) -> int:
@@ -73,7 +186,7 @@ def report_check(configuration: Configuration, records: Records,
     """One line per finding, then the count; the exit code it means."""
     width = max(len(ERROR), len(WARNING))
     for finding in findings:
-        named = configuration.relative(configuration.store / finding.path)
+        named = in_store(configuration, finding.path)
         print(f"{finding.severity.ljust(width)}  {named}: "
               f"{finding.message}")
     errors = sum(1 for finding in findings if finding.severity == ERROR)
@@ -87,6 +200,39 @@ def report_check(configuration: Configuration, records: Records,
 def counted(count: int, singular: str, plural: str) -> str:
     """A count and its noun, so that "1 tasks" never reaches a user."""
     return f"{count} {singular if count == 1 else plural}"
+
+
+def _add_new_command(commands) -> None:
+    parser = commands.add_parser(
+        "new",
+        help="create an RFC with the next free id, and commit it",
+        description="Allocate the next free RFC id against every working "
+                    "tree and branch of the store's repository, write "
+                    "the header and the body in the shape the schema "
+                    "declares — every key empty but the id, the title "
+                    "and state: draft — and commit the directory in "
+                    "the store.",
+    )
+    parser.add_argument("--slug", required=True,
+                        help="the rest of the directory name, as "
+                             "keep-deleted-notes")
+    parser.add_argument("--title", required=True,
+                        help="the question, in the words of whom it "
+                             "matters to")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the id and the files; write nothing")
+    parser.set_defaults(run=_run_new)
+
+
+def _add_path_command(commands) -> None:
+    parser = commands.add_parser(
+        "path",
+        help="print where an RFC is",
+        description="Print the directory of the RFC with this id, one "
+                    "line and nothing else.",
+    )
+    parser.add_argument("id", help="the RFC id, as RFC001")
+    parser.set_defaults(run=_run_path)
 
 
 def _add_check_command(commands) -> None:

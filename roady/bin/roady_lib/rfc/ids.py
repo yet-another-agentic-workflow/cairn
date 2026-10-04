@@ -51,6 +51,22 @@ def is_rfc_id(text: str, prefix: str) -> bool:
     return re.fullmatch(rf"{re.escape(prefix)}[0-9]+", text) is not None
 
 
+def directories_claiming(names: Sequence[str], prefix: str,
+                         rfc_id: str) -> tuple[str, ...]:
+    """The directory names that claim this id, in any case.
+
+    Args:
+        names: directory names under the RFC directory.
+        prefix: the RFC id prefix.
+        rfc_id: the id asked for; ``rfc1`` finds ``RFC001``.
+    """
+    claim = claimed_by(prefix)
+    wanted = _number(rfc_id.strip().upper(), prefix)
+    return tuple(name for name in names
+                 if wanted is not None and claim(name) is not None
+                 and _number(claim(name), prefix) == wanted)
+
+
 def next_free(claims: Sequence[Claim], prefix: str) -> str:
     """One past the highest RFC number claimed anywhere.
 
@@ -62,11 +78,16 @@ def next_free(claims: Sequence[Claim], prefix: str) -> str:
         The next id, three digits wide; ``<prefix>001`` when nothing is
         claimed.
     """
-    pattern = id_pattern(prefix)
-    numbers = [int(found[2]) for found in
-               (pattern.match(claim.task_id) for claim in claims)
-               if found is not None]
+    numbers = [number for number in
+               (_number(claim.task_id, prefix) for claim in claims)
+               if number is not None]
     return format_id(prefix, max(numbers, default=0) + 1)
+
+
+def _number(rfc_id: str, prefix: str) -> int | None:
+    """The number an id carries, so ``RFC1`` and ``RFC001`` compare."""
+    found = id_pattern(prefix).match(rfc_id)
+    return None if found is None else int(found[2])
 
 
 def rfc_sweep(store: Path, directory: str, prefix: str) -> Sweep:

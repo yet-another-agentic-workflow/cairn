@@ -87,10 +87,12 @@ class Unreadable:
     """An RFC whose header could not be read, and why.
 
     Carried rather than raised, so one broken file is a finding and the
-    others are still checked.
+    others are still checked. ``path`` is the header's, relative to the
+    store; ``name`` its directory's.
     """
 
     path: str
+    name: str
     reason: str
 
 
@@ -106,11 +108,11 @@ class Records:
     unreadable: tuple[Unreadable, ...] = ()
     names: tuple[str, ...] = ()
 
-    def rfc(self, rfc_id: str) -> Rfc | None:
-        """The RFC with this id, in any case, or None."""
-        wanted = rfc_id.strip().upper()
-        return next((rfc for rfc in self.rfcs
-                     if rfc.id.upper() == wanted), None)
+    def named(self, name: str) -> Rfc | Unreadable | None:
+        """What was read from the directory with this name."""
+        found = [rfc for rfc in self.rfcs if rfc.name == name]
+        found += [entry for entry in self.unreadable if entry.name == name]
+        return found[0] if found else None
 
 
 @dataclass(frozen=True)

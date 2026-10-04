@@ -7,6 +7,8 @@ overview above this reference is [the toolbox](../toolbox.md).
 
 | Command                        | Answers                                |
 | ------------------------------ | -------------------------------------- |
+| `roady rfc new`                | "Write down a question, with an id."   |
+| `roady rfc path <ID>`          | "Where is that RFC?"                   |
 | `roady rfc check`              | "Does every RFC hold to the format?"   |
 
 ```sh
@@ -91,6 +93,50 @@ right one, and the warning is what makes it a decision to add it. A
 file that is not there, or a key it does not declare, compares none of
 those words, and `rfc check` says so once on stderr rather than once per
 RFC.
+
+## rfc new
+
+```sh
+bin/roady rfc new --slug keep-deleted-notes \
+    --title "Keep deleted notes for thirty days"
+bin/roady rfc new --slug keep-deleted-notes --title "..." --dry-run
+```
+
+The id is one past the highest RFC number any directory under `rfcs/`
+claims, in every working tree and every branch of the store's
+repository — the sweep `task new` runs, with the RFC pattern. A gap is
+never filled: an id is permanent identity. An RFC directory never
+claims a task id, nor a task directory an RFC id.
+
+The header arrives with every key the schema declares, in its order;
+only `id`, `title` and `state: draft` are filled, and a list is `[]`.
+The body arrives with the title and the schema's headings. A new RFC
+therefore has one warning, no options, until the lead writes them.
+
+The directory is committed in the store, alone, as the store's
+identity, and the command prints what the commit carried and what it
+left, as every roady writer does:
+
+```text
+RFC005: next free; 1 branch and 2 working trees claim 4 ids
+  ../roadmap/rfcs/RFC005-keep-deleted-notes/00-meta.yml  10 fields empty
+  ../roadmap/rfcs/RFC005-keep-deleted-notes/10-body.md   3 sections
+../roadmap: committed 2dec572
+  carried 00-meta.yml, 10-body.md
+  left nothing
+next: fill them; roady rfc state RFC005 draft commits the edits, ...
+```
+
+`--dry-run` prints the id and the files and writes nothing.
+
+## rfc path
+
+```sh
+bin/roady rfc path RFC003
+```
+
+The directory of the RFC with that id, one line. `rfc3` finds `RFC003`.
+No directory claiming it, or two, is an error.
 
 ## rfc check
 
