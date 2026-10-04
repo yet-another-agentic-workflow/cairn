@@ -76,10 +76,16 @@ class Rfc:
     answer: Answer | None = None
     becomes_artifact: tuple[str, ...] = ()
     header: Mapping = field(default_factory=dict)
+    has_body: bool = True
 
     @property
     def option_keys(self) -> tuple[str, ...]:
         return tuple(option.key for option in self.options)
+
+    @property
+    def blocked(self) -> tuple[str, ...]:
+        """The tasks it blocks, each once, in the order first named."""
+        return tuple(dict.fromkeys(self.blocks))
 
 
 @dataclass(frozen=True)

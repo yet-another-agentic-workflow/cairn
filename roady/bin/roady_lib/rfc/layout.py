@@ -53,7 +53,7 @@ def render(rfc: Rfc, errors: Sequence[Finding] = ()) -> str:
 def counts(rfc: Rfc) -> str:
     """``blocks N tasks · M related records``; no id in it."""
     related = len(dict.fromkeys((*rfc.tasks, *rfc.related)))
-    return (f"blocks {counted(len(rfc.blocks), 'task', 'tasks')} · "
+    return (f"blocks {counted(len(rfc.blocked), 'task', 'tasks')} · "
             f"{counted(related, 'related record', 'related records')}")
 
 

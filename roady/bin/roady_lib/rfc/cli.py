@@ -33,7 +33,7 @@ from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
 from ..task.paths import repository_relative
 from ..task.transition import titled_message
 from . import flow
-from .checking import check, errors_of
+from .checking import check, errors_in
 from .errors import RfcError
 from .layout import render
 from .ids import directories_claiming, rfc_sweep
@@ -48,7 +48,7 @@ from .model import (
     Vocabulary,
 )
 from .new import NEW_STATE, Allocation, allocate, create
-from .schema import META_FILE, RfcSchema
+from .schema import RfcSchema
 from .waiting import waiting
 from .writing import account, commit_rfc, state_command
 
@@ -236,7 +236,7 @@ def _run_waiting(arguments) -> int:
     if not found:
         print("no proposed RFC waits for a human reviewer")
         return EXIT_OK
-    blocked = [f"blocks {counted(len(rfc.blocks), 'task', 'tasks')}"
+    blocked = [f"blocks {counted(len(rfc.blocked), 'task', 'tasks')}"
                for rfc in found]
     id_width = max(len(rfc.id) for rfc in found)
     blocked_width = max(len(text) for text in blocked)
@@ -265,9 +265,7 @@ def _run_show(arguments) -> int:
                                     configuration))
     findings = check(records, schema, load_vocabulary(store, schema),
                      board_ids(store))
-    path = f"{rfc.path}/{META_FILE}"
-    print(render(rfc, [finding for finding in errors_of(findings)
-                       if finding.path == path]), end="")
+    print(render(rfc, errors_in(findings, rfc)), end="")
     return EXIT_OK
 
 

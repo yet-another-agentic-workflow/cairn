@@ -186,17 +186,21 @@ therefore has one warning, no options, until the lead writes them.
 
 The directory is committed in the store, alone, as the store's
 identity, and the command prints what the commit carried and what it
-left, as every roady writer does:
+left, as every roady writer does. Run from a checkout whose
+`roady.yml` says `store: ../roadmap`:
 
 ```text
 RFC005: next free; 1 branch and 2 working trees claim 4 ids
-  ../roadmap/rfcs/RFC005-keep-deleted-notes/00-meta.yml  10 fields empty
-  ../roadmap/rfcs/RFC005-keep-deleted-notes/10-body.md   3 sections
-../roadmap: committed 2dec572
+  /home/me/roadmap/rfcs/RFC005-keep-deleted-notes/00-meta.yml  10 fields empty
+  /home/me/roadmap/rfcs/RFC005-keep-deleted-notes/10-body.md   3 sections
+../roadmap: committed aaf3b80
   carried 00-meta.yml, 10-body.md
   left nothing
 next: fill them; roady rfc state RFC005 draft commits the edits, ...
 ```
+
+A file outside the checkout prints absolute, as `task path` prints
+one; the commit line names the store as the task writers' does.
 
 `--dry-run` prints the id and the files and writes nothing.
 
@@ -243,6 +247,9 @@ RFC003 would be accepted with 1 error; it stays proposed
   accepted without an answer
 ```
 
+Only the RFC's own errors count, any file in its directory: another
+RFC's broken header refuses no move of this one.
+
 A move rewrites the one top-level `state:` line — never the whole
 header, which would reflow the reviewers' comments — and commits the
 RFC's directory alone, as roady, printing what it carried and left. The
@@ -272,13 +279,16 @@ warning  rfcs/RFC003-y/00-meta.yml: options holds 5; the schema expects 2 to 4
 | error   | two options with one key; a `recommendation` or `answer.chosen` naming no option |
 | error   | a task id in `tasks` or `blocks` with no directory under `tasks/` |
 | error   | an `id` its directory does not start with; an id two directories claim |
-| error   | `accepted` without an `answer`, or with a `required` reviewer whose verdict is not `accept` |
+| error   | `accepted` without an `answer`, with an empty `answer.chosen`, `rationale` or `date`, or with a `required` reviewer — human or agent — whose verdict is not `accept` |
 | error   | a header that will not parse; the other RFCs are still read    |
+| error   | no `10-body.md` beside the header                              |
 | warning | a signal or a perspective outside the vocabulary               |
 | warning | fewer than 2 or more than 4 options                            |
+| warning | one id named twice in `tasks`, `blocks` or `related`; `show` and `waiting` count it once |
 
 Exit 0 with warnings alone, 2 with any error, 1 when the check could
-not run — no `rfc:` section, a vocabulary file that is not a mapping.
+not run — no `rfc:` section, a vocabulary file that is not a mapping,
+or a key in it that is not a mapping of word to meaning.
 
 The board is read as the directory names under `tasks/`, in every tier.
 A store with no task at all still answers: every task id an RFC names

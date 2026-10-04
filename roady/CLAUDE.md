@@ -83,12 +83,11 @@ in `bin/tests/test_touching.py` and `bin/tests/test_deriving.py`.
 
 `task new`, `task organize`, `task place`, `task ready`, `task start`,
 `task review`, `task accept`, `rfc new` and `rfc state` write. Like
-every command they take
-`--roadmap`, which
-has one meaning everywhere — the store — and replaces nothing else: the
-repository a command works on, and the branch `accept` lands, stay the
-working directory's. It is declared once, by the parser class in
-`cli.py`; a new command gets it from there and must not declare its own.
+every command they take `--roadmap`, which has one meaning everywhere
+— the store — and replaces nothing else: the repository a command
+works on, and the branch `accept` lands, stay the working directory's.
+It is declared once, by the parser class in `cli.py`; a new command
+gets it from there and must not declare its own.
 
 Where the working directory is in no repository the flag is the
 fallback, and there is no working directory's repository to keep. The

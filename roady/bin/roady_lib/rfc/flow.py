@@ -24,7 +24,7 @@ from ..configuration import Identity
 from ..task.fields import set_field
 from ..task.refusal import Refusal
 from ..task.transition import titled_message
-from .checking import check, errors_of
+from .checking import check, errors_in
 from .model import Records, Rfc, Vocabulary
 from .schema import META_FILE, RfcSchema
 from .writing import commit_rfc
@@ -84,9 +84,7 @@ def errors_after(records: Records, rfc: Rfc, state: str,
                    for each in records.rfcs)
     findings = check(replace(records, rfcs=others), schema, vocabulary,
                      board)
-    path = f"{rfc.path}/{META_FILE}"
-    return tuple(finding for finding in errors_of(findings)
-                 if finding.path == path)
+    return errors_in(findings, rfc)
 
 
 def moved_to(rfc: Rfc, state: str) -> Rfc:

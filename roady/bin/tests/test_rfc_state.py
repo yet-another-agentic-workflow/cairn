@@ -144,6 +144,84 @@ class TheRulesRefuseTooTest(unittest.TestCase):
                       "(human) says pending", errors)
 
 
+class ReviewRoundOneTest(unittest.TestCase):
+    """What the first review found the moves did not prove."""
+
+    def proposed(self, **changed) -> Store:
+        store = Store(self, git=True)
+        store.rfc("RFC001", state="proposed", **changed)
+        store.commit("one RFC")
+        return store
+
+    def test_an_answer_of_empty_parts_refuses_accepting(self):
+        store = self.proposed(
+            answer={"chosen": None, "rationale": None, "date": None},
+            reviewers=[reviewer(verdict="accept")])
+        head = store.git("rev-parse", "HEAD")
+
+        code, _, errors = store.run("rfc", "state", "RFC001", "accepted")
+
+        self.assertEqual(2, code)
+        self.assertIn("accepted with an empty answer.chosen", errors)
+        self.assertEqual(head, store.git("rev-parse", "HEAD"))
+
+    def test_an_answer_naming_no_option_refuses_accepting(self):
+        store = self.proposed(answer={**ANSWER, "chosen": "Z"},
+                              reviewers=[reviewer(verdict="accept")])
+
+        code, _, errors = store.run("rfc", "state", "RFC001", "accepted")
+
+        self.assertEqual(2, code)
+        self.assertIn("answer.chosen names option 'Z'", errors)
+
+    def test_a_required_agent_still_pending_refuses_accepting(self):
+        store = self.proposed(
+            answer=ANSWER,
+            reviewers=[reviewer(verdict="accept"),
+                       reviewer("engineering", "agent", "required",
+                                "pending")])
+
+        code, _, errors = store.run("rfc", "state", "RFC001", "accepted")
+
+        self.assertEqual(2, code)
+        self.assertIn("accepted while the required reviewer engineering "
+                      "(agent) says pending", errors)
+
+    def test_another_rfcs_error_does_not_refuse_this_move(self):
+        store = Store(self, git=True)
+        store.rfc("RFC001", state="draft")
+        store.rfc("RFC002", slug="broken", blocks=["F999"])
+        store.commit("one sound RFC, one broken")
+
+        code, output, errors = store.run("rfc", "state", "RFC001",
+                                         "proposed")
+
+        self.assertEqual(0, code, errors)
+        self.assertIn("RFC001: draft -> proposed", output)
+
+    def test_another_rfcs_staged_and_dirty_files_stay_out(self):
+        store = Store(self, git=True)
+        store.rfc("RFC001", state="draft")
+        other = store.rfc("RFC002", slug="other", state="draft")
+        store.commit("two RFCs")
+        (other / "10-body.md").write_text("# Staged\n", encoding="utf-8")
+        store.git("add", "--", str(other / "10-body.md"))
+        (other / "00-meta.yml").write_text(
+            (other / "00-meta.yml").read_text(encoding="utf-8")
+            + "# dirty\n", encoding="utf-8")
+
+        code, _, errors = store.run("rfc", "state", "RFC001", "proposed")
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual(["rfcs/RFC001-a-question/00-meta.yml"],
+                         store.git("show", "--name-only", "--format=",
+                                   "HEAD").splitlines())
+        self.assertEqual("rfcs/RFC002-other/10-body.md",
+                         store.git("diff", "--cached", "--name-only"))
+        self.assertEqual("rfcs/RFC002-other/00-meta.yml",
+                         store.git("diff", "--name-only"))
+
+
 class TheWriteTest(unittest.TestCase):
 
     def setUp(self):

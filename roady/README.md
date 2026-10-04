@@ -318,9 +318,9 @@ Each copy holds only what its own tool uses.
 
 `roadmap next` returns `2` when it has nothing to recommend, `task
 check` and `rfc check` when they found an error, and `task accept`,
-`task place` and `rfc state` when a precondition refuses. All of them are answers rather than failures,
-which is why none is `1` — a script could not otherwise tell "not
-acceptable yet" from "git is missing".
+`task place` and `rfc state` when a precondition refuses. All of them
+are answers rather than failures, which is why none is `1` — a script
+could not otherwise tell "not acceptable yet" from "git is missing".
 
 The launcher's own failures are not answers: a `2` that uv returns
 comes with a stderr line beginning `error:`, which roady prints only

@@ -32,7 +32,7 @@ from .model import (
     Unreadable,
     Vocabulary,
 )
-from .schema import META_FILE, RfcSchema, rfc_schema
+from .schema import BODY_FILE, META_FILE, RfcSchema, rfc_schema
 
 
 def load_rfc_schema(store: Path) -> RfcSchema:
@@ -85,9 +85,16 @@ def load_vocabulary(store: Path, schema: RfcSchema) -> Vocabulary:
     if not path.is_file():
         return Vocabulary(source, present=False)
     document = _vocabulary_document(path)
-    words = {key: frozenset(str(word) for word in document[key])
-             for key in schema.vocabularies
-             if isinstance(document.get(key), dict)}
+    words = {}
+    for key in schema.vocabularies:
+        if key not in document:
+            continue
+        declared = document[key] or {}
+        if not isinstance(declared, dict):
+            raise RfcError(
+                f"{path}: {key} is not a mapping of word to what it "
+                f"means, as 'hard-to-undo: going back costs more'")
+        words[key] = frozenset(str(word) for word in declared)
     return Vocabulary(source, present=True, words=words)
 
 
@@ -136,6 +143,7 @@ def _rfc(header: dict, directory: Path, store: Path) -> Rfc:
         answer=_answer(header.get("answer")),
         becomes_artifact=_texts(header.get("becomes_artifact")),
         header=header,
+        has_body=(directory / BODY_FILE).is_file(),
     )
 
 

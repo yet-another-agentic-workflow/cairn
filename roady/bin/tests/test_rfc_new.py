@@ -179,6 +179,46 @@ class WritingTest(unittest.TestCase):
         self.assertIn("not a slug", errors)
 
 
+class ReviewRoundOneTest(unittest.TestCase):
+    """What the first review found the writer did not prove."""
+
+    def test_another_rfcs_staged_and_dirty_files_stay_out(self):
+        store = Store(self, git=True)
+        other = store.rfc("RFC001", slug="other")
+        store.commit("one RFC")
+        (other / "10-body.md").write_text("# Staged\n", encoding="utf-8")
+        store.git("add", "--", str(other / "10-body.md"))
+        (other / "00-meta.yml").write_text(
+            (other / "00-meta.yml").read_text(encoding="utf-8")
+            + "# dirty\n", encoding="utf-8")
+
+        code, _, errors = new(store)
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual(["rfcs/RFC002-a-question/00-meta.yml",
+                          "rfcs/RFC002-a-question/10-body.md"],
+                         store.git("show", "--name-only", "--format=",
+                                   "HEAD").splitlines())
+        self.assertEqual("rfcs/RFC001-other/10-body.md",
+                         store.git("diff", "--cached", "--name-only"))
+        self.assertEqual("rfcs/RFC001-other/00-meta.yml",
+                         store.git("diff", "--name-only"))
+
+    def test_a_title_needing_quoting_reads_back_unchanged(self):
+        store = Store(self, git=True)
+        title = 'Keep notes: "all" of them # really, \\ and \'this\''
+
+        code, _, errors = store.run("rfc", "new", "--slug", "quoted",
+                                    "--title", title)
+
+        self.assertEqual(0, code, errors)
+        header = parse((store.rfcs / "RFC001-quoted" / "00-meta.yml")
+                       .read_text(encoding="utf-8"))
+        self.assertEqual(title, header["title"])
+        _, shown, _ = store.run("rfc", "show", "RFC001")
+        self.assertTrue(shown.startswith(f"RFC001  {title}\n"), shown)
+
+
 class PathTest(unittest.TestCase):
 
     def test_path_prints_the_directory_from_the_store(self):

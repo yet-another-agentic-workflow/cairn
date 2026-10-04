@@ -127,6 +127,22 @@ class TheLayoutTest(unittest.TestCase):
 
 class NeedsAttentionTest(unittest.TestCase):
 
+    def test_accepted_with_a_human_and_an_agent_needs_no_attention(self):
+        store = Store(self)
+        store.rfc("RFC001", state="accepted", answer=ANSWER,
+                  reviewers=[reviewer(verdict="accept"),
+                             reviewer("engineering", "agent", "optional",
+                                      "accept")])
+
+        self.assertNotIn("Needs attention", show(store))
+
+    def test_proposed_with_only_agents_needs_no_attention(self):
+        store = Store(self)
+        store.rfc("RFC001", reviewers=[
+            reviewer("engineering", "agent", "required", "accept")])
+
+        self.assertNotIn("Needs attention", show(store))
+
     def test_accepted_with_only_agents_says_so_between_the_tables(self):
         code, output, _ = run_in(PROJECT, "rfc", "show", "RFC002")
 

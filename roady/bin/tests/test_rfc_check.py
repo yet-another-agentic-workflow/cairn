@@ -335,6 +335,64 @@ class TheHeaderTest(unittest.TestCase):
         self.assertEqual(([], []), findings_in(store))
 
 
+class ReviewRoundOneTest(unittest.TestCase):
+    """The rules the first review found missing or unproven."""
+
+    def test_accepted_with_an_answer_of_empty_parts_is_an_error(self):
+        store = Store(self)
+        store.rfc("RFC001", state="accepted",
+                  answer={"chosen": None, "rationale": None,
+                          "date": None},
+                  reviewers=[reviewer(verdict="accept")])
+
+        errors, _ = findings_in(store)
+
+        self.assertEqual(["accepted with an empty answer.chosen",
+                          "accepted with an empty answer.rationale",
+                          "accepted with an empty answer.date"], errors)
+
+    def test_an_id_named_twice_warns_and_is_counted_once(self):
+        store = Store(self)
+        store.rfc("RFC001", blocks=["F001", "F002", "F001"],
+                  related=["P001", "P001"])
+
+        code, output, _ = store.run("rfc", "check")
+        _, shown, _ = store.run("rfc", "show", "RFC001")
+        _, waiting, _ = store.run("rfc", "waiting")
+
+        self.assertEqual(0, code, output)
+        self.assertIn("blocks names F001 2 times", output)
+        self.assertIn("related names P001 2 times", output)
+        self.assertIn("blocks 2 tasks", shown)
+        self.assertIn("RFC001  blocks 2 tasks", waiting)
+
+    def test_a_missing_body_is_an_error(self):
+        store = Store(self)
+        directory = store.rfc("RFC001")
+        (directory / "10-body.md").unlink()
+
+        code, output, _ = store.run("rfc", "check")
+
+        self.assertEqual(2, code)
+        self.assertIn("RFC001-a-question/10-body.md: 10-body.md is "
+                      "missing; the schema requires it", output)
+
+    def test_a_vocabulary_key_holding_a_list_is_malformed(self):
+        store = Store(self, vocabulary=False)
+        (store.rfcs / "vocabulary.yml").write_text(
+            "signals:\n  users-affected: people notice\n"
+            "perspectives:\n  - maintainer\n  - user\n",
+            encoding="utf-8")
+        store.rfc("RFC001")
+
+        code, output, errors = store.run("rfc", "check")
+
+        self.assertEqual(1, code, output)
+        self.assertIn("perspectives is not a mapping of word to what it "
+                      "means", errors)
+        self.assertNotIn("declares no perspectives", errors)
+
+
 class UnreadableTest(unittest.TestCase):
 
     def test_an_unreadable_header_is_a_finding_and_others_are_checked(

@@ -34,6 +34,7 @@ from typing import Iterator
 
 from .ids import claimed_by, is_rfc_id
 from .model import (
+    Answer,
     ERROR,
     WARNING,
     Finding,
@@ -41,7 +42,7 @@ from .model import (
     Rfc,
     Vocabulary,
 )
-from .schema import META_FILE, Field, RfcSchema, Structure
+from .schema import BODY_FILE, META_FILE, Field, RfcSchema, Structure
 
 # The values whose meaning is a rule. The sets they belong to are the
 # schema's; these are the ones this module has to understand.
@@ -54,6 +55,10 @@ ACCEPT = "accept"
 DATE_TYPE = "date"
 TASK_ID_TYPE = "task_id"
 OPTION_KEY_TYPE = "option_key"
+
+# A type naming a record by id — task_id, record_id — ends in this; a
+# list of them names each record once.
+_ID_SUFFIX = "_id"
 
 # The header key naming the RFC, which its directory has to start with.
 ID_FIELD = "id"
@@ -104,6 +109,7 @@ def check_rfc(rfc: Rfc, schema: RfcSchema, vocabulary: Vocabulary,
                        f"{rfc.path}/{META_FILE}",
                        frozenset(key for key in rfc.option_keys if key))
     return (*_identity(rfc, context),
+            *_body(rfc),
             *_structure(rfc.header, schema.header, "", context),
             *_duplicate_keys(rfc, context),
             *_acceptance(rfc, context))
@@ -112,6 +118,17 @@ def check_rfc(rfc: Rfc, schema: RfcSchema, vocabulary: Vocabulary,
 def errors_of(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
     return tuple(finding for finding in findings
                  if finding.severity == ERROR)
+
+
+def errors_in(findings: tuple[Finding, ...],
+              rfc: Rfc) -> tuple[Finding, ...]:
+    """The error findings in this RFC's directory, any file of it.
+
+    Another RFC's errors are not in it: one broken RFC refuses no move
+    of another, and shows in no other RFC's layout.
+    """
+    return tuple(finding for finding in errors_of(findings)
+                 if finding.path.startswith(f"{rfc.path}/"))
 
 
 def accepted_without_human(rfc: Rfc) -> bool:
@@ -133,6 +150,13 @@ def _identity(rfc: Rfc, context: _Context) -> Iterator[Finding]:
     elif claimed_by(prefix)(rfc.name) != rfc.id:
         yield _error(context, f"id {rfc.id} does not match its "
                               f"directory {rfc.name}")
+
+
+def _body(rfc: Rfc) -> Iterator[Finding]:
+    """The schema requires the prose file beside the header."""
+    if not rfc.has_body:
+        yield Finding(f"{rfc.path}/{BODY_FILE}", ERROR,
+                      f"{BODY_FILE} is missing; the schema requires it")
 
 
 def _claimed_twice(records: Records,
@@ -182,8 +206,21 @@ def _field(field: Field, value, where: str,
         yield _error(context, f"{where} is not a list")
         return
     yield from _bounds(field, len(value), where, context)
+    yield from _repeated_ids(field, value, where, context)
     for index, item in enumerate(value, start=1):
         yield from _value(field, item, f"{where}[{index}]", context)
+
+
+def _repeated_ids(field: Field, values: list, where: str,
+                  context: _Context) -> Iterator[Finding]:
+    """An id named twice in one list is a slip, counted once."""
+    if not field.element_type.endswith(_ID_SUFFIX):
+        return
+    texts = [str(value).strip() for value in values
+             if isinstance(value, (str, int))]
+    for text in sorted({text for text in texts if texts.count(text) > 1}):
+        yield _warning(context, f"{where} names {text} "
+                                f"{texts.count(text)} times")
 
 
 def _bounds(field: Field, count: int, where: str,
@@ -275,17 +312,33 @@ def _duplicate_keys(rfc: Rfc, context: _Context) -> Iterator[Finding]:
 
 
 def _acceptance(rfc: Rfc, context: _Context) -> Iterator[Finding]:
-    """accepted needs an answer and every required reviewer's accept."""
+    """accepted needs a whole answer and every required reviewer's accept.
+
+    A whole answer is one with nothing empty in it: an answer whose keys
+    are all there and hold nothing would otherwise pass, and the layout
+    would mark no option chosen. That ``chosen`` names an option of this
+    RFC is the ``option_key`` rule's, in any state.
+    """
     if rfc.state != ACCEPTED:
         return
     if rfc.answer is None:
         yield _error(context, "accepted without an answer")
+    else:
+        for name, value in _answer_parts(rfc.answer):
+            if not value:
+                yield _error(context, f"accepted with an empty "
+                                      f"answer.{name}")
     for reviewer in rfc.reviewers:
         if reviewer.role == REQUIRED and reviewer.verdict != ACCEPT:
             yield _error(context,
                          f"accepted while the required reviewer "
                          f"{reviewer.perspective} ({reviewer.kind}) says "
                          f"{reviewer.verdict or 'nothing'}")
+
+
+def _answer_parts(answer: Answer) -> tuple[tuple[str, str], ...]:
+    return (("chosen", answer.chosen), ("rationale", answer.rationale),
+            ("date", answer.date))
 
 
 def _is_date(value) -> bool:
