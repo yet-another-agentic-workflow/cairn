@@ -11,6 +11,10 @@ re-emitted whole and the lines around it are left as they were. The
 file is then read back, and a header whose values differ from the
 planned one anywhere but the filled row is never written.
 
+Nothing a row held is dropped: a verdict already in the row moves into
+its ``history`` before the new one is written. Only ``rfc verdict``
+reaches that case; ``rfc review`` fills pending rows alone.
+
 ``refusals`` and ``reviewed`` decide and touch nothing; ``perform`` is
 the one writer.
 """
@@ -25,7 +29,14 @@ from pathlib import Path
 from ..configuration import Identity
 from ..documents import Block, MalformedDocument, emit, parse
 from ..task.refusal import Refusal
-from .checking import PENDING, RECORDED_BY, REVIEWER_STRUCTURE
+from .checking import (
+    ACCEPT,
+    HISTORY,
+    OPTION,
+    PENDING,
+    RECORDED_BY,
+    REVIEWER_STRUCTURE,
+)
 from .errors import RfcError
 from .flow import errors_as
 from .loading import reviewer_of
@@ -40,6 +51,10 @@ REVIEWABLE = ("draft", "proposed")
 REVIEWERS_FIELD = "reviewers"
 _VERDICT_FIELD = "verdict"
 
+# What one verdict is, and what moves into the history when the row is
+# answered again.
+_VERDICT_KEYS = (_VERDICT_FIELD, OPTION, "date", "comment", RECORDED_BY)
+
 # The block's first line: the key at column zero, then a value or none.
 _BLOCK_KEY = re.compile(rf"^{REVIEWERS_FIELD}:(\s|$)")
 
@@ -48,7 +63,7 @@ _BLOCK_KEY = re.compile(rf"^{REVIEWERS_FIELD}:(\s|$)")
 class Verdict:
     """One verdict for one row. ``directory`` is store-relative; ``row``
     the position of the row it fills, or None when none can be.
-    ``recorded_by`` is written only when it is not empty.
+    ``recorded_by`` and ``option`` are written only when not empty.
     """
 
     rfc_id: str
@@ -61,6 +76,7 @@ class Verdict:
     day: date
     row: int | None
     recorded_by: str = ""
+    option: str = ""
 
 
 def refusals(records: Records, rfc: Rfc, verdict: Verdict,
@@ -74,6 +90,7 @@ def refusals(records: Records, rfc: Rfc, verdict: Verdict,
     """
     refused = (_verdict_refusal(verdict, schema)
                or _comment_refusal(verdict)
+               or _option_refusal(rfc, verdict)
                or _state_refusal(rfc)
                or _shape_refusal(rfc)
                or row_refusal)
@@ -106,16 +123,28 @@ def reviewed(rfc: Rfc, verdict: Verdict) -> Rfc:
 def filled_rows(header: dict, verdict: Verdict) -> list:
     """The header's reviewer rows, the one written filled.
 
-    A filled row keeps its keys in their order; ``date``, ``comment``
-    and ``recorded_by`` are added after them when it had none.
+    The row keeps every key that is not a verdict's. A verdict it held
+    already moves into its ``history``, oldest first: nothing recorded
+    in a row is dropped by the next one.
     """
     rows = list(header[REVIEWERS_FIELD])
-    filled = {**rows[verdict.row],
-              _VERDICT_FIELD: verdict.verdict,
-              "date": verdict.day,
-              "comment": Block(f"{verdict.comment}\n")}
+    row = rows[verdict.row]
+    history = list(row.get(HISTORY) or [])
+    earlier = {key: row[key] for key in _VERDICT_KEYS
+               if row.get(key) is not None}
+    if str(earlier.get(_VERDICT_FIELD, PENDING)) != PENDING:
+        history.append(earlier)
+    filled = {key: value for key, value in row.items()
+              if key not in (*_VERDICT_KEYS, HISTORY)}
+    filled[_VERDICT_FIELD] = verdict.verdict
+    if verdict.option:
+        filled[OPTION] = verdict.option
+    filled["date"] = verdict.day
+    filled["comment"] = Block(f"{verdict.comment}\n")
     if verdict.recorded_by:
         filled[RECORDED_BY] = verdict.recorded_by
+    if history:
+        filled[HISTORY] = history
     rows[verdict.row] = filled
     return rows
 
@@ -189,6 +218,19 @@ def _comment_refusal(verdict: Verdict) -> Refusal | None:
         return None
     return Refusal("a verdict needs a comment",
                    ("name the answer that decided it",))
+
+
+def _option_refusal(rfc: Rfc, verdict: Verdict) -> Refusal | None:
+    """An option is named by an accept only, and is one of the RFC's."""
+    if not verdict.option:
+        return None
+    if verdict.verdict != ACCEPT:
+        return Refusal(f"only an accept names an option; "
+                       f"{verdict.verdict} names none")
+    if verdict.option in rfc.option_keys:
+        return None
+    return Refusal(f"{rfc.id} has no option '{verdict.option}'",
+                   (f"its options: {', '.join(rfc.option_keys) or 'none'}",))
 
 
 def _state_refusal(rfc: Rfc) -> Refusal | None:

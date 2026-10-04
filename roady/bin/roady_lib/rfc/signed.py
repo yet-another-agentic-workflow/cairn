@@ -2,9 +2,15 @@
 
 ``human`` in a reviewer row is a trace, not a lock: an agent may write
 a maintainer's verdict once the maintainer said yes to the row read
-back to them. This is the list that keeps that honest — every human
-row holding a verdict, across every RFC, with who recorded it — so the
-maintainer can read in one place what stands in their name.
+back to them. This is the list that keeps that honest — every verdict
+in a human row, the current one and every earlier one its history
+keeps, across every RFC, with who recorded it — so the maintainer can
+read in one place what stands in their name. Every verdict ever
+recorded stays: a re-answer keeps the earlier one.
+
+The option shown is the one the human's own accept named, never one
+taken from the answer: an answer is the lead's, and could choose an
+option the human did not.
 
 Nothing here reads or prints.
 """
@@ -15,42 +21,53 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from ..roadmap.model import natural_key
-from .checking import ACCEPT, ACCEPTED, HUMAN, PENDING
-from .model import Rfc
+from .checking import HUMAN, PENDING
+from .model import Earlier, Reviewer, Rfc
 
 
 @dataclass(frozen=True)
 class Signed:
-    """One verdict in a human's name. ``chosen`` is the answer's option
-    when the human accepted an RFC that is accepted, else empty."""
+    """One verdict in a human's name. ``earlier`` when a later verdict
+    on the same row replaced it."""
 
     date: str
     rfc_id: str
     title: str
     perspective: str
     verdict: str
-    chosen: str
+    option: str
     recorded_by: str
+    earlier: bool = False
 
 
 def signed(rfcs: Sequence[Rfc]) -> tuple[Signed, ...]:
-    """Every human row with a verdict, newest first, then by RFC id.
+    """Every human verdict, current and earlier, newest first.
 
-    A row with no date sorts last: it cannot say when it was given.
+    On one date the current verdict comes before the earlier ones, and
+    RFCs come in id order. A verdict with no date sorts last: it cannot
+    say when it was given.
     """
-    found = [_signed(rfc, reviewer) for rfc in rfcs
-             for reviewer in rfc.reviewers
-             if reviewer.kind == HUMAN and reviewer.verdict
-             and reviewer.verdict != PENDING]
-    by_id = sorted(found, key=lambda entry: natural_key(entry.rfc_id))
-    return tuple(sorted(by_id, key=lambda entry: entry.date,
+    found = [entry for rfc in sorted(rfcs, key=lambda rfc:
+                                     natural_key(rfc.id))
+             for reviewer in rfc.reviewers if reviewer.kind == HUMAN
+             for entry in _entries(rfc, reviewer)]
+    return tuple(sorted(found, key=lambda entry: entry.date,
                         reverse=True))
 
 
-def _signed(rfc: Rfc, reviewer) -> Signed:
-    chosen = ""
-    if (rfc.state == ACCEPTED and reviewer.verdict == ACCEPT
-            and rfc.answer is not None):
-        chosen = rfc.answer.chosen
-    return Signed(reviewer.date, rfc.id, rfc.title, reviewer.perspective,
-                  reviewer.verdict, chosen, reviewer.recorded_by)
+def _entries(rfc: Rfc, reviewer: Reviewer) -> list[Signed]:
+    """The row's current verdict, then its earlier ones, newest first."""
+    entries = []
+    if reviewer.verdict and reviewer.verdict != PENDING:
+        entries.append(_signed(rfc, reviewer.perspective, reviewer,
+                               earlier=False))
+    entries.extend(_signed(rfc, reviewer.perspective, earlier,
+                           earlier=True)
+                   for earlier in reversed(reviewer.history))
+    return entries
+
+
+def _signed(rfc: Rfc, perspective: str, said: Reviewer | Earlier,
+            earlier: bool) -> Signed:
+    return Signed(said.date, rfc.id, rfc.title, perspective, said.verdict,
+                  said.option, said.recorded_by, earlier)

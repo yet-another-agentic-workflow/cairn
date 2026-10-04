@@ -37,7 +37,15 @@ from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
 from ..task.paths import repository_relative
 from ..task.transition import titled_message
 from . import flow, review, rows, verdict
-from .checking import check, errors_in
+from .checking import (
+    HUMAN,
+    OPTION,
+    PENDING,
+    RECORDED_BY,
+    check,
+    declares,
+    errors_in,
+)
 from .errors import RfcError
 from .layout import render
 from .ids import directories_claiming, rfc_sweep
@@ -67,6 +75,13 @@ EXIT_FINDINGS = 2
 CHANGED = "changed"
 UNCHANGED = "unchanged"
 
+# What ``rfc signed`` marks a verdict a later one replaced with.
+EARLIER = "earlier"
+
+# One sentence, said in the same words wherever a verdict in a human's
+# name is described: help, reference, toolbox, README.
+KEPT = "Every verdict ever recorded stays: a re-answer keeps the earlier one."
+
 
 def add_group(groups) -> None:
     """Register this group and its commands on the top-level parser."""
@@ -74,13 +89,17 @@ def add_group(groups) -> None:
         "rfc",
         help="questions for the maintainer: one record each, its state, "
              "and who it waits for",
-        description="Create an RFC with a free id, move it along the "
-                    "flow the store's schema declares, read every RFC "
-                    "against that schema, list the proposed RFCs a "
-                    "human has not answered, show one in the layout a "
-                    "maintainer reads, write an agent's review into "
-                    "its pending row, and count how often a review "
-                    "changed the outcome.",
+        description="Create an RFC with a free id (new), move it along "
+                    "the flow the store's schema declares (state), read "
+                    "every RFC against that schema (check), list the "
+                    "proposed RFCs a human has not answered (waiting), "
+                    "show one in the layout a maintainer reads (show), "
+                    "print where a perspective's file is (perspective), "
+                    "write an agent's review into its pending row "
+                    "(review), count how often a review changed the "
+                    "outcome (outcomes), write a verdict in a human's "
+                    "name (verdict), and list every verdict recorded in "
+                    "a human's name (signed).",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _add_new_command(commands)
@@ -303,7 +322,8 @@ def _run_review(arguments) -> int:
     rfc = readable(records, located(records, schema, arguments.id,
                                     configuration))
     planned = review.plan(rfc, arguments.perspective, arguments.verdict,
-                          arguments.comment, date.today())
+                          arguments.comment, date.today(),
+                          arguments.option or "")
     refused = rows.refusals(records, rfc, planned,
                             review.row_refusal(rfc, arguments.perspective),
                             schema, load_vocabulary(store, schema),
@@ -325,7 +345,7 @@ def _run_verdict(arguments) -> int:
                                     configuration))
     planned = verdict.plan(rfc, arguments.perspective, arguments.verdict,
                            arguments.comment, arguments.recorded_by,
-                           date.today())
+                           date.today(), arguments.option or "")
     refused = rows.refusals(records, rfc, planned,
                             verdict.row_refusal(rfc, planned), schema,
                             load_vocabulary(store, schema),
@@ -339,11 +359,15 @@ def _run_verdict(arguments) -> int:
 def write_verdict(configuration: Configuration, rfc: Rfc,
                   planned: rows.Verdict, message: str) -> int:
     """Say the row, write it, and report the commit."""
-    previous = rfc.reviewers[planned.row].verdict
-    recorded = (f", recorded by {planned.recorded_by}"
+    before = rfc.reviewers[planned.row]
+    previous = " ".join(filter(None, (before.verdict, before.option)))
+    given = " ".join(filter(None, (planned.verdict, planned.option)))
+    recorded = (f", recorded by \"{planned.recorded_by}\""
                 if planned.recorded_by else "")
     print(f"{planned.rfc_id}: {planned.perspective} ({planned.kind}) "
-          f"{previous} -> {planned.verdict}{recorded}")
+          f"{previous} -> {given}{recorded}")
+    if before.verdict != PENDING and planned.kind == HUMAN:
+        print(f"  {previous} {before.date} is kept in the row's history")
     store = repository_relative(configuration.root, configuration.store)
     print(f"  git -C {store} commit -- {planned.directory}")
     written = rows.perform(configuration.store, planned, message,
@@ -359,21 +383,30 @@ def _run_signed(arguments) -> int:
     schema = load_rfc_schema(store)
     records = load_rfcs(store, schema)
     report_unreadable(records)
+    report_untraced(schema)
     found = signed(records.rfcs)
     if not found:
         print("no verdict is recorded in a human's name")
         return EXIT_OK
     lines = [(entry.date or "(no date)", entry.rfc_id, entry.title,
-              entry.perspective, entry.verdict,
-              f"chose {entry.chosen}" if entry.chosen else "",
+              entry.perspective,
+              " ".join(filter(None, (entry.verdict, entry.option))),
+              EARLIER if entry.earlier else "",
               f"recorded by {entry.recorded_by or '(not said)'}")
              for entry in found]
+    print_columns(lines)
+    return EXIT_OK
+
+
+def print_columns(lines: Sequence[tuple[str, ...]]) -> None:
+    """Aligned columns; one empty on every line is left out, and the
+    last runs to the end of its line."""
     widths = [max(len(line[column]) for line in lines)
               for column in range(len(lines[0]) - 1)]
     for line in lines:
-        cells = [cell.ljust(width) for cell, width in zip(line, widths)]
+        cells = [cell.ljust(width) for cell, width in zip(line, widths)
+                 if width]
         print("  ".join([*cells, line[-1]]))
-    return EXIT_OK
 
 
 def _run_outcomes(arguments) -> int:
@@ -402,8 +435,29 @@ def _run_check(arguments) -> int:
     records = load_rfcs(store, schema)
     vocabulary = load_vocabulary(store, schema)
     report_vocabulary(vocabulary, schema)
+    report_untraced(schema)
     findings = check(records, schema, vocabulary, board_ids(store))
     return report_check(configuration, records, findings)
+
+
+def report_untraced(schema: RfcSchema) -> None:
+    """Say once, on stderr, which human-verdict rules are not checked.
+
+    The rules about who recorded a human's verdict and which option a
+    human accepted hold where the schema's reviewer declares their key;
+    a store whose format predates them is not asked, and is told so.
+    """
+    missing = [key for key in (RECORDED_BY, OPTION)
+               if not declares(schema, key)]
+    if not missing:
+        return
+    unchecked = {RECORDED_BY: "who recorded a human's verdict",
+                 OPTION: "the option a human's accept names"}
+    print(f"note: schema.yml's rfc reviewer declares no "
+          f"{' and no '.join(missing)}; "
+          f"{' and '.join(unchecked[key] for key in missing)} "
+          f"{'is' if len(missing) == 1 else 'are'} not checked",
+          file=sys.stderr)
 
 
 def report_vocabulary(vocabulary: Vocabulary, schema: RfcSchema) -> None:
@@ -571,6 +625,9 @@ def _add_review_command(commands) -> None:
     parser.add_argument("--comment", required=True,
                         help="the answer that decided the verdict, in a "
                              "sentence or two")
+    parser.add_argument("--option",
+                        help="with accept only, and optional: the option "
+                             "the accept accepts, by its key")
     parser.set_defaults(run=_run_review)
 
 
@@ -593,11 +650,14 @@ def _add_verdict_command(commands) -> None:
         help="write a verdict in a human's name into their row, and "
              "commit",
         description="Fill the one human reviewer row of this "
-                    "perspective with the verdict, the comment, today's "
-                    "date and who recorded it, and commit the RFC's "
-                    "directory in the store under a subject saying the "
-                    "verdict was recorded in a human's name and by "
-                    "whom. An agent's row, an RFC that is not draft or "
+                    "perspective with the verdict, the option an accept "
+                    "accepts, the comment, today's date and who "
+                    "recorded it, and commit the RFC's directory in the "
+                    "store under a subject saying the verdict was "
+                    "recorded in a human's name and by whom. "
+                    f"{KEPT} An agent's row, an accept naming no "
+                    "option, an option on questions or reject, an "
+                    "empty --recorded-by, an RFC that is not draft or "
                     "proposed, and a write after which the RFC would "
                     "have an error finding are refused, exit 2, and "
                     "nothing is written.",
@@ -609,6 +669,9 @@ def _add_verdict_command(commands) -> None:
                         help="questions, accept or reject")
     parser.add_argument("--comment", required=True,
                         help="the human's words, as they said yes to them")
+    parser.add_argument("--option",
+                        help="required with accept, refused otherwise: "
+                             "the option the human accepts, by its key")
     parser.add_argument("--recorded-by", required=True,
                         help="who writes the row: maintainer, or lead")
     parser.set_defaults(run=_run_verdict)
@@ -618,10 +681,12 @@ def _add_signed_command(commands) -> None:
     parser = commands.add_parser(
         "signed",
         help="list every verdict recorded in a human's name",
-        description="One line per human reviewer row holding a verdict, "
-                    "across every RFC, newest first: the date, the RFC "
-                    "id and title, the perspective, the verdict, the "
-                    "chosen option when the human accepted an accepted "
-                    "RFC, and who recorded it. Writes nothing.",
+        description="One line per verdict in a human reviewer row, the "
+                    "current one and every earlier one, across every "
+                    "RFC, newest first: the date, the RFC id and title, "
+                    "the perspective, the verdict with the option the "
+                    "human's accept named, 'earlier' on a verdict a "
+                    f"later one replaced, and who recorded it. {KEPT} "
+                    "Writes nothing.",
     )
     parser.set_defaults(run=_run_signed)

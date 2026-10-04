@@ -25,6 +25,7 @@ from ..task.tiers import TASKS_DIRECTORY
 from .errors import RfcError
 from .model import (
     Answer,
+    Earlier,
     Option,
     Records,
     Reviewer,
@@ -163,7 +164,18 @@ def reviewer_of(entry: dict) -> Reviewer:
                     verdict=_text(entry.get("verdict")),
                     comment=_text(entry.get("comment")),
                     date=_text(entry.get("date")),
-                    recorded_by=_text(entry.get("recorded_by")))
+                    recorded_by=_text(entry.get("recorded_by")),
+                    option=_text(entry.get("option")),
+                    history=tuple(_earlier(earlier) for earlier
+                                  in _mappings(entry.get("history"))))
+
+
+def _earlier(entry: dict) -> Earlier:
+    return Earlier(verdict=_text(entry.get("verdict")),
+                   option=_text(entry.get("option")),
+                   comment=_text(entry.get("comment")),
+                   date=_text(entry.get("date")),
+                   recorded_by=_text(entry.get("recorded_by")))
 
 
 def _answer(value) -> Answer | None:

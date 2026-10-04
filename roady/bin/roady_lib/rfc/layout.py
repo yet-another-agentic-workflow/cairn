@@ -72,18 +72,37 @@ def _head(rfc: Rfc) -> list[str]:
 
 def _reviewers(reviewers: Sequence[Reviewer]) -> list[str]:
     rows = [(f"{reviewer.perspective} ({reviewer.kind})", reviewer.role,
-             _verdict(reviewer), reviewer.comment)
+             " ".join(filter(None, (reviewer.verdict, reviewer.option,
+                                    reviewer.date))),
+             _said(reviewer))
             for reviewer in reviewers]
     return ["Reviewers", *(_table(rows) or [f"{_INDENT}{NOTHING}"])]
 
 
-def _verdict(reviewer: Reviewer) -> str:
-    """The verdict and its date; for a human's, who recorded it."""
-    said = " ".join(filter(None, (reviewer.verdict, reviewer.date)))
+def _said(reviewer: Reviewer) -> str:
+    """The last column: for a human's verdict who recorded it, then the
+    comment, then how many earlier verdicts the row keeps.
+
+    Who recorded it is quoted, so where a name with a comma in it ends
+    is plain, and it sits in the column that may run long rather than
+    widening the verdict's.
+    """
+    lines = []
     if (reviewer.kind == HUMAN and reviewer.verdict != PENDING
             and reviewer.recorded_by):
-        said = f"{said}, recorded by {reviewer.recorded_by}"
-    return said
+        lines.append(f"recorded by {_quoted(reviewer.recorded_by)}")
+    if reviewer.comment:
+        lines.append(reviewer.comment)
+    if reviewer.history:
+        count = counted(len(reviewer.history), "earlier verdict",
+                        "earlier verdicts")
+        lines.append(f"{count}; roady rfc signed lists every one")
+    return "\n".join(lines)
+
+
+def _quoted(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 def _attention(rfc: Rfc, errors: Sequence[Finding]) -> list[str]:

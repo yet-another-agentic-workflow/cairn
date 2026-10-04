@@ -12,7 +12,9 @@ soft     a signal or a perspective outside the vocabulary;
          fewer options than the schema's floor, or more than its
          ceiling                                             -> warning
 across   accepted needs an answer and every required
-         reviewer's accept                                   -> error
+         reviewer's accept, and chooses the option each
+         required human accepted; a human's verdict, current
+         or earlier, says who recorded it                    -> error
 ```
 
 The closed sets, the keys, the types and the bounds are read from the
@@ -53,9 +55,12 @@ REQUIRED = "required"
 ACCEPT = "accept"
 PENDING = "pending"
 
-# The reviewer structure, and its key naming who wrote a row.
+# The reviewer structure; the keys naming who wrote a row, the option
+# an accept accepts, and the verdicts the row held before.
 REVIEWER_STRUCTURE = "reviewer"
 RECORDED_BY = "recorded_by"
+OPTION = "option"
+HISTORY = "history"
 
 # The declared types whose meaning is a rule.
 DATE_TYPE = "date"
@@ -119,7 +124,8 @@ def check_rfc(rfc: Rfc, schema: RfcSchema, vocabulary: Vocabulary,
             *_structure(rfc.header, schema.header, "", context),
             *_duplicate_keys(rfc, context),
             *_untraced_humans(rfc, context),
-            *_acceptance(rfc, context))
+            *_acceptance(rfc, context),
+            *_accepted_options(rfc, context))
 
 
 def errors_of(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
@@ -326,20 +332,62 @@ def _untraced_humans(rfc: Rfc, context: _Context) -> Iterator[Finding]:
     against a forged one. Only where the schema declares the key: a
     store whose format has no ``recorded_by`` could not satisfy it.
     """
-    reviewer = context.schema.structures.get(REVIEWER_STRUCTURE)
-    if reviewer is None or reviewer.field(RECORDED_BY) is None:
+    if not declares(context.schema, RECORDED_BY):
         return
     rows = rfc.header.get("reviewers")
     for index, row in enumerate(rows if isinstance(rows, list) else [],
                                 start=1):
         if not isinstance(row, dict) or str(row.get("kind")) != HUMAN:
             continue
-        verdict = _scalar(row.get("verdict"))
-        if verdict and verdict != PENDING and not _scalar(
-                row.get(RECORDED_BY)):
-            yield _error(context, f"reviewers[{index}] is a human's "
-                                  f"{verdict} with no {RECORDED_BY}; "
-                                  f"say who wrote it")
+        where = f"reviewers[{index}]"
+        yield from _untraced(row, where, context)
+        history = row.get(HISTORY)
+        for number, entry in enumerate(
+                history if isinstance(history, list) else [], start=1):
+            if isinstance(entry, dict):
+                yield from _untraced(entry, f"{where}.{HISTORY}[{number}]",
+                                     context)
+
+
+def declares(schema: RfcSchema, key: str) -> bool:
+    """Does the schema's reviewer declare this key?
+
+    The rules about who recorded a verdict and which option it accepts
+    hold only where it does: a store whose format has no such key could
+    not satisfy them.
+    """
+    reviewer = schema.structures.get(REVIEWER_STRUCTURE)
+    return reviewer is not None and reviewer.field(key) is not None
+
+
+def _untraced(row: dict, where: str,
+              context: _Context) -> Iterator[Finding]:
+    verdict = _scalar(row.get("verdict"))
+    if verdict and verdict != PENDING and not _scalar(row.get(RECORDED_BY)):
+        yield _error(context, f"{where} is a human's {verdict} with no "
+                              f"{RECORDED_BY}; say who wrote it")
+
+
+def _accepted_options(rfc: Rfc, context: _Context) -> Iterator[Finding]:
+    """accepted chooses the option every required human accepted.
+
+    A human's accept names the option it accepts, so an answer choosing
+    another one would put a choice in their name they never made.
+    """
+    if (rfc.state != ACCEPTED or rfc.answer is None
+            or not rfc.answer.chosen
+            or not declares(context.schema, OPTION)):
+        return
+    for reviewer in rfc.reviewers:
+        if (reviewer.kind == HUMAN and reviewer.role == REQUIRED
+                and reviewer.verdict == ACCEPT
+                and reviewer.option != rfc.answer.chosen):
+            accepted = (f"accepted {reviewer.option}" if reviewer.option
+                        else "named no option")
+            yield _error(context,
+                         f"answer.chosen is {rfc.answer.chosen}, but the "
+                         f"required reviewer {reviewer.perspective} "
+                         f"(human) {accepted}")
 
 
 def _scalar(value) -> str:

@@ -23,7 +23,9 @@ stop.
 
 ## For each pending agent row, one at a time
 
-1. `roady rfc perspective <name>` prints that perspective's file. Read it.
+1. `roady rfc perspective <name>` prints the path of that perspective's
+   file. Read the file at that path. If the command refuses, report its
+   message and stop this perspective; record no verdict for it.
 2. In `10-body.md`, under `# Reviews`, add the heading
    `### <name> (agent) <today as YYYY-MM-DD>`. Under it, answer every
    question in the perspective file: one numbered answer per question,

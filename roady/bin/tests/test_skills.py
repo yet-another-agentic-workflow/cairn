@@ -350,6 +350,14 @@ class TheReviewSkillTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, self.text)
 
+    def test_it_says_perspective_prints_a_path_and_what_a_refusal_means(
+            self):
+        said = " ".join(self.text.split())
+
+        self.assertIn("prints the path of that perspective's file", said)
+        self.assertIn("If the command refuses, report its message and "
+                      "stop this perspective", said)
+
     def test_it_forbids_a_humans_row(self):
         self.assertIn("Write or change a row whose `kind` is `human`.",
                       self.text)

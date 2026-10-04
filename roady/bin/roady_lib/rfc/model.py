@@ -32,12 +32,25 @@ class Option:
 
 
 @dataclass(frozen=True)
+class Earlier:
+    """A verdict a row held before its current one."""
+
+    verdict: str
+    option: str = ""
+    comment: str = ""
+    date: str = ""
+    recorded_by: str = ""
+
+
+@dataclass(frozen=True)
 class Reviewer:
     """One perspective's verdict, and who gave it.
 
     ``recorded_by`` is who wrote the row, which for a human's verdict
     is often not the human: nothing proves a person wrote a line, so
-    the row says who did.
+    the row says who did. ``option`` is the option an accept accepts.
+    ``history`` holds the verdicts the row held before, oldest first:
+    nothing recorded in a human's name is dropped.
     """
 
     perspective: str
@@ -47,6 +60,8 @@ class Reviewer:
     comment: str = ""
     date: str = ""
     recorded_by: str = ""
+    option: str = ""
+    history: tuple[Earlier, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -136,12 +136,19 @@ def rfc_schema(schema: dict) -> RfcSchema:
 
 def _structures(section: dict,
                 header: Structure) -> dict[str, Structure]:
-    """Every structure a header field names by its type."""
+    """Every structure a field names by its type, at any depth.
+
+    A reviewer's ``history`` holds structures of its own, so the
+    structures a structure's fields name are read too.
+    """
     found = {}
-    for field in header.fields:
-        name = field.element_type
-        if isinstance(section.get(name), dict):
-            found[name] = _structure(name, section[name], (name,))
+    waiting = list(header.fields)
+    while waiting:
+        name = waiting.pop(0).element_type
+        if name in found or not isinstance(section.get(name), dict):
+            continue
+        found[name] = _structure(name, section[name], (name,))
+        waiting.extend(found[name].fields)
     return found
 
 

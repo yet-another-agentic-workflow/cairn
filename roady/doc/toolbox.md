@@ -568,15 +568,17 @@ bin/roady rfc outcomes
 **Reference** [`doc/rfc.md`](reference/rfc.md#rfc-verdict)
 
 Writes a verdict in a human's name into that human's reviewer row —
-the verdict, their words, the date and who recorded it — and commits
-the RFC's directory alone under a subject saying the verdict was
-recorded in a human's name and by whom. The lead reads the exact row
-back to the maintainer and runs this only after their yes. It refuses
-an agent's row, as `rfc review` refuses a human's.
+the verdict, the option an accept accepts, their words, the date and
+who recorded it — and commits the RFC's directory alone under a
+subject saying the verdict was recorded in a human's name and by whom.
+Every verdict ever recorded stays: a re-answer keeps the earlier one.
+The lead reads the exact row back to the maintainer and runs this only
+after their yes. It refuses an agent's row, as `rfc review` refuses a
+human's.
 
 ```sh
 bin/roady rfc verdict RFC003 --perspective maintainer --verdict accept \
-    --comment "Six colours, as recommended." --recorded-by lead
+    --option A --comment "Six colours, as recommended." --recorded-by lead
 ```
 
 ### `bin/roady rfc signed`
@@ -585,10 +587,11 @@ bin/roady rfc verdict RFC003 --perspective maintainer --verdict accept \
 [`doc/rfc.md`](reference/rfc.md#rfc-signed)
 
 Everything recorded in a human's name, across every RFC, newest first:
-the date, the RFC, the perspective, the verdict, the option chosen when
-the human accepted an accepted RFC, and who recorded it. Nothing proves
-a person wrote a row, so this is where the maintainer reads what stands
-in their name. Writes nothing.
+the date, the RFC, the perspective, the verdict with the option the
+human's accept named, `earlier` on one a later verdict replaced, and
+who recorded it. Every verdict ever recorded stays: a re-answer keeps
+the earlier one. Nothing proves a person wrote a row, so this is where
+the maintainer reads what stands in their name. Writes nothing.
 
 ```sh
 bin/roady rfc signed

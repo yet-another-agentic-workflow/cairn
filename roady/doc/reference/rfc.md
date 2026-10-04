@@ -84,11 +84,18 @@ reviewers:
   - perspective: user
     kind: human
     role: optional
-    verdict: questions
+    verdict: accept
+    option: A                 # the option an accept accepts
     date: 2026-10-04
     comment: |
-      Who sees a deleted note?
+      Thirty days is enough.
     recorded_by: lead         # who wrote the row; a human's verdict needs it
+    history:                  # the verdicts it held before, oldest first
+    - verdict: questions
+      date: 2026-10-02
+      comment: |
+        Who sees a deleted note?
+      recorded_by: lead
 answer:                       # chosen, rationale, date once answered
 becomes_artifact: []
 ```
@@ -252,7 +259,7 @@ Options
 | Part            | What it holds                                            |
 | --------------- | -------------------------------------------------------- |
 | head            | id and title; why; the state, how many tasks it blocks, how many distinct ids `tasks` and `related` name — counts, never ids |
-| Reviewers       | `<perspective> (<kind>)`, role, verdict and its date — on a human's verdict followed by `, recorded by <who>` — then the comment; every line of a comment kept, under the column it started in |
+| Reviewers       | `<perspective> (<kind>)`, role, the verdict with the option an accept named and its date, then a last column: on a human's verdict `recorded by "<who>"`, quoted so a name with a comma in it ends plainly; the comment, every line kept under the column it started in; and, on a row that holds earlier verdicts, how many — `rfc signed` lists them |
 | Needs attention | only when something does: `accepted` with no human among the reviewers, and each error `rfc check` finds in this RFC. Warnings are not shown |
 | Options         | the key, marked `(rec)` and `(chosen)`; the summary; gains and costs under it. `why_not` is in the header, not here |
 
@@ -376,7 +383,8 @@ warning  rfcs/RFC003-y/00-meta.yml: options holds 5; the schema expects 2 to 4
 | error   | a task id in `tasks` or `blocks` with no directory under `tasks/` |
 | error   | an `id` its directory does not start with; an id two directories claim |
 | error   | `accepted` without an `answer`, with an empty `answer.chosen`, `rationale` or `date`, or with a `required` reviewer — human or agent — whose verdict is not `accept` |
-| error   | a `kind: human` row with a verdict other than `pending` and no `recorded_by` — only where the schema declares `recorded_by` |
+| error   | a `kind: human` row, or an entry of its `history`, with a verdict other than `pending` and no `recorded_by` — only where the schema declares `recorded_by` |
+| error   | `accepted` with an `answer.chosen` that is not the `option` of every `required` human accept — only where the schema declares `option`; a reviewer's `option` naming no option of the RFC |
 | error   | a header that will not parse; the other RFCs are still read    |
 | error   | no `10-body.md` beside the header                              |
 | warning | a signal or a perspective outside the vocabulary               |
@@ -425,7 +433,9 @@ bin/roady rfc review RFC003 --perspective user --verdict questions \
 Fills the one pending agent row of that perspective: the verdict, the
 comment and today's date. The comment is written as a YAML block (`|`),
 so quotation marks, colons and line breaks read back as given; it names
-the answer that decided the verdict. The command commits the RFC's
+the answer that decided the verdict. An accept may name the option it
+accepts with `--option <key>`; for an agent it is optional. The command
+commits the RFC's
 directory alone, as roady — the reviewer's entry in `10-body.md` rides
 in the same commit — and prints what it carried and left:
 
@@ -447,6 +457,7 @@ It refuses, exit 2, and writes nothing when:
 | the RFC is not `draft` or `proposed` | an answered or closed question is not reviewed |
 | the verdict is `pending` or outside the set | a review gives `questions`, `accept` or `reject` |
 | the comment is empty       | the comment is what a reader of `rfc show` sees |
+| `--option` on `questions` or `reject`, or naming no option of the RFC | only an accept names an option |
 | the RFC would have an error finding after the write | the checker's errors are the one rule set, as for `rfc state` |
 
 The verdict needs more than a one-line edit, so the `reviewers:` block
@@ -499,29 +510,51 @@ a person's name. It does not prove the person typed it: nothing in a
 file can, and the maintainer wants an agent to phrase a verdict for
 them. What it guarantees is that a verdict claimed for a human is never
 silent. The lead reads the exact row back to the maintainer and writes
-it only after their yes; the row says who wrote it, in `recorded_by`,
-and `rfc check` makes a human's verdict without one an error; the
-commit's subject says the verdict was recorded in a human's name and by
-whom; and `rfc signed` lists every verdict standing in a human's name,
-so the maintainer can read them in one place. It guards against
-overclaiming, not against forgery: anyone who can commit to the store
-can write any row.
+it only after their yes. The row says who wrote it, in `recorded_by`;
+a human's accept names the option it accepts, in `option`, and an
+accepted RFC must choose that option, so an answer cannot put a choice
+in a human's name they did not make. Every verdict ever recorded stays:
+a re-answer keeps the earlier one. The commit's subject says the
+verdict was recorded in a human's name and by whom, and `rfc signed`
+lists every verdict standing in a human's name, so the maintainer can
+read them in one place. It guards against overclaiming, not against
+forgery: anyone who can commit to the store can write any row.
+
+The checks hold where the store's schema declares the key. `rfc check`
+makes a human's verdict without `recorded_by` an error, and an accepted
+RFC whose answer is not the option a required human accepted, only
+where the schema's `reviewer:` declares `recorded_by` and `option`. A
+store whose schema predates them is not asked — it could not write the
+keys without an unknown-key error — and `rfc check` and `rfc signed`
+say so once on stderr:
+
+```text
+note: schema.yml's rfc reviewer declares no recorded_by and no option; who recorded a human's verdict and the option a human's accept names are not checked
+```
+
+In such a store `rfc verdict` refuses: the row it would write carries
+`recorded_by`, which that schema does not declare.
 
 ## rfc verdict
 
 ```sh
 bin/roady rfc verdict RFC003 --perspective maintainer --verdict accept \
-    --comment "Six colours, as recommended." --recorded-by lead
+    --option A --comment "Six colours, as recommended." --recorded-by lead
+bin/roady rfc verdict RFC003 --perspective maintainer \
+    --verdict questions --comment "Which six?" --recorded-by maintainer
 ```
 
 Fills the one `kind: human` row of that perspective: the verdict, the
-human's words, today's date and who recorded it. The words are written
-as a YAML block, so quotation marks, colons, a `#` and several lines
-read back as they were said. The RFC's directory is committed alone,
-as roady, under a subject naming in whose name and by whom:
+option an accept accepts, the human's words, today's date and who
+recorded it. An accept needs `--option`, one of the RFC's option keys;
+`questions` and `reject` take none. The words are written as a YAML
+block, so quotation marks, colons, a `#` and several lines read back as
+they were said. The RFC's directory is committed alone, as roady, under
+a subject naming in whose name and by whom:
 
 ```text
-RFC003: maintainer (human) pending -> accept, recorded by lead
+RFC003: maintainer (human) questions -> accept A, recorded by "lead"
+  questions 2026-10-02 is kept in the row's history
   git -C ../roadmap commit -- rfcs/RFC003-colour-a-note
 ../roadmap: committed 4c1d0e2
   carried 00-meta.yml
@@ -532,13 +565,37 @@ RFC003: maintainer (human) pending -> accept, recorded by lead
 chore(roadmap): record maintainer verdict on RFC003 in a human's name, by lead
 ```
 
-A human's row may already hold a verdict — a maintainer who asked
-`questions` answers again once the RFC is proposed again — and it is
-replaced; git keeps the earlier words. It refuses, exit 2, and writes
-nothing on an agent's row (`rfc review` writes those), no human row of
-that perspective or two of them, an empty `--recorded-by` or comment, a
-verdict of `pending` or outside the set, an RFC that is not `draft` or
-`proposed`, and a write after which the RFC would have an error. The
+Every verdict ever recorded stays: a re-answer keeps the earlier one. A
+human's row may already hold a verdict — a maintainer who asked
+`questions` answers again once the RFC is proposed again — and the
+verdict it held (`verdict`, `option`, `comment`, `date`, `recorded_by`)
+moves into the row's `history:` list, oldest first, before the new one
+is written:
+
+```yaml
+  - perspective: maintainer
+    kind: human
+    role: required
+    verdict: accept
+    option: A
+    date: 2026-10-04
+    comment: |
+      Six colours, as recommended.
+    recorded_by: lead
+    history:
+    - verdict: questions
+      date: 2026-10-02
+      comment: |
+        Which six?
+      recorded_by: maintainer
+```
+
+It refuses, exit 2, and writes nothing on: an agent's row (`rfc review`
+writes those); no human row of that perspective, or two of them; an
+empty `--recorded-by` or comment; an accept with no `--option`, an
+option on `questions` or `reject`, or an option the RFC does not have;
+a verdict of `pending` or outside the set; an RFC that is not `draft`
+or `proposed`; and a write after which the RFC would have an error. The
 `reviewers:` block is rewritten as `rfc review` rewrites it, and read
 back before anything is written.
 
@@ -548,18 +605,24 @@ back before anything is written.
 bin/roady rfc signed
 ```
 
-Every verdict standing in a human's name, across every RFC, newest
-first, one line each:
+Every verdict standing in a human's name, across every RFC — the
+current one of each human row and every earlier one its `history`
+keeps — newest first, one line each. Every verdict ever recorded
+stays: a re-answer keeps the earlier one.
 
 ```text
-2026-10-03  RFC002  Sort the note list by title  maintainer  accept     chose A  recorded by lead
-2026-10-01  RFC004  Share a note by link         maintainer  questions           recorded by maintainer
+2026-10-04  RFC003  Let a user colour a note  maintainer  accept A              recorded by lead
+2026-10-02  RFC003  Let a user colour a note  maintainer  questions  earlier    recorded by maintainer
+2026-10-01  RFC004  Share a note by link      maintainer  questions             recorded by lead
 ```
 
 The columns are the date, the RFC's id and title, the perspective, the
-verdict, the option the answer chose when the human accepted an RFC
-that is accepted, and who recorded it — `(not said)` for a row
-written before `recorded_by` existed, which `rfc check` reports. A
+verdict with the option the human's own accept named — never one taken
+from the answer, which is the lead's — `earlier` on a verdict a later
+one on the same row replaced, and who recorded it: `(not said)` for a
+row written before `recorded_by` existed, which `rfc check` reports
+where the schema declares the key. A column empty on every line is left
+out. On one date the current verdict comes before the earlier ones. A
 human row still `pending` is not listed, nor is any agent's. Nothing
 listed prints `no verdict is recorded in a human's name`. It writes
 nothing and exits 0.

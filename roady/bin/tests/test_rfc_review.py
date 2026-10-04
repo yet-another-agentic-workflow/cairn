@@ -91,6 +91,29 @@ class FillsOnePendingRowTest(unittest.TestCase):
         self.assertEqual(reviewer("user", "human", "optional"), human)
         self.assertEqual("reject", agent["verdict"])
 
+    def test_an_agents_accept_may_name_its_option(self):
+        store = reviewed_store(self)
+
+        code, output, errors = store.run(
+            "rfc", "review", "RFC001", "--perspective", "user",
+            "--verdict", "accept", "--option", "B", "--comment", "Fine.")
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual("B", rows(store)[1]["option"])
+        self.assertIn("pending -> accept B", output)
+
+    def test_an_option_on_a_reject_is_refused(self):
+        store = reviewed_store(self)
+        before = files(store)
+
+        code, _, errors = store.run(
+            "rfc", "review", "RFC001", "--perspective", "user",
+            "--verdict", "reject", "--option", "A", "--comment", "No.")
+
+        self.assertEqual(2, code)
+        self.assertIn("only an accept names an option", errors)
+        self.assertEqual(before, files(store))
+
     def test_a_draft_is_reviewed_too(self):
         store = reviewed_store(self, state="draft")
 

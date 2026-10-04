@@ -29,12 +29,16 @@ from .rows import Verdict, rows_of
 
 
 def plan(rfc: Rfc, perspective: str, verdict: str, comment: str,
-         day: date) -> Verdict:
-    """The review, and the one row it would fill. Nothing is written."""
+         day: date, option: str = "") -> Verdict:
+    """The review, and the one row it would fill. Nothing is written.
+
+    ``option`` is optional for an agent: the option its accept accepts.
+    """
     pending = _pending_rows(rfc, perspective)
     row = pending[0] if len(pending) == 1 else None
     return Verdict(rfc.id, rfc.title, rfc.path, perspective, AGENT,
-                   verdict, comment.strip(), day, row)
+                   verdict, comment.strip(), day, row,
+                   option=option.strip())
 
 
 def row_refusal(rfc: Rfc, perspective: str) -> Refusal | None:

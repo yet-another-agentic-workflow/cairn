@@ -661,6 +661,59 @@ rfc:
           one with a verdict and no `recorded_by` is an error. `roady
           rfc verdict` writes it. An agent's row does not need it.
 
+      option:
+        type: option_key
+        description: >
+          The option an accept accepts, by its key. A human's accept
+          names one, `roady rfc verdict` requires it, and an accepted
+          RFC's `answer.chosen` must be the option of every required
+          human accept. `questions` and `reject` name none.
+
+      history:
+        type: list<earlier_verdict>
+        description: >
+          The verdicts this row held before its current one, oldest
+          first, each an `earlier_verdict:` below. Every verdict ever
+          recorded stays: a re-answer keeps the earlier one. `roady rfc
+          verdict` moves the current verdict here when it writes a new
+          one.
+
+  earlier_verdict:
+
+    required_fields:
+
+      verdict:
+        type: enum
+        allowed:
+          - questions
+          - accept
+          - reject
+        description: >
+          The verdict the row held.
+
+    optional_fields:
+
+      option:
+        type: option_key
+        description: >
+          The option that accept accepted.
+
+      date:
+        type: date
+        description: >
+          When it was given, YYYY-MM-DD.
+
+      comment:
+        type: string
+        description: >
+          The words that came with it, as they were.
+
+      recorded_by:
+        type: string
+        description: >
+          Who wrote it; a human's earlier verdict needs it as the
+          current one does.
+
   answer:
 
     required_fields:

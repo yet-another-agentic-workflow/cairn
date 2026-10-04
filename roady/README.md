@@ -322,10 +322,16 @@ check` and `rfc check` when they found an error, and `task accept`,
 `task place`, `rfc state`, `rfc review` and `rfc verdict` when a
 precondition refuses — `rfc review` on a human's row, a row already
 filled, a perspective with no pending agent row, an RFC that is not a
-draft or proposed, an empty comment, or a verdict outside the set;
-`rfc verdict` on an agent's row and the same others. All of them
+draft or proposed, an empty comment, a verdict outside the set, or an
+`--option` on anything but an accept or naming no option of the RFC;
+`rfc verdict` on an agent's row, an empty `--recorded-by`, an accept
+with no `--option`, and the same others. All of them
 are answers rather than failures, which is why none is `1` — a script
 could not otherwise tell "not acceptable yet" from "git is missing".
+
+`rfc verdict` writes into a human's row and never drops what the row
+held. Every verdict ever recorded stays: a re-answer keeps the earlier
+one. It moves into the row's `history`, and `rfc signed` lists them all.
 
 The launcher's own failures are not answers: a `2` that uv returns
 comes with a stderr line beginning `error:`, which roady prints only
