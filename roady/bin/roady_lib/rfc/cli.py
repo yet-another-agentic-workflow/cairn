@@ -25,8 +25,9 @@ from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
 from ..task.paths import repository_relative
 from ..task.transition import titled_message
 from . import flow
-from .checking import check
+from .checking import check, errors_of
 from .errors import RfcError
+from .layout import render
 from .ids import directories_claiming, rfc_sweep
 from .loading import board_ids, load_rfc_schema, load_rfcs, load_vocabulary
 from .model import (
@@ -39,7 +40,8 @@ from .model import (
     Vocabulary,
 )
 from .new import NEW_STATE, Allocation, allocate, create
-from .schema import RfcSchema
+from .schema import META_FILE, RfcSchema
+from .waiting import waiting
 from .writing import account, commit_rfc, state_command
 
 # Findings are an answer, not a failure, as for ``task check``: 1 stays
@@ -60,6 +62,8 @@ def add_group(groups) -> None:
     _add_new_command(commands)
     _add_path_command(commands)
     _add_check_command(commands)
+    _add_waiting_command(commands)
+    _add_show_command(commands)
     _add_state_command(commands)
 
 
@@ -211,6 +215,51 @@ def report_move(configuration: Configuration, move: flow.Move) -> None:
     print(f"  git -C {store} commit -- {move.directory}")
 
 
+def _run_waiting(arguments) -> int:
+    """The proposed RFCs a human has not answered, one line each."""
+    store = arguments.configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    report_unreadable(records)
+    found = waiting(records.rfcs)
+    if not found:
+        print("no proposed RFC waits for a human reviewer")
+        return EXIT_OK
+    blocked = [f"blocks {counted(len(rfc.blocks), 'task', 'tasks')}"
+               for rfc in found]
+    id_width = max(len(rfc.id) for rfc in found)
+    blocked_width = max(len(text) for text in blocked)
+    for rfc, text in zip(found, blocked):
+        print(f"{rfc.id.ljust(id_width)}  {text.ljust(blocked_width)}  "
+              f"{rfc.title}")
+    return EXIT_OK
+
+
+def report_unreadable(records: Records) -> None:
+    """A list computed over the readable headers says what it skipped."""
+    if records.unreadable:
+        count = counted(len(records.unreadable), "RFC header",
+                        "RFC headers")
+        print(f"warning: {count} could not be read and are not listed; "
+              f"roady rfc check names them", file=sys.stderr)
+
+
+def _run_show(arguments) -> int:
+    """One RFC in the layout a maintainer reads."""
+    configuration = arguments.configuration
+    store = configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    rfc = readable(records, located(records, schema, arguments.id,
+                                    configuration))
+    findings = check(records, schema, load_vocabulary(store, schema),
+                     board_ids(store))
+    path = f"{rfc.path}/{META_FILE}"
+    print(render(rfc, [finding for finding in errors_of(findings)
+                       if finding.path == path]), end="")
+    return EXIT_OK
+
+
 def _run_check(arguments) -> int:
     configuration = arguments.configuration
     store = configuration.store
@@ -307,6 +356,31 @@ def _add_check_command(commands) -> None:
                     "or more than 4 options are warnings.",
     )
     parser.set_defaults(run=_run_check)
+
+
+def _add_waiting_command(commands) -> None:
+    parser = commands.add_parser(
+        "waiting",
+        help="list the proposed RFCs a human reviewer has not answered",
+        description="One line per proposed RFC with a human reviewer "
+                    "whose verdict is pending, in id order: the id, "
+                    "how many tasks it blocks, the title.",
+    )
+    parser.set_defaults(run=_run_waiting)
+
+
+def _add_show_command(commands) -> None:
+    parser = commands.add_parser(
+        "show",
+        help="print one RFC in the layout a maintainer reads",
+        description="Print one RFC in a fixed order: title, why, the "
+                    "state and the counts of blocked tasks and related "
+                    "records, the reviewers, what needs attention when "
+                    "anything does, and the options with the "
+                    "recommendation marked.",
+    )
+    parser.add_argument("id", help="the RFC id, as RFC001")
+    parser.set_defaults(run=_run_show)
 
 
 def _add_state_command(commands) -> None:

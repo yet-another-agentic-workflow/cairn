@@ -7,6 +7,8 @@ overview above this reference is [the toolbox](../toolbox.md).
 
 | Command                        | Answers                                |
 | ------------------------------ | -------------------------------------- |
+| `roady rfc waiting`            | "What waits for me?"                   |
+| `roady rfc show <ID>`          | "What is this question, in a minute?"  |
 | `roady rfc new`                | "Write down a question, with an id."   |
 | `roady rfc path <ID>`          | "Where is that RFC?"                   |
 | `roady rfc state <ID> <state>` | "Move it along the flow, and commit."  |
@@ -94,6 +96,68 @@ right one, and the warning is what makes it a decision to add it. A
 file that is not there, or a key it does not declare, compares none of
 those words, and `rfc check` says so once on stderr rather than once per
 RFC.
+
+## rfc waiting
+
+```sh
+bin/roady rfc waiting
+```
+
+The maintainer's list: every `proposed` RFC with a reviewer of kind
+`human` whose verdict is `pending`, in id order, one line each:
+
+```text
+RFC001  blocks 2 tasks  Keep deleted notes for thirty days
+RFC006  blocks 1 task   Export notes as plain text
+```
+
+A draft is not on it, nor an RFC with no human reviewer, nor one whose
+human answered — `questions` included: the RFC is then the lead's to
+rework, and back on the list once it is proposed again. Nothing waiting
+prints `no proposed RFC waits for a human reviewer` and exits 0. A
+header that cannot be read is left out and counted on stderr.
+
+## rfc show
+
+```sh
+bin/roady rfc show RFC001
+```
+
+One RFC, in an order that never changes, so a reader with little time
+knows where to look:
+
+```text
+RFC002  Sort the note list by title
+why     The list is in creation order, and a user looking for a note reads all of it.
+accepted · blocks 1 task · 0 related records
+
+Reviewers
+  engineering (agent)  required  accept 2026-10-03
+  user (agent)         optional  accept 2026-10-03  Finding a note by title is what the list is for.
+
+Needs attention
+  accepted without a human reviewer
+
+Options
+  A (rec, chosen)  By title
+                   gains  A note is found by its first letter.
+                   costs  A note just written is no longer at the top.
+  B                By last change
+                   gains  What was worked on last is first.
+                   costs  A note nobody touched sinks out of sight.
+```
+
+| Part            | What it holds                                            |
+| --------------- | -------------------------------------------------------- |
+| head            | id and title; why; the state, how many tasks it blocks, how many distinct ids `tasks` and `related` name — counts, never ids |
+| Reviewers       | `<perspective> (<kind>)`, role, verdict and its date, the comment; every line of a comment kept, under the column it started in |
+| Needs attention | only when something does: `accepted` with no human among the reviewers, and each error `rfc check` finds in this RFC. Warnings are not shown |
+| Options         | the key, marked `(rec)` and `(chosen)`; the summary; gains and costs under it. `why_not` is in the header, not here |
+
+No text is cut: a long value runs past its column rather than lose its
+end. An RFC accepted by agents alone says so in the one place a
+maintainer cannot miss, which is what keeps a record from claiming a
+review that did not happen.
 
 ## rfc new
 

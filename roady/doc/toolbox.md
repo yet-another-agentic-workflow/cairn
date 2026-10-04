@@ -416,6 +416,36 @@ bin/roady task accept F060 --sha keepclone@d6c4c3d  # main holds it
 
 ## What does the maintainer owe an answer to?
 
+### `bin/roady rfc waiting`
+
+**Who** maintainer, and the lead reporting to them · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-waiting)
+
+The questions that wait for a human: every `proposed` RFC with a human
+reviewer whose verdict is still `pending`, one line each with how many
+tasks it blocks. Computed from the store rather than narrated, because
+a lead counting it by hand reported every question answered with four
+open.
+
+```sh
+bin/roady rfc waiting
+```
+
+### `bin/roady rfc show <ID>`
+
+**Who** maintainer · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-show)
+
+One RFC, always in the same order: title, why, the state with the
+counts of blocked tasks and related records, the reviewers, a short
+"Needs attention" only when something does — an answer no human gave,
+a rule the header breaks — then the options with the recommendation
+marked. Plain text and aligned columns, read in a minute.
+
+```sh
+bin/roady rfc show RFC003
+```
+
 ### `bin/roady rfc new`
 
 **Who** agent (the lead) · **Reference**
