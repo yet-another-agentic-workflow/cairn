@@ -9,7 +9,7 @@ description: >
 
 # Create Task Skill
 
-Version: **2.3**
+Version: **2.4**
 
 Turn an idea, a finding, a bug report or the tail of a design session into
 a structured task.
@@ -118,7 +118,8 @@ It allocates against every branch and every working tree, and writes the
 directory in `backlog/` with both files in the shape `schema.yml`
 declares. `--dry-run` prints the id and the paths without writing, if you
 want to see the id first. The slug is lower case words joined by hyphens,
-and it should stay stable afterwards.
+and it should stay stable afterwards. Open both files with Read before you
+fill them: Edit refuses a file Read has not opened.
 
 What comes back is a skeleton: `id`, `title`, `status` and `created` are
 filled and **every other field is empty, on purpose**. Filling them is

@@ -9,7 +9,7 @@ description: >
 
 # Update Task Skill
 
-Version: **2.2**
+Version: **2.3**
 
 Keep a task honest when the understanding of it changes — and keep the
 tasks around it consistent with that change.
@@ -83,7 +83,7 @@ A task can assume another without depending on it, and that shows up as
 prose rather than as a field:
 
 ```sh
-grep -rl F014 "$(roady roadmap store)/tasks"
+roady roadmap search F014
 ```
 
 Both are cheap and neither is complete on its own. What you do with the

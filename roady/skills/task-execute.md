@@ -9,7 +9,7 @@ description: >
 
 # Execute Task Skill
 
-Version: **3.0**
+Version: **3.1**
 
 Turn a prepared task into a reviewable change.
 
@@ -126,6 +126,11 @@ The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write
 `<store>/tasks/<id>-<slug>/`, or name the task by its id.
 
+**In a worktree, Claude Code refuses a Bash call it cannot verify.** Read
+files with Read; change them with Edit or Write, not `cat`, `sed`, a heredoc
+or a script. Edit and Write refuse an existing file Read has not opened.
+Spell each path out, never in a variable or `$(…)`; run git in its own call.
+
 **Check the plan's assumptions against your own tree before the first
 edit.** They are under `Definition of done` in `30-plan.md`. The
 preparer wrote them without seeing your tree, and work may have landed
@@ -198,8 +203,9 @@ base too: a failure the base has as well predates your branch, and the
 result says so.
 
 **Start the long checks in the background and write `50-result.md` while
-they run**, then collect the results. The suite and the write-up are
-independent, and running them in sequence wastes the slower of the two.
+they run**: in sequence, the slower of the two is wasted. Send each check's
+whole output to a file at a literal path and read its result there; to see
+more of it, read more of that file, never run the check a second time.
 
 Report failures with their output. Never summarise a failure away.
 

@@ -9,7 +9,7 @@ description: >
 
 # Prepare Task Skill
 
-Version: **3.0**
+Version: **3.1**
 
 Take a task from `backlog` to `ready`: enough context that an execution
 agent can start without rediscovering the intent, and tight enough that it
@@ -54,7 +54,8 @@ says so.
 
 * `instructions.md` in the store (`roady roadmap store`) — the workflow
   and the scoring rules
-* the task's `00-meta.yml` and `10-description.md`
+* the task's `00-meta.yml` and `10-description.md`, with Read, not `cat` or
+  `sed`: you edit them, and Edit refuses a file Read has not opened
 * its epic, its milestone, and every `depends_on` target
 * the ADRs and architecture docs the work would touch
 * `doc/toolbox.md` — which command answers which question, for anything

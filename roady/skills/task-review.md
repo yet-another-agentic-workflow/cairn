@@ -9,7 +9,7 @@ description: >
 
 # Review Task Skill
 
-Version: **1.0**
+Version: **1.1**
 
 Judge whether a task in `review` is done. You did not write the change.
 
@@ -64,6 +64,11 @@ Five shapes of check do not answer their question. Look for them:
 
 Run them in your own checkout; do not reason about what they would show.
 
+* **In a worktree, Claude Code refuses a Bash call it cannot verify.** Read
+  files with Read; change them with Edit or Write, not `sed`, a heredoc or a
+  script. Spell paths out, not in a variable or `$(…)`; run git in its own call.
+* Send a check's whole output to a file at a literal path; to see more of
+  it, read more of that file, never run the check a second time.
 * **Break what each load-bearing test guards.** Change the code it
   protects, run the test, see it fail, discard the change. Where the
   change is text only, read each changed passage as the agent who must
