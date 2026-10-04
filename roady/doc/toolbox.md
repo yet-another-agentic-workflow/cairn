@@ -632,14 +632,15 @@ store is not one; `task check` runs and skips its path scan.
 **Who** both, and **agent** especially · **Reference**
 [`doc/skills.md`](reference/skills.md#skills-list)
 
-Which procedures this installation ships — one per task activity, and
-`rfc-review` for the agent reviewing an RFC — and the one line each
+Which procedures this installation ships — one per task activity,
+`rfc-review` for the agent reviewing an RFC, and `milestone-lead` for
+the session driving a milestone through agents — and the one line each
 carries about when to reach for it. A skill ships with roady rather than
 with the store because it names commands, and one naming a command the
 installed version does not have is the drift shipping them together
 prevents. The name it prints is what every document refers to — never
-a path — and, for every skill but `task-review`, what `roadmap next`
-reports as the action.
+a path — and, for every task skill but `task-review`, what `roadmap
+next` reports as the action.
 
 ```sh
 bin/roady skills list

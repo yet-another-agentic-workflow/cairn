@@ -40,7 +40,8 @@ agent keeps breaking becomes a guard
 - `doc/friction/` — what a friction report is, who writes one and who
   judges it. The inbox itself is outside the checkout
 - `skills/` — one file per activity upstream of a task; `roady/skills/`
-  has the task activities themselves. `bin/cairn skills list` and
+  has the task activities themselves, reviewing an RFC and leading a
+  milestone. `bin/cairn skills list` and
   `bin/roady skills list` are what a consumer reads them by, and a
   skill is referred to by its **name**, never by a path
 
@@ -176,7 +177,9 @@ roady/bin/roady task path T024
   `task-prepare`, `task-execute`, `task-review`, `task-split`,
   `task-update` — and
   `bin/cairn skills list` the sessions upstream of them, of which
-  `design-sparring` is the one a task usually comes out of. Each is
+  `design-sparring` is the one a task usually comes out of. A session
+  that drives a milestone through agents loads `milestone-lead` at its
+  start, and the agent it hands an RFC to loads `rfc-review`. Each is
   reached by name: `skills path <name>` prints its file.
 - **Long-term knowledge leaves the task.** Records, documentation and
   this file hold what outlives the work.

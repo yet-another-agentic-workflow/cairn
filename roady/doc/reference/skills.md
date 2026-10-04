@@ -2,8 +2,10 @@
 
 The procedures this installation ships, and where they are. A skill
 is one markdown file per activity — the task activities create, prepare,
-execute, review, split and update, and `rfc-review`, an agent reviewing
-an RFC from its perspectives ([rfc.md](rfc.md#rfc-review)): frontmatter
+execute, review, split and update; `rfc-review`, an agent reviewing
+an RFC from its perspectives ([rfc.md](rfc.md#rfc-review)); and
+`milestone-lead`, the session driving a milestone through agents
+while the maintainer is away: frontmatter
 naming it and saying when to reach for it, prose saying how. Installation
 and the shape of the tool
 are in [`../../README.md`](../../README.md); the overview above this
@@ -43,6 +45,7 @@ One line per skill: its name, then the `description` its frontmatter
 carries.
 
 ```text
+milestone-lead    Drive one milestone through agents while the ...
 rfc-review        Review one RFC from the perspectives its pending ...
 task-create       Turn an idea, a finding, a bug report or the tail ...
 task-execute      Turn a prepared task into a reviewable change ...
@@ -57,7 +60,9 @@ the action to take, so a skill renamed here without its status entry
 renamed with it leaves the board pointing at nothing. A task in `review`
 reports `human-review`, the maintainer's accept, which `task-review`
 comes before. `rfc-review` is never reported: the board does not read
-RFCs, and only the agent a lead hands an RFC id to loads it.
+RFCs, and only the agent a lead hands an RFC id to loads it. Nor is
+`milestone-lead`: a lead loads it once, at its start, and works the
+board through the other skills.
 
 The name is the file's stem, and the frontmatter has to agree with it.
 A file declaring a different `name` is refused rather than listed under
@@ -80,9 +85,9 @@ The file that skill is written in, absolute. Naming one that does not
 ship prints what does, because a near miss is the common case:
 
 ```text
-error: no skill named 'task-prepair'; this one ships rfc-review,
-task-create, task-execute, task-prepare, task-review, task-split,
-task-update
+error: no skill named 'task-prepair'; this one ships milestone-lead,
+rfc-review, task-create, task-execute, task-prepare, task-review,
+task-split, task-update
 ```
 
 ## skills install
@@ -96,6 +101,7 @@ creating it if it is not there. A harness that discovers procedures by
 reading a directory then finds them all, under the names `list` prints.
 
 ```text
+milestone-lead    ~/.local/share/agents/skills/milestone-lead
 rfc-review        ~/.local/share/agents/skills/rfc-review
 task-create       ~/.local/share/agents/skills/task-create
 task-execute      ~/.local/share/agents/skills/task-execute
@@ -103,7 +109,7 @@ task-prepare      ~/.local/share/agents/skills/task-prepare
 task-review       ~/.local/share/agents/skills/task-review
 task-split        ~/.local/share/agents/skills/task-split
 task-update       ~/.local/share/agents/skills/task-update
-7 linked into ~/.local/share/agents/skills
+8 linked into ~/.local/share/agents/skills
 ```
 
 **A link, not a copy.** Editing a skill here changes what every
