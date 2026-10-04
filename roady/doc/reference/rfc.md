@@ -5,6 +5,12 @@ options, the reviewers' verdicts and the answer. Installation and the
 shape of the tool are in [`../../README.md`](../../README.md); the
 overview above this reference is [the toolbox](../toolbox.md).
 
+**An RFC is a question — its options, the reviewers' verdicts and, once
+there is one, the answer — and it can stay open. An ADR is a lasting
+rule for the product, kept in the project by cairn, and one possible
+result of an RFC, which then names it in `becomes_artifact`.** The lead
+writes and drives an RFC; the maintainer answers it.
+
 | Command                        | Answers                                |
 | ------------------------------ | -------------------------------------- |
 | `roady rfc waiting`            | "What waits for me?"                   |

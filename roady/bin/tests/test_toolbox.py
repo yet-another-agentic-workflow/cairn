@@ -53,6 +53,7 @@ TOOL = "bin/roady"
 
 REFERENCE_PAGES = ("reference/roadmap.md",
                    "reference/task.md",
+                   "reference/rfc.md",
                    "reference/skills.md")
 
 # ``bin/roady <group> <command>``, both bare words, on one line. The scan

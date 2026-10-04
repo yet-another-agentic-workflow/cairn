@@ -11,6 +11,8 @@ done. Every command sits under the noun that owns the data it reads.
 Groups:
     roadmap     questions about the backlog in the store
     task        where one task sits, and the rule that says so
+    rfc         the questions put to the maintainer, and their state
+    skills      the task procedures this installation ships
 
 Usage:
     bin/roady --help
@@ -22,6 +24,9 @@ Usage:
     bin/roady task path <ID>
     bin/roady task touching <path>... [--json]
     bin/roady task check [<ID>...] [--install-hook]
+    bin/roady rfc waiting
+    bin/roady rfc show <ID>
+    bin/roady rfc state <ID> <state>
     bin/roady --roadmap other/roadmap <group> <command>
 
 ``--roadmap`` names the store, for every command, before the group,
@@ -33,7 +38,8 @@ Exit codes:
     0  the command succeeded
     1  the records could not be read, or the output not written
     2  an answer of the group's own: ``roadmap next`` has nothing to
-       recommend, or ``task check`` found a task named by its path
+       recommend, ``task check`` found a task named by its path, ``rfc
+       check`` found an error, or ``rfc state`` refused a move
 
 The launcher's own failures are not answers: a 2 that uv returns comes
 with a stderr line beginning ``error:``, which roady prints only with 1;

@@ -1,8 +1,16 @@
 """The ``rfc`` group's command line: parse, call, print.
 
-``check`` reads every RFC against the store's schema and exits 2 on an
-error. Everything a command decides is decided in the modules beside
-this one; what is here is the wording and the exit code.
+``new`` and ``state`` are the two writers: each commits the RFC's
+directory alone and reports what it carried and left, through the task
+group's ``report_committed``. ``check`` exits 2 on an error and
+``state`` on a refusal, as ``task check`` and ``task place`` do.
+``path``, ``waiting`` and ``show`` read. Everything a command decides
+is decided in the modules beside this one; what is here is the wording
+and the exit code.
+
+The module imports ``task.cli`` for its reporters. A store write is
+reported the same way whichever group made it, so the wording has one
+home.
 
 ``--roadmap`` is the entry point's, as for every group: it names the
 store, and every command here reads or writes the store alone.
@@ -55,8 +63,11 @@ def add_group(groups) -> None:
         "rfc",
         help="questions for the maintainer: one record each, its state, "
              "and who it waits for",
-        description="Read every RFC in the store against the schema's "
-                    "rfc section.",
+        description="Create an RFC with a free id, move it along the "
+                    "flow the store's schema declares, read every RFC "
+                    "against that schema, list the proposed RFCs a "
+                    "human has not answered, and show one in the "
+                    "layout a maintainer reads.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _add_new_command(commands)

@@ -30,9 +30,10 @@ detail behind it.
 | --------- | ------------------------------------------- | --------- |
 | `roadmap` | the store                                    | [doc/reference/roadmap.md](doc/reference/roadmap.md) |
 | `task`    | one task, and every branch, tree and file    | [doc/reference/task.md](doc/reference/task.md) |
+| `rfc`     | the questions put to the maintainer          | [doc/reference/rfc.md](doc/reference/rfc.md) |
 | `skills`  | the task procedures this installation ships  | [doc/reference/skills.md](doc/reference/skills.md) |
 
-Those two are the reference. The overview above them is
+Those pages are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), and the skills that use them are in
 [`skills/`](skills/) — listed by `bin/roady skills list`, which is how a
 project reaches one, by name rather than by a path into this checkout.
@@ -214,11 +215,16 @@ A store is a directory, not a branch:
 ├── instructions.md         how the board is maintained
 ├── epics/                  one directory each
 ├── milestones/             one directory each, with the order
+├── rfcs/                   one directory per question to the maintainer
+│   └── vocabulary.yml          the words signals and perspectives use
 └── tasks/                  one directory per task, in three tiers
     ├── <id>-<slug>/            the working set
     ├── backlog/                not started
     └── archive/                done, deprecated, cancelled
 ```
+
+`rfcs/` exists once the store's `schema.yml` has an `rfc:` section; the
+board's commands never read it.
 
 It carries its own schema and its own rules, so it can be read without
 the tool's copy — and so two stores can be at two versions of the format
@@ -245,6 +251,7 @@ Worktrees sharing one `.git` are turned on together.
 roady roadmap  status | next | overview | search | store | friction
 roady task     new | path | touching | deriving | organize | check |
                place | accept
+roady rfc      new | path | check | waiting | show | state
 roady skills   list | path | install
 ```
 
@@ -271,6 +278,7 @@ bin/
 │   ├── globs.py          could this glob and this path share a file
 │   ├── repository.py     what git holds, and the writes
 │   ├── roadmap/          the roadmap group; see doc/reference/roadmap.md
+│   ├── rfc/              the rfc group; see doc/reference/rfc.md
 │   ├── skills/           what ships beside the commands; doc/reference/skills.md
 │   └── task/             the task group; see doc/reference/task.md
 └── tests/
@@ -309,8 +317,8 @@ Each copy holds only what its own tool uses.
 | `2`  | an answer of the group's own                              |
 
 `roadmap next` returns `2` when it has nothing to recommend, `task
-check` when it found a finding, and `task accept` and `task place` when
-a precondition refuses. All of them are answers rather than failures,
+check` and `rfc check` when they found an error, and `task accept`,
+`task place` and `rfc state` when a precondition refuses. All of them are answers rather than failures,
 which is why none is `1` — a script could not otherwise tell "not
 acceptable yet" from "git is missing".
 

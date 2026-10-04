@@ -10,9 +10,10 @@ two invocations you would actually type.
 
 So no row enumerates a flag. Parameters appear only inside an example
 you could paste, and a reader who needs to know what a flag does follows
-that row's reference. The three reference pages are
+that row's reference. The four reference pages are
 [`doc/reference/roadmap.md`](reference/roadmap.md),
-[`doc/reference/task.md`](reference/task.md) and
+[`doc/reference/task.md`](reference/task.md),
+[`doc/reference/rfc.md`](reference/rfc.md) and
 [`doc/reference/skills.md`](reference/skills.md);
 [`../README.md`](../README.md) covers the tool itself — what to install,
 the command tree, the exit codes.
@@ -415,6 +416,13 @@ bin/roady task accept F060 --sha keepclone@d6c4c3d  # main holds it
 ---
 
 ## What does the maintainer owe an answer to?
+
+A question a lead cannot settle alone is an RFC, a record in the store
+beside the tasks. **An RFC is a question — its options, the reviewers'
+verdicts and, once there is one, the answer — and it can stay open. An
+ADR is a lasting rule for the product, kept in the project by cairn,
+and one possible result of an RFC, which then names it in
+`becomes_artifact`.**
 
 ### `bin/roady rfc waiting`
 

@@ -82,7 +82,8 @@ in `bin/tests/test_touching.py` and `bin/tests/test_deriving.py`.
 ## Writing to a store
 
 `task new`, `task organize`, `task place`, `task ready`, `task start`,
-`task review` and `task accept` write. Like every command they take
+`task review`, `task accept`, `rfc new` and `rfc state` write. Like
+every command they take
 `--roadmap`, which
 has one meaning everywhere — the store — and replaces nothing else: the
 repository a command works on, and the branch `accept` lands, stay the
@@ -112,3 +113,6 @@ same two, `left nothing` included. `organize` is the one writer that
 commits nothing: its move rides the task's next transition, which
 commits the task's directory in every tier. `place` commits only the
 files it changed, and no transition ever commits a milestone list.
+`rfc new` and `rfc state` commit the RFC's directory alone, and a file
+left in it names `rfc state <ID> <its state>`, the move that commits
+edits (`rfc/writing.py`).
