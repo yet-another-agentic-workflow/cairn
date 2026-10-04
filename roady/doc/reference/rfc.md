@@ -9,6 +9,7 @@ overview above this reference is [the toolbox](../toolbox.md).
 | ------------------------------ | -------------------------------------- |
 | `roady rfc new`                | "Write down a question, with an id."   |
 | `roady rfc path <ID>`          | "Where is that RFC?"                   |
+| `roady rfc state <ID> <state>` | "Move it along the flow, and commit."  |
 | `roady rfc check`              | "Does every RFC hold to the format?"   |
 
 ```sh
@@ -137,6 +138,46 @@ bin/roady rfc path RFC003
 
 The directory of the RFC with that id, one line. `rfc3` finds `RFC003`.
 No directory claiming it, or two, is an error.
+
+## rfc state
+
+```sh
+bin/roady rfc state RFC003 proposed
+bin/roady rfc state RFC003 draft       # commit the edits, stay a draft
+```
+
+The flow is the schema's `rfc: flow: moves:`, which is the maintainer's
+RFC process:
+
+| From       | To                                     |
+| ---------- | -------------------------------------- |
+| draft      | proposed, stale, withdrawn             |
+| stale      | draft, withdrawn                       |
+| proposed   | accepted, rejected, draft, withdrawn   |
+| accepted   | superseded                             |
+| rejected, superseded, withdrawn | nothing; they are final   |
+
+`stale` is a draft nobody is working on, set by hand; no time turns an
+RFC stale, and nothing lands a recommendation by itself. Working on it
+again moves it back to `draft`. `proposed → draft` is for reworking the
+options after a reviewer's questions.
+
+A move the table does not list is refused, exit 2, and writes nothing.
+So is a move after which the RFC would have an error finding from `rfc
+check` — the rules for `accepted` are among them, so accepting without
+an answer, or while a `required` reviewer has not said `accept`,
+refuses and names the rule:
+
+```text
+RFC003 would be accepted with 1 error; it stays proposed
+  accepted without an answer
+```
+
+A move rewrites the one top-level `state:` line — never the whole
+header, which would reflow the reviewers' comments — and commits the
+RFC's directory alone, as roady, printing what it carried and left. The
+state the RFC already has is always a valid move: it commits whatever
+was edited in the directory, and is the command a left file names.
 
 ## rfc check
 

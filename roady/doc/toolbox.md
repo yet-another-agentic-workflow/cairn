@@ -445,6 +445,23 @@ RFC is referred to by its id, as a task is.
 bin/roady rfc path RFC003
 ```
 
+### `bin/roady rfc state <ID> <state>`
+
+**Who** agent (the lead), maintainer · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-state)
+
+Moves an RFC along the flow the schema declares — the maintainer's RFC
+process — rewrites the one `state:` line and commits the RFC's
+directory alone. A move the flow does not list is refused, and so is
+one after which the RFC would break a rule: `accepted` without an
+answer, or without a required reviewer's accept. Naming the state the
+RFC already has commits its edits.
+
+```sh
+bin/roady rfc state RFC003 proposed
+bin/roady rfc state RFC003 draft       # commit the edits, stay a draft
+```
+
 ### `bin/roady rfc check`
 
 **Who** both · **Reference**

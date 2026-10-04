@@ -5,7 +5,9 @@ tool that moves a task through its lifecycle or places it in a release
 has to write one of those lines. It is a line edit rather than a YAML
 round trip: PyYAML would reflow every ``>-`` block scalar, lose the
 field order the file was written in, and touch twenty lines to change
-one — a diff nobody can review for a change nobody can see.
+one — a diff nobody can review for a change nobody can see. An RFC's
+``state`` is written the same way, which is why a refusal here says "a
+record's" rather than "a task's".
 
 The line form is measured rather than assumed: every metadata file in
 this roadmap carries each of its fields once, unquoted, at the top
@@ -121,10 +123,10 @@ def _refuse_unless_one_line(meta_path: Path, text: str, key: str,
         return
     if not lines:
         raise TaskError(
-            f"{meta_path} has no top-level '{key}:' line; a task's "
+            f"{meta_path} has no top-level '{key}:' line; a record's "
             f"{key} lives there and nowhere else"
         )
     raise TaskError(
         f"{meta_path} has {len(lines)} top-level '{key}:' lines; "
-        f"which one is the task's is not this tool's to guess"
+        f"which one is the record's is not this tool's to guess"
     )

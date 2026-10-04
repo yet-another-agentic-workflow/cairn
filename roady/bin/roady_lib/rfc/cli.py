@@ -16,15 +16,28 @@ from typing import Sequence
 
 from ..configuration import Configuration
 from ..exits import EXIT_OK
-from ..task.cli import report_committed, report_nothing_committed
+from ..task.cli import (
+    report_committed,
+    report_nothing_committed,
+    report_refusals,
+)
 from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
 from ..task.paths import repository_relative
 from ..task.transition import titled_message
+from . import flow
 from .checking import check
 from .errors import RfcError
 from .ids import directories_claiming, rfc_sweep
 from .loading import board_ids, load_rfc_schema, load_rfcs, load_vocabulary
-from .model import ERROR, WARNING, Finding, Records, Vocabulary
+from .model import (
+    ERROR,
+    WARNING,
+    Finding,
+    Records,
+    Rfc,
+    Unreadable,
+    Vocabulary,
+)
 from .new import NEW_STATE, Allocation, allocate, create
 from .schema import RfcSchema
 from .writing import account, commit_rfc, state_command
@@ -47,6 +60,7 @@ def add_group(groups) -> None:
     _add_new_command(commands)
     _add_path_command(commands)
     _add_check_command(commands)
+    _add_state_command(commands)
 
 
 def _run_new(arguments) -> int:
@@ -152,6 +166,51 @@ def located(records: Records, schema: RfcSchema, rfc_id: str,
     return names[0]
 
 
+def _run_state(arguments) -> int:
+    """Move an RFC along the flow, or say why not; a refusal writes
+    nothing."""
+    configuration = arguments.configuration
+    store = configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    rfc = readable(records, located(records, schema, arguments.id,
+                                    configuration))
+    refused = flow.refusals(records, rfc, arguments.state, schema,
+                            load_vocabulary(store, schema),
+                            board_ids(store))
+    if refused:
+        return report_refusals(refused)
+    move = flow.plan(rfc, arguments.state)
+    report_move(configuration, move)
+    written = flow.perform(store, move, configuration.identity)
+    report_write(configuration, move.directory, written, move.rfc_id,
+                 move.state)
+    return EXIT_OK
+
+
+def readable(records: Records, name: str) -> Rfc:
+    """The RFC read from that directory, or why it could not be.
+
+    Raises:
+        RfcError: its header could not be read.
+    """
+    found = records.named(name)
+    if isinstance(found, Unreadable):
+        raise RfcError(f"{found.path} {found.reason}; roady rfc check "
+                       f"reports it")
+    return found
+
+
+def report_move(configuration: Configuration, move: flow.Move) -> None:
+    """The move, and the git it is committed with, before the writing."""
+    if move.changes_state:
+        print(f"{move.rfc_id}: {move.previous} -> {move.state}")
+    else:
+        print(f"{move.rfc_id}: {move.state}")
+    store = repository_relative(configuration.root, configuration.store)
+    print(f"  git -C {store} commit -- {move.directory}")
+
+
 def _run_check(arguments) -> int:
     configuration = arguments.configuration
     store = configuration.store
@@ -248,3 +307,19 @@ def _add_check_command(commands) -> None:
                     "or more than 4 options are warnings.",
     )
     parser.set_defaults(run=_run_check)
+
+
+def _add_state_command(commands) -> None:
+    parser = commands.add_parser(
+        "state",
+        help="move an RFC to a state along the flow, and commit it",
+        description="Write the state, along the moves the schema's "
+                    "rfc flow lists, and commit the RFC's directory in "
+                    "the store. A move the flow does not list, or one "
+                    "after which the RFC would have an error finding, "
+                    "is refused and exits 2. The state it already has "
+                    "commits its edits.",
+    )
+    parser.add_argument("id", help="the RFC id, as RFC001")
+    parser.add_argument("state", help="the state to move it to")
+    parser.set_defaults(run=_run_state)
