@@ -47,11 +47,12 @@ saves a fresh agent's start.
   is your decision, not the maintainer's review. If a preparer set
   `ready` by hand, run `roady task organize` and commit its directory.
 - Before a launch: check every `depends_on` against `roady roadmap
-  status -d` (`task ready` does not). Hold at backlog a task that an RFC
-  not yet accepted names in `blocks` (`git -C <store> grep -l <ID> --
-  rfcs` finds them, `roady rfc show` gives the state); otherwise a task
-  in backlog gets `roady task ready`. Re-check the plan's references
-  against `main`. A default you override goes in the brief and the log.
+  status -d` (`task ready` does not). Launch no task, whatever its
+  status, that an RFC not accepted names under `blocks`, and change no
+  status for it: `git -C <store> grep -l <ID> -- rfcs` narrows, the
+  `blocks:` and `state:` in each `00-meta.yml` decide. A task in backlog
+  gets `roady task ready`. Re-check the plan's references against
+  `main`; a default you override goes in the brief and the log.
 
 ## 4. Agents
 
@@ -62,9 +63,8 @@ saves a fresh agent's start.
   plan phase only for a task too big for one context.
 - Executors and reviewers run in their own working tree and first
   detach it at a hash: `main`'s for new work, the branch tip for a
-  review. Preparers read from your checkout, in a tree of their own
-  only to reproduce or render something. Filers and store-only work run
-  from your checkout: `roady task new` needs a checkout beside the store.
+  review. Preparers, filers and store-only work run from your checkout;
+  a preparer gets its own tree only to reproduce or render something.
 - An executor's tree stays until the task is accepted; a reviewer's
   until its last re-check. Then remove the agent's own tree and its own
   scratch branch. Never delete the task branch: the accept does that.
@@ -83,7 +83,9 @@ saves a fresh agent's start.
   a fresh reviewer on the `task-review` skill; no accept without one,
   even when every check passed. Exit `back`: `roady task start <ID>`,
   resume the executor with the findings, then `roady task review <ID>`
-  and resume the same reviewer. Exit `signal`: an RFC (section 6).
+  and resume the same reviewer. Exit `signal`: an RFC (section 6); the
+  task is accepted only after that RFC is accepted or withdrawn, unless
+  the RFC says the task's work stands either way.
 - Log each round as one line in the task's `40-log.md`: the round, the
   exit, the number of findings, the RFC each signal became, and whether
   the reviewer could not run its own probes.
@@ -114,10 +116,9 @@ A finding in a task: small, in code the task touches, inside its
 Boundaries, no decision needed: fix it, one line in the result. Breaks
 what the product guarantees, or blocks a task of this milestone: file
 it here. Real but outside the task: file it, `roady task place <ID>
---milestone none`, and name the placement it proposes. A nit: one line
-under "Noticed" in the result. A filed task's title and abstract say
-the effect, for whom, in plain words. `roady task new` commits each
-skeleton; commit the filled ones together in the store.
+--milestone none`, naming the placement it proposes. A nit: one line
+under "Noticed". A filed task's title and abstract say the effect, for
+whom, in plain words; commit the filled ones together.
 
 A question a spec, a test or a rule answers goes to a tool. A question
 with a signal becomes an RFC: users affected, hard to undo, wide scope,
@@ -140,14 +141,12 @@ and the RFC's id. Work an RFC does not block goes on.
    `roady rfc show <ID>`. On `questions` or `reject`: rework the RFC in
    `draft`, add a new pending row and have it reviewed again, or add
    the maintainer as a required reviewer.
-5. With the maintainer as a reviewer, run `roady rfc state <ID>
-   proposed`; it then shows in `roady rfc waiting`. Read their verdict
-   back exactly (the verdict, the option, the comment as stored). You
-   may phrase it; they approve the phrasing. Only after their yes, run
-   `roady rfc verdict <ID> --perspective <name> --verdict <verdict>
-   --comment "<words>" --recorded-by <who>`, with `--option <key>` on
-   an accept. A trace, not a lock: `roady rfc signed` lists what stands
-   in their name.
+5. Once reviewed, run `roady rfc state <ID> proposed`. A human reviewer
+   finds it in `roady rfc waiting`; read their verdict back exactly (the
+   verdict, the option, the comment as stored); you may phrase it, they
+   approve the phrasing. Only after their yes, run `roady rfc verdict
+   <ID> --perspective <name> --verdict <verdict> --comment "<words>"
+   --recorded-by <who>`, `--option <key>` on an accept: a trace, no lock.
 6. When every required reviewer accepted, write `answer:` (the chosen
    option, the rationale, the date) and run `roady rfc state <ID>
    accepted`. Without a human reviewer, `rfc show` says so. A lasting
@@ -165,6 +164,7 @@ before bringing a performance question.
 - What you decide without a signal stays in the task's veto table and
   log as the lead's decision, not reviewed. Seen by the maintainer with
   no objection, it is "seen, not vetoed", never "reviewed" or "approved".
+  A later veto becomes a follow-up task; accepted work stands.
 - Anything about one task, including what the maintainer must look at,
   goes in that task's directory. Anything the maintainer is asked to
   decide is an RFC. Chat carries only read-backs, a kickoff, and
