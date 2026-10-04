@@ -131,8 +131,9 @@ edit.** They are under `Definition of done` in `30-plan.md`. The
 preparer wrote them without seeing your tree, and work may have landed
 since. Check each one and write in `40-log.md` whether it held and what
 showed it. A broken assumption is a log line, not an escalation: adjust
-your understanding and go on. Only a broken one that makes the plan
-impossible is the case below. A plan written under the old contract
+your understanding and go on. Stop and escalate only when a broken
+assumption leaves no way to follow the plan inside its Boundaries; that
+is a preparation defect, as below. A plan written under the old contract
 lists gate lines with expected output there: read them as the
 preparer's assumptions, not as the proof.
 
@@ -180,7 +181,13 @@ piece may serve several criteria, or several serve one. **Each piece
 must be able to fail:** run it on the base too, or say what it would
 show without the change. A check that answers the same on both says
 nothing about your change. A reviewer who did not write the change
-judges the evidence.
+judges the evidence. Five shapes of check do not answer their question:
+
+* a grep that finds the comment explaining the absence it looks for
+* a grep for a phrase that line wrapping split in two
+* a check that was already true on the base tree
+* a diff against `main`'s tip, which moves, instead of the base
+* a new file that `git status` or `git diff` does not show
 
 **Run the product checks the diff touched**, starting from the ones
 `30-plan.md` lists and adding what the diff turned out to need. They
@@ -238,7 +245,8 @@ could not reconstruct from the diff.
 
 `50-result.md` describes the **final state**, not how it got there. If
 review sends the task back, update the file in place; never append an
-amendment history. Sections:
+amendment history. Answer each finding in `40-log.md`, under a heading
+`Review round N`: what you changed, or why you did not. Sections:
 
 ```yaml
 Commit:        the proposed message, in the repo's commit format. Do not commit.

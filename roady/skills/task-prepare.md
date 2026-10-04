@@ -83,7 +83,9 @@ tasks end up implementing different halves of a decision.
 
 Keep the five sections: Abstract, Context, Goal, Acceptance Criteria,
 Evidence. Preserve what is there; remove only what is wrong. Acceptance
-criteria say what is different afterwards, never how it is proven.
+criteria say what is different afterwards, never how it is proven, and
+each must be one that evidence can show — a criterion nobody can check
+is a wish.
 
 Prefer clarification over expansion, and keep it short. A wall of text
 costs the executor context it needs for the code.
@@ -127,18 +129,11 @@ leave the mechanism to whoever runs it.
   expect `NoteService` only in these three files". The executor checks
   them before its first edit; a broken one is a log line.
 
-**Write no check with its expected output.** The old done gate did.
-Each line was a prediction about a tree the preparer could not see, and
-five shapes of it did not answer their question:
-
-* a grep that finds the comment explaining the absence it looks for
-* a grep for a phrase that line wrapping split in two
-* a line that was already true on the base tree
-* a diff against `main`'s tip, which moves, instead of the base
-* a new file that `git status` or `git diff` does not show
-
-A rule meant to hold for good belongs in an ADR and an architecture
-check or a guard, never in a task.
+**Write no check with its expected output.** It predicts a tree you
+cannot see; the executor gives the evidence after the change, and
+`task-execute` lists the shapes such checks took. A rule meant to hold
+for good belongs in an ADR and an architecture check or a guard, never
+in a task.
 
 ---
 

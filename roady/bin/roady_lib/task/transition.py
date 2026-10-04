@@ -1,6 +1,7 @@
 """Moving a task to its next status, and committing that in the store.
 
-Every skill ends in one, and `task-execute` begins in one too.
+Every skill but `task-review`, which writes nothing, ends in one, and
+`task-execute` begins in one too.
 `task-create` leaves a task written down, `task-prepare` leaves it
 ready, `task-execute` starts it and leaves it in review, and the
 maintainer accepts it. All are the same three steps — the status in
