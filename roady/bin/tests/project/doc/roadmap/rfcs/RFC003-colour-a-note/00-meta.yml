@@ -1,0 +1,21 @@
+id: RFC003
+title: "Let a user colour a note"
+why: Some users group notes by colour in the app they come from.
+signals: []
+state: draft
+tasks: []
+blocks: []
+related: []
+options:
+  - key: A
+    summary: Six fixed colours
+    gains: Nothing to design beyond six swatches.
+    costs: A user who wants a seventh has none.
+  - key: B
+    summary: Any colour
+    gains: Every user finds theirs.
+    costs: A picker, and notes nobody can read on a dark background.
+recommendation:
+reviewers: []
+answer:
+becomes_artifact: []

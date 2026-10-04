@@ -1,0 +1,30 @@
+id: RFC004
+title: "Share a note by link"
+why: A user who wants to show a note to someone copies its text by hand.
+signals:
+  - wide-scope
+state: proposed
+tasks: []
+blocks:
+  - F002
+related: []
+options:
+  - key: A
+    summary: A public link
+    gains: Anyone with the link reads the note.
+    costs: A link that leaks is a note that leaks.
+  - key: B
+    summary: A link for named people
+    gains: Only the people named read it.
+    costs: Accounts for people who only want to read.
+recommendation: B
+reviewers:
+  - perspective: maintainer
+    kind: human
+    role: required
+    verdict: questions
+    date: 2026-10-04
+    comment: |
+      Who revokes a link, and how does the reader know it was revoked?
+answer:
+becomes_artifact: []

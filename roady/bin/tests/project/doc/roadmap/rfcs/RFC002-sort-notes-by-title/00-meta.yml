@@ -1,0 +1,37 @@
+id: RFC002
+title: "Sort the note list by title"
+why: The list is in creation order, and a user looking for a note reads all of it.
+signals:
+  - users-affected
+state: accepted
+tasks: []
+blocks:
+  - F002
+related: []
+options:
+  - key: A
+    summary: By title
+    gains: A note is found by its first letter.
+    costs: A note just written is no longer at the top.
+  - key: B
+    summary: By last change
+    gains: What was worked on last is first.
+    costs: A note nobody touched sinks out of sight.
+recommendation: A
+reviewers:
+  - perspective: engineering
+    kind: agent
+    role: required
+    verdict: accept
+    date: 2026-10-03
+  - perspective: user
+    kind: agent
+    role: optional
+    verdict: accept
+    date: 2026-10-03
+    comment: Finding a note by title is what the list is for.
+answer:
+  chosen: A
+  rationale: Both reviewers accepted, and nobody asked for the other order.
+  date: 2026-10-04
+becomes_artifact: []

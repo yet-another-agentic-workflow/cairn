@@ -1,0 +1,17 @@
+# The words an RFC's signals and its reviewers' perspectives are
+# compared against. A word outside these is a warning in `roady rfc
+# check`, never an error: a new word may be the right one.
+
+signals:
+  users-affected: people using the product notice the answer
+  hard-to-undo: going back costs more than going forward
+  wide-scope: the answer reaches across several parts of the product
+  rule-broken: an option breaks a rule the project wrote down
+  direction: the answer sets where the product goes
+
+perspectives:
+  maintainer: the person who owns the project and answers for it
+  user: someone who writes notes with the product
+  engineering: the cost of building and keeping the code
+  cost: what it costs to run, including the cost of waiting
+  vision: where the product is meant to go

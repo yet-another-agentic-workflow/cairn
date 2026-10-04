@@ -1,0 +1,40 @@
+id: RFC001
+title: "Keep deleted notes for thirty days"
+why: Users lose notes they deleted by mistake, and nothing brings them back.
+signals:
+  - users-affected
+  - hard-to-undo
+state: proposed
+tasks:
+  - F001
+blocks:
+  - F001
+  - F002
+related:
+  - P001
+options:
+  - key: A
+    summary: Thirty days
+    gains: A note deleted by mistake comes back within a month.
+    costs: Thirty days of storage for every deleted note.
+  - key: B
+    summary: Forever
+    gains: Nothing is ever lost.
+    costs: Storage grows without bound, and "deleted" stops meaning it.
+    why_not: The storage never shrinks.
+recommendation: A
+reviewers:
+  - perspective: maintainer
+    kind: human
+    role: required
+    verdict: pending
+  - perspective: engineering
+    kind: agent
+    role: optional
+    verdict: accept
+    date: 2026-10-04
+    comment: |
+      Storage cost is small. "Thirty days" is what the
+      other note apps do, so nobody has to learn it.
+answer:
+becomes_artifact: []

@@ -43,11 +43,12 @@ from .configuration import (
 )
 from .errors import RoadyError
 from .exits import EXIT_ERROR
+from .rfc import cli as rfc_cli
 from .roadmap import cli as roadmap_cli
 from .skills import cli as skills_cli
 from .task import cli as task_cli
 
-GROUPS = (roadmap_cli, skills_cli, task_cli)
+GROUPS = (roadmap_cli, rfc_cli, skills_cli, task_cli)
 
 
 class RoadyParser(argparse.ArgumentParser):

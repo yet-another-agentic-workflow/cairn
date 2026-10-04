@@ -44,6 +44,7 @@ Without git they answer as they always did, minus that.
 | [Where is that task, and how do I make or move one?](#where-is-that-task-and-how-do-i-make-or-move-one) |
 | [Is the board still honest?](#is-the-board-still-honest) |
 | [This task is reviewed: finish it](#this-task-is-reviewed-finish-it) |
+| [What does the maintainer owe an answer to?](#what-does-the-maintainer-owe-an-answer-to) |
 | [Where is the board, and which procedure do I follow?](#where-is-the-board-and-which-procedure-do-i-follow) |
 
 ---
@@ -407,6 +408,28 @@ bin/roady task accept F060
 bin/roady task accept F060 --sha keepclone@d6c4c3d --sha cairn@50b4c5c
 bin/roady task accept F060 --dry-run
 bin/roady task accept F060 --sha keepclone@d6c4c3d  # main holds it
+```
+
+---
+
+---
+
+## What does the maintainer owe an answer to?
+
+### `bin/roady rfc check`
+
+**Who** both · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-check)
+
+Reads every RFC header against the `rfc:` section of the store's
+`schema.yml`. A value outside a closed set, a key missing or unknown,
+an option or a task named that is not there, or `accepted` without an
+answer and every required accept is an error, and exits 2; a word
+outside the vocabulary and an unusual number of options are warnings.
+It reads no prose and no history: it says what the headers say now.
+
+```sh
+bin/roady rfc check
 ```
 
 ---

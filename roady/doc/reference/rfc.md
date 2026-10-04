@@ -1,0 +1,133 @@
+# roady rfc
+
+A question a lead puts to the maintainer, as a record in the store: its
+options, the reviewers' verdicts and the answer. Installation and the
+shape of the tool are in [`../../README.md`](../../README.md); the
+overview above this reference is [the toolbox](../toolbox.md).
+
+| Command                        | Answers                                |
+| ------------------------------ | -------------------------------------- |
+| `roady rfc check`              | "Does every RFC hold to the format?"   |
+
+```sh
+bin/roady rfc --help
+```
+
+## The record
+
+One directory per RFC under `<store>/rfcs/`, named `<id>-<slug>`, as a
+task's is:
+
+```text
+rfcs/
+  vocabulary.yml              the words signals and perspectives use
+  RFC001-keep-deleted-notes/
+    00-meta.yml               the header, read against the schema
+    10-body.md                the prose: Background, Discussion, Reviews
+```
+
+The header's format is the `rfc:` section of the store's own
+`schema.yml`: its keys in order, their types, the closed sets, the
+option bounds and the flow. A store whose schema has no such section
+has no RFCs; every `rfc` command refuses there, naming the key it
+looked for.
+
+```yaml
+id: RFC001
+title: "Keep deleted notes for thirty days"
+why: Users lose notes they deleted by mistake.
+signals: [users-affected, hard-to-undo]
+state: proposed
+tasks: [F001]                 # what the question is about
+blocks: [F001, F002]          # what waits for the answer
+related: [P001]               # any other record id
+options:
+  - key: A
+    summary: Thirty days
+    gains: A note deleted by mistake comes back.
+    costs: Thirty days of storage per deleted note.
+  - key: B
+    summary: Forever
+    gains: Nothing is lost.
+    costs: Storage grows without bound.
+    why_not: The storage never shrinks.
+recommendation: A
+reviewers:
+  - perspective: maintainer
+    kind: human               # human | agent
+    role: required            # required | optional
+    verdict: pending          # pending | questions | accept | reject
+  - perspective: engineering
+    kind: agent
+    role: optional
+    verdict: accept
+    date: 2026-10-04
+    comment: |
+      A human's comment is their own words, kept in a YAML block so
+      their "quotation marks" need no escaping.
+answer:                       # chosen, rationale, date once answered
+becomes_artifact: []
+```
+
+A task waits for an RFC through the RFC's `blocks`, and through nothing
+on the task: an edge is written in one direction only, and the board's
+commands — `roadmap next`, `status`, the ranking — do not read RFCs.
+
+## The vocabulary
+
+`<store>/rfcs/vocabulary.yml` holds the words `signals` and a reviewer's
+`perspective` are compared against, each with one line saying what it
+means:
+
+```yaml
+signals:
+  hard-to-undo: going back costs more than going forward
+perspectives:
+  maintainer: the person who owns the project and answers for it
+```
+
+A word outside it is a warning, never an error: a new word may be the
+right one, and the warning is what makes it a decision to add it. A
+file that is not there, or a key it does not declare, compares none of
+those words, and `rfc check` says so once on stderr rather than once per
+RFC.
+
+## rfc check
+
+```sh
+bin/roady rfc check
+```
+
+Reads every directory under `rfcs/` against the schema and prints one
+line per finding, then a count:
+
+```text
+error    rfcs/RFC002-x/00-meta.yml: state 'open' is not one of draft, ...
+warning  rfcs/RFC003-y/00-meta.yml: options holds 5; the schema expects 2 to 4
+3 RFCs read: 1 error, 1 warning
+```
+
+| Kind    | Rule                                                           |
+| ------- | -------------------------------------------------------------- |
+| error   | `state`, a reviewer's `kind`, `role` or `verdict` outside its set |
+| error   | a key the schema requires is missing, or one it does not declare is there; the same for an option's, a reviewer's and the answer's keys |
+| error   | a date that is not `YYYY-MM-DD`                                |
+| error   | two options with one key; a `recommendation` or `answer.chosen` naming no option |
+| error   | a task id in `tasks` or `blocks` with no directory under `tasks/` |
+| error   | an `id` its directory does not start with; an id two directories claim |
+| error   | `accepted` without an `answer`, or with a `required` reviewer whose verdict is not `accept` |
+| error   | a header that will not parse; the other RFCs are still read    |
+| warning | a signal or a perspective outside the vocabulary               |
+| warning | fewer than 2 or more than 4 options                            |
+
+Exit 0 with warnings alone, 2 with any error, 1 when the check could
+not run — no `rfc:` section, a vocabulary file that is not a mapping.
+
+The board is read as the directory names under `tasks/`, in every tier.
+A store with no task at all still answers: every task id an RFC names
+is then not on the board.
+
+It reads no prose and no history. A `state` edited by hand and one
+`rfc state` wrote look the same to it; it says what the header says now.
+`task check` and the pre-commit hook do not run it: a store whose schema
+has no `rfc:` section would fail every commit.

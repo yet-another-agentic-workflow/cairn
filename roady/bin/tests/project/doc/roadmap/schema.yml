@@ -66,6 +66,26 @@ repository:
             - 40-log.md
             - 50-result.md
 
+      rfcs:
+
+        description: >
+          One directory per RFC, beside tasks/: a question for the
+          maintainer, its options and its answer. Its format is the
+          `rfc:` section below; `roady rfc` writes and reads it.
+
+        rfc_directory:
+
+          filename_pattern: "<id>-<slug>"
+
+          required_files:
+
+            - 00-meta.yml
+            - 10-body.md
+
+        optional_files:
+
+          - vocabulary.yml
+
 ###############################################################################
 # Status
 ###############################################################################
@@ -431,6 +451,253 @@ task:
     40-log.md: markdown
 
     50-result.md: markdown
+
+###############################################################################
+# RFC Schema
+###############################################################################
+
+rfc:
+
+  description: >
+    An RFC is one question a lead puts to the maintainer: its options,
+    the reviewers' verdicts and the answer. It can be open; an ADR is a
+    lasting rule, and one possible result of an RFC. `roady rfc check`
+    reads every RFC against this section: a value outside a closed set
+    is an error, a word outside the vocabulary a warning.
+
+  directory: rfcs
+
+  id_prefix: RFC
+
+  vocabulary_file: vocabulary.yml
+
+  required_files:
+
+    00-meta.yml:
+
+      required_fields:
+
+        id:
+          type: rfc_id
+          description: >
+            Permanent identity, `RFC` plus a number, allocated by
+            `roady rfc new`. Never changes, and names the directory.
+
+        title:
+          type: string
+          description: >
+            One line, in the words of whom the question matters to.
+
+        why:
+          type: string
+          description: >
+            One sentence: why it matters, and to whom.
+
+        signals:
+          type: list<string>
+          vocabulary: signals
+          description: >
+            What made this an RFC rather than a line in a task's veto
+            table. Words from the vocabulary file; a new word is a
+            warning, not an error.
+
+        state:
+          type: enum
+          allowed:
+            - draft
+            - proposed
+            - accepted
+            - rejected
+            - superseded
+            - stale
+            - withdrawn
+          description: >
+            Where the question stands. Only `roady rfc state` changes
+            it, along `flow:` below. No state is reached by time.
+
+        tasks:
+          type: list<task_id>
+          description: >
+            Tasks on the board this question is about.
+
+        blocks:
+          type: list<task_id>
+          description: >
+            Tasks on the board that wait for the answer. The edge is
+            written here and nowhere on the task.
+
+        related:
+          type: list<record_id>
+          description: >
+            Any other record this question touches: a principle, a
+            decision, another RFC.
+
+        options:
+          type: list<option>
+          warn_below: 2
+          warn_above: 4
+          description: >
+            The answers on the table, each an `option:` below. Two or
+            three is the default; fewer than 2 or more than 4 is a
+            warning.
+
+        recommendation:
+          type: option_key
+          description: >
+            The key of the option the lead recommends, or empty.
+
+        reviewers:
+          type: list<reviewer>
+          description: >
+            Who judges the question, each a `reviewer:` below.
+
+        answer:
+          type: answer|null
+          description: >
+            The answer once there is one, an `answer:` below; empty
+            until then. `accepted` needs it.
+
+        becomes_artifact:
+          type: list<string>
+          description: >
+            What the answer produced: record ids where the artifact has
+            one, repository paths where it does not.
+
+    10-body.md:
+
+      required_sections:
+        - Background
+        - Discussion
+        - Reviews
+
+  option:
+
+    required_fields:
+
+      key:
+        type: string
+        description: >
+          A short name the recommendation and the answer refer to, as
+          `A`. Unique within the RFC.
+
+      summary:
+        type: string
+        description: >
+          The option in a few words.
+
+      gains:
+        type: string
+        description: >
+          What choosing it gains.
+
+      costs:
+        type: string
+        description: >
+          What choosing it costs.
+
+    optional_fields:
+
+      why_not:
+        type: string
+        description: >
+          Why it is not the recommendation.
+
+  reviewer:
+
+    required_fields:
+
+      perspective:
+        type: string
+        vocabulary: perspectives
+        description: >
+          The point of view judged from: maintainer, user, engineering,
+          cost, vision. Words from the vocabulary file.
+
+      kind:
+        type: enum
+        allowed:
+          - human
+          - agent
+        description: >
+          Who gave the verdict. An RFC accepted with no human among its
+          reviewers shows that wherever it is shown.
+
+      role:
+        type: enum
+        allowed:
+          - required
+          - optional
+        description: >
+          Whether `accepted` waits for this reviewer's accept.
+
+      verdict:
+        type: enum
+        allowed:
+          - pending
+          - questions
+          - accept
+          - reject
+        description: >
+          The reviewer's answer so far.
+
+    optional_fields:
+
+      comment:
+        type: string
+        description: >
+          The reviewer's words. A human's are their own, written as a
+          YAML block (`|`) so their quotation marks need no escaping.
+
+      date:
+        type: date
+        description: >
+          When the verdict was given, YYYY-MM-DD.
+
+  answer:
+
+    required_fields:
+
+      chosen:
+        type: option_key
+        description: >
+          The key of the option chosen.
+
+      rationale:
+        type: string
+        description: >
+          Why that one.
+
+      date:
+        type: date
+        description: >
+          When it was answered, YYYY-MM-DD.
+
+  flow:
+
+    description: >
+      The states each state may move to. A move to the state the RFC
+      already has is always allowed and commits its edits. `stale` is
+      a draft nobody works on, set by hand; working on it again returns
+      it to draft.
+
+    moves:
+      draft:
+        - proposed
+        - stale
+        - withdrawn
+      stale:
+        - draft
+        - withdrawn
+      proposed:
+        - accepted
+        - rejected
+        - draft
+        - withdrawn
+      accepted:
+        - superseded
+      rejected: []
+      superseded: []
+      withdrawn: []
 
 ###############################################################################
 # Required Files per Status

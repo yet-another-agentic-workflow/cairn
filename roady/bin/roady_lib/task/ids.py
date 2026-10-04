@@ -33,7 +33,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Iterator, Sequence
+from typing import Callable, Iterable, Iterator, Sequence
 
 from ..repository import (
     LOCAL_BRANCH_PREFIX,
@@ -146,7 +146,8 @@ class Conflict:
     claims: tuple[Claim, ...]
 
 
-def sweep(root: Path, tasks_prefix: str) -> Sweep:
+def sweep(root: Path, tasks_prefix: str,
+          claimed_by: Callable[[str], str | None] | None = None) -> Sweep:
     """Read every task id claimed anywhere in one repository.
 
     The repository is the **store's**, which is where tasks are
@@ -159,6 +160,9 @@ def sweep(root: Path, tasks_prefix: str) -> Sweep:
         root: a directory inside any of that repository's working trees.
         tasks_prefix: the task directory relative to a working tree's
             root, as ``tasks`` or ``doc/roadmap/tasks``.
+        claimed_by: what a directory name claims, or None for a task
+            id (:func:`task_id_in`). The RFC group sweeps its own
+            directory with its own pattern; the reading is the same.
 
     Returns:
         Every source that was read, and every claim they make. A
@@ -170,6 +174,7 @@ def sweep(root: Path, tasks_prefix: str) -> Sweep:
         RoadyError: git is not installed, or ``root`` is not a working
             tree.
     """
+    claim = claimed_by or task_id_in
     sources: list[Source] = []
     claims: list[Claim] = []
     covered: set[str] = set()
@@ -177,7 +182,7 @@ def sweep(root: Path, tasks_prefix: str) -> Sweep:
         if not worktree.root.is_dir():
             continue
         sources.append(Source(worktree.root.name, WORKING_TREE))
-        claims.extend(_working_tree_claims(worktree, tasks_prefix))
+        claims.extend(_working_tree_claims(worktree, tasks_prefix, claim))
         if worktree.branch is not None:
             covered.add(f"{LOCAL_BRANCH_PREFIX}{worktree.branch}")
     for ref in branches(root):
@@ -185,7 +190,7 @@ def sweep(root: Path, tasks_prefix: str) -> Sweep:
             continue
         kind = _kind_of(ref)
         sources.append(Source(ref, kind))
-        claims.extend(_ref_claims(root, ref, tasks_prefix, kind))
+        claims.extend(_ref_claims(root, ref, tasks_prefix, kind, claim))
     return Sweep(tuple(sources), tuple(claims))
 
 
@@ -278,25 +283,26 @@ def is_slug(text: str) -> bool:
     return _SLUG_ONLY.match(text) is not None
 
 
-def _working_tree_claims(worktree: Worktree,
-                         tasks_prefix: str) -> tuple[Claim, ...]:
+def _working_tree_claims(worktree: Worktree, tasks_prefix: str,
+                         claim: Callable[[str], str | None]
+                         ) -> tuple[Claim, ...]:
     """What one working tree's files claim, committed or not."""
     return _claims(_directory_names(worktree.root / tasks_prefix),
-                   worktree.root.name, WORKING_TREE)
+                   worktree.root.name, WORKING_TREE, claim)
 
 
-def _ref_claims(root: Path, ref: str, tasks_prefix: str,
-                kind: str) -> tuple[Claim, ...]:
+def _ref_claims(root: Path, ref: str, tasks_prefix: str, kind: str,
+                claim: Callable[[str], str | None]) -> tuple[Claim, ...]:
     """What one ref's tree claims, whoever has it checked out."""
     held = tree_directories(root, ref, tasks_prefix)
     names = (PurePosixPath(path).name for path in held)
-    return _claims(names, ref, kind)
+    return _claims(names, ref, kind, claim)
 
 
-def _claims(names: Iterable[str], source: str,
-            kind: str) -> tuple[Claim, ...]:
-    """The names that are task directories, as claims on their ids."""
-    found = ((task_id_in(name), name) for name in names)
+def _claims(names: Iterable[str], source: str, kind: str,
+            claim: Callable[[str], str | None]) -> tuple[Claim, ...]:
+    """The names that claim an id, as claims on those ids."""
+    found = ((claim(name), name) for name in names)
     return tuple(Claim(task_id, name, source, kind)
                  for task_id, name in found if task_id is not None)
 
