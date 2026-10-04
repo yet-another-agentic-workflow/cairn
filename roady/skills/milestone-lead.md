@@ -48,10 +48,10 @@ saves a fresh agent's start.
   `ready` by hand, run `roady task organize` and commit its directory.
 - Before a launch: check every `depends_on` against `roady roadmap
   status -d` (`task ready` does not). Launch no task, whatever its
-  status, that an RFC not accepted names under `blocks`, and change no
-  status for it: `git -C <store> grep -l <ID> -- rfcs` narrows, the
-  `blocks:` and `state:` in each `00-meta.yml` decide. A task in backlog
-  gets `roady task ready`. Re-check the plan's references against
+  status, that an open RFC (draft, proposed or stale) names under
+  `blocks`; change no status. `git -C <store> grep -l <ID> -- rfcs`
+  narrows; the `blocks:` and `state:` in each `00-meta.yml` decide. A
+  task in backlog gets `roady task ready`. Re-check the plan against
   `main`; a default you override goes in the brief and the log.
 
 ## 4. Agents
@@ -83,9 +83,9 @@ saves a fresh agent's start.
   a fresh reviewer on the `task-review` skill; no accept without one,
   even when every check passed. Exit `back`: `roady task start <ID>`,
   resume the executor with the findings, then `roady task review <ID>`
-  and resume the same reviewer. Exit `signal`: an RFC (section 6); the
-  task is accepted only after that RFC is accepted or withdrawn, unless
-  the RFC says the task's work stands either way.
+  and resume the same reviewer. Exit `signal`: an RFC (section 6); no
+  accept while it is an open RFC (draft, proposed or stale), unless the
+  RFC says the task's work stands either way.
 - Log each round as one line in the task's `40-log.md`: the round, the
   exit, the number of findings, the RFC each signal became, and whether
   the reviewer could not run its own probes.
