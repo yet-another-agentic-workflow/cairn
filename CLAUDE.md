@@ -173,7 +173,8 @@ roady/bin/roady task path T024
   to carry four stale versions of it.
 - **Follow the skill that matches the activity.** `roady/bin/roady
   skills list` has one per task activity — `task-create`,
-  `task-prepare`, `task-execute`, `task-split`, `task-update` — and
+  `task-prepare`, `task-execute`, `task-review`, `task-split`,
+  `task-update` — and
   `bin/cairn skills list` the sessions upstream of them, of which
   `design-sparring` is the one a task usually comes out of. Each is
   reached by name: `skills path <name>` prints its file.

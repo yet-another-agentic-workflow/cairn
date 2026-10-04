@@ -200,7 +200,8 @@ The action names the skill that moves the task on, as
 `roady skills list` prints it: `backlog` → `task-prepare`, `ready` and `in-progress` →
 `task-execute`, `blocked` → `task-update`. A task in `review` reports
 `human-review`: accepting a task is the maintainer's step and
-deliberately has no skill.
+deliberately has no skill. The judgement before the accept, by a
+reviewer who did not write the change, is `task-review`.
 
 ## roadmap status
 

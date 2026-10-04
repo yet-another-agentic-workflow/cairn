@@ -2,7 +2,7 @@
 
 The task procedures this installation ships, and where they are. A skill
 is one markdown file per task activity — create, prepare, execute,
-split, update: frontmatter naming it and saying when to reach for it,
+review, split, update: frontmatter naming it and saying when to reach for it,
 prose saying how. Installation and the shape of the tool
 are in [`../../README.md`](../../README.md); the overview above this
 reference is [the toolbox](../toolbox.md).
@@ -44,13 +44,16 @@ carries.
 task-create       Turn an idea, a finding, a bug report or the tail ...
 task-execute      Turn a prepared task into a reviewable change ...
 task-prepare      Take a roadmap task from backlog to ready ...
+task-review       Judge a task another agent executed ...
 task-split        Break one roadmap task into smaller tasks ...
 task-update       Keep a task honest when the understanding of it ...
 ```
 
-These are the names `roadmap next` reports as the action to take, so a
-skill renamed here without its status entry renamed with it leaves the
-board pointing at nothing.
+All but `task-review` are names `roadmap next` reports as the action to
+take, so a skill renamed here without its status entry renamed with it
+leaves the board pointing at nothing. A task in `review` reports
+`human-review`, the maintainer's accept, which `task-review` comes
+before.
 
 The name is the file's stem, and the frontmatter has to agree with it.
 A file declaring a different `name` is refused rather than listed under
@@ -74,7 +77,7 @@ ship prints what does, because a near miss is the common case:
 
 ```text
 error: no skill named 'task-prepair'; this one ships task-create,
-task-execute, task-prepare, task-split, task-update
+task-execute, task-prepare, task-review, task-split, task-update
 ```
 
 ## skills install
@@ -91,9 +94,10 @@ reading a directory then finds them all, under the names `list` prints.
 task-create       ~/.local/share/agents/skills/task-create
 task-execute      ~/.local/share/agents/skills/task-execute
 task-prepare      ~/.local/share/agents/skills/task-prepare
+task-review       ~/.local/share/agents/skills/task-review
 task-split        ~/.local/share/agents/skills/task-split
 task-update       ~/.local/share/agents/skills/task-update
-5 linked into ~/.local/share/agents/skills
+6 linked into ~/.local/share/agents/skills
 ```
 
 **A link, not a copy.** Editing a skill here changes what every

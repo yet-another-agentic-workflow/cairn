@@ -399,7 +399,8 @@ record keeps what was typed, and those move.
 
 Accepting is the maintainer's step and deliberately has no skill, which
 is why `bin/roady roadmap next` reports `human-review` for a task sitting
-in `review`.
+in `review`. The judgement before the accept, by a reviewer who did not
+write the change, is `task-review`.
 
 ```sh
 bin/roady task accept F060
@@ -447,8 +448,9 @@ Which task procedures this installation ships, and the one line each
 carries about when to reach for it. A skill ships with roady rather than
 with the store because it names commands, and one naming a command the
 installed version does not have is the drift shipping them together
-prevents. The name it prints is what `roadmap next` reports as the
-action, and what every document refers to — never a path.
+prevents. The name it prints is what every document refers to — never
+a path — and, for every skill but `task-review`, what `roadmap next`
+reports as the action.
 
 ```sh
 bin/roady skills list

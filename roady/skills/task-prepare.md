@@ -9,7 +9,7 @@ description: >
 
 # Prepare Task Skill
 
-Version: **2.2**
+Version: **3.0**
 
 Take a task from `backlog` to `ready`: enough context that an execution
 agent can start without rediscovering the intent, and tight enough that it
@@ -83,7 +83,7 @@ tasks end up implementing different halves of a decision.
 
 Keep the five sections: Abstract, Context, Goal, Acceptance Criteria,
 Evidence. Preserve what is there; remove only what is wrong. Acceptance
-criteria must be testable — a criterion nobody can check is a wish.
+criteria say what is different afterwards, never how it is proven.
 
 Prefer clarification over expansion, and keep it short. A wall of text
 costs the executor context it needs for the code.
@@ -100,7 +100,7 @@ Implementation Strategy: the approach, and the shapes rejected on the way
 Files to Modify:        each file and the reason it changes
 Task Checklist:         ordered steps
 Boundaries:             what must not be touched, and why
-Definition of done:     runnable commands, scoped to what this task can affect
+Definition of done:     the product checks, and your assumptions about the tree
 Risks:                  what could go wrong and what would show it
 ```
 
@@ -119,26 +119,26 @@ that cannot isolate what it names passes every intermediate assertion
 while being wrong, and the executor pays for it: name the claim, and
 leave the mechanism to whoever runs it.
 
-**Definition of done** is a gate, not a wish. Name only the checks this
-task's scope can affect: a frontend card refactor does not need the backend
-suite. Where a check is mechanical, write it as a command whose output
-settles the question. Take it from the project's `doc/toolbox.md`, which
-says what it covers; a gate naming a command that project does not ship
-is one nobody can run. One project's, as an illustration of the shape:
+**Definition of done** holds two lists, and neither is the proof:
 
-```sh
-cd frontend && fvm flutter analyze          # no issues
-cd frontend && fvm flutter test             # all green
-grep -rn "NoteService" lib/notes/trash/     # returns nothing
-```
+* **The product checks the paths imply**, from `doc/toolbox.md`, with
+  no expected output. A card refactor does not need the backend suite.
+* **Your assumptions about the current tree**, as assumptions: "I
+  expect `NoteService` only in these three files". The executor checks
+  them before its first edit; a broken one is a log line.
 
-**Write each mechanical line narrow enough that only this task's change
-can move it.** The executor establishes its baseline before the first
-edit, so the line does not have to be true today — it has to be *about*
-the change: the new type's name rather than the word `direction`, the
-directory the code moved to rather than the one it sits in. A line the
-whole tree answers is one whose verdict is the executor's reading, which
-is the thing the check was there to replace.
+**Write no check with its expected output.** The old done gate did.
+Each line was a prediction about a tree the preparer could not see, and
+five shapes of it did not answer their question:
+
+* a grep that finds the comment explaining the absence it looks for
+* a grep for a phrase that line wrapping split in two
+* a line that was already true on the base tree
+* a diff against `main`'s tip, which moves, instead of the base
+* a new file that `git status` or `git diff` does not show
+
+A rule meant to hold for good belongs in an ADR and an architecture
+check or a guard, never in a task.
 
 ---
 
@@ -149,11 +149,11 @@ plan matches the goal. Re-score `ai_confidence` against the rubric in
 `instructions.md`, with `ai_confidence_reason` whenever it is below 5.
 
 **A plan the executor cannot follow without deciding something is not
-ready.** Read the Boundaries and the Definition of done back against the
+ready.** Read the Boundaries and the assumptions back against the
 Implementation Strategy and the Checklist, and confirm each can be
-honoured alongside the others: a step a boundary forbids, a recipe its
-own gate rejects, a step that makes a later one unreachable. Do the same
-against the task's Goal and Acceptance Criteria, and against the rules
+honoured alongside the others: a step a boundary forbids, a strategy an
+assumption contradicts, a step that makes a later one unreachable. Do
+the same against the task's Goal and Acceptance Criteria, and against the rules
 already documented for the paths the plan names — `cairn context <path>`
 is what lists them. What you cannot make agree comes to the maintainer
 here, where it is cheap, and not to the executor, where it is not.

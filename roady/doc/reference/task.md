@@ -769,8 +769,9 @@ bin/roady task start F060    # what task-execute begins with
 bin/roady task review F060   # what task-execute ends in
 ```
 
-Every skill ends in a status change, and all of them are the same three
-steps: the status in `00-meta.yml`, the directory into the tier that
+Every skill but `task-review`, which writes nothing, ends in a status
+change, and every status change is the same three steps: the status
+in `00-meta.yml`, the directory into the tier that
 status implies, and both committed in the store. `task new` commits what
 it has just written, `ready`, `start` and `review` move a task on, and
 `accept` is the same transition with preconditions and a richer

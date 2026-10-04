@@ -1,15 +1,15 @@
 ---
 name: task-execute
 description: >
-  Turn a prepared task into a reviewable change: follow its plan, stay
-  inside its boundaries, run its done gate, write the log and the
-  result. Use when asked to execute, implement, work or do a task by its
-  id.
+  Turn a prepared task into a reviewable change: check the plan's
+  assumptions, follow its plan inside its boundaries, give evidence for
+  each acceptance criterion, write the log and the result. Use when
+  asked to execute, implement, work or do a task by its id.
 ---
 
 # Execute Task Skill
 
-Version: **2.3**
+Version: **3.0**
 
 Turn a prepared task into a reviewable change.
 
@@ -51,7 +51,7 @@ and never write the path into a file.
 
 * `00-meta.yml`
 * `10-description.md` — why, and the acceptance criteria
-* `30-plan.md` — how, its boundaries and its done gate
+* `30-plan.md` — how, its boundaries, and the preparer's assumptions
 * the code and documentation those name
 * `doc/toolbox.md` — which command answers which question, for anything
   this skill does not name
@@ -126,15 +126,15 @@ The working set is scanned by that same check, so nothing written during
 execution — the log, the result — may spell a real task path. Write
 `<store>/tasks/<id>-<slug>/`, or name the task by its id.
 
-**Run the plan's mechanical gate lines before the first edit, and put
-their output in the log as the baseline.** It costs seconds and buys
-three things: a hit the tree already had is never yours to explain, a
-failure that predates the branch is not a symptom of your change, and a
-line whose output already contradicts its own expectation is caught now
-rather than after the work. That last one is a preparation defect —
-escalate it rather than repairing the line yourself. The baseline runs
-to its end before the first edit; only the final validation run goes to
-the background.
+**Check the plan's assumptions against your own tree before the first
+edit.** They are under `Definition of done` in `30-plan.md`. The
+preparer wrote them without seeing your tree, and work may have landed
+since. Check each one and write in `40-log.md` whether it held and what
+showed it. A broken assumption is a log line, not an escalation: adjust
+your understanding and go on. Only a broken one that makes the plan
+impossible is the case below. A plan written under the old contract
+lists gate lines with expected output there: read them as the
+preparer's assumptions, not as the proof.
 
 Generated output the checkout ignores is not part of the change:
 regenerating it to make the branch compile crosses no boundary and
@@ -146,9 +146,9 @@ changed and why. A plan that no longer describes the work is worse than no
 plan.
 
 **A plan that is ambivalent is not a plan that is wrong.** A fact that
-turned out false is yours to correct and log. Two parts of the plan that
-cannot both be honoured — the Strategy against the Boundaries, a recipe
-against the gate that judges it, a step that makes a later one
+turned out false is yours to correct and log, and so is a broken
+assumption. Two parts of the plan that cannot both be honoured — the
+Strategy against the Boundaries, a step that makes a later one
 unreachable — are a preparation defect, and resolving one on your own is
 how the task's shape stops being the one the maintainer agreed to. Stop
 and escalate; take the answer from the maintainer and log it as theirs.
@@ -172,27 +172,23 @@ file.
 
 ---
 
-## 3. Validate
+## 3. Show it is done
 
-The done gate is in `30-plan.md`, and it names only the checks this task's
-scope can affect. Run those, not everything.
+**After the change, give evidence for each acceptance criterion** in
+`50-result.md`: any command, test or reading, with what it showed. One
+piece may serve several criteria, or several serve one. **Each piece
+must be able to fail:** run it on the base too, or say what it would
+show without the change. A check that answers the same on both says
+nothing about your change. A reviewer who did not write the change
+judges the evidence.
 
-Its commands are the project's own: `doc/toolbox.md` is the list, and it
-says what it covers. What a gate looks like in a two-stack project —
-yours will not be these:
-
-```sh
-cd frontend && fvm flutter analyze     # must be clean
-cd frontend && fvm flutter test
-cd backend  && ./gradlew test          # needs a Docker daemon
-```
-
-A check that runs by hand against a running stack belongs to no task's
-gate unless the plan names it.
-
-Judge each mechanical line against the baseline in the log rather than
-against its wording: what it has to show is the difference the change
-made.
+**Run the product checks the diff touched**, starting from the ones
+`30-plan.md` lists and adding what the diff turned out to need. They
+are the project's own commands; `doc/toolbox.md` lists them and says
+what each covers. A check run by hand against a running stack is run
+only when the plan names it. A product check that fails is run on the
+base too: a failure the base has as well predates your branch, and the
+result says so.
 
 **Start the long checks in the background and write `50-result.md` while
 they run**, then collect the results. The suite and the write-up are
@@ -247,8 +243,10 @@ amendment history. Sections:
 ```yaml
 Commit:        the proposed message, in the repo's commit format. Do not commit.
 Summary:       what changed and why, for a reviewer deciding where to look
+Acceptance Criteria: per criterion, the evidence and what it showed
 Changes:       the files and what each one now does
-Tests:         what ran, what passed, what was checked by hand or on a device
+Tests:         the product checks that ran, what passed, what was checked
+               by hand or on a device
 Documentation: what was updated, and what was deliberately left alone
 Follow-up:     work this uncovered and did not do
 ```
@@ -278,7 +276,8 @@ Then propose the commit message for the worked repository, and stop. The
 maintainer commits it; accepting later refuses a tree that still has
 uncommitted changes in it, which is where that gets caught.
 
-The maintainer then reviews and accepts:
+A reviewer who did not write the change then judges it, by the
+`task-review` skill, and the maintainer accepts:
 
 ```sh
 roady task accept <ID>
