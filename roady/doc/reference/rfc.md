@@ -19,6 +19,9 @@ writes and drives an RFC; the maintainer answers it.
 | `roady rfc path <ID>`          | "Where is that RFC?"                   |
 | `roady rfc state <ID> <state>` | "Move it along the flow, and commit."  |
 | `roady rfc check`              | "Does every RFC hold to the format?"   |
+| `roady rfc perspective <name>` | "Where is that perspective's file?"    |
+| `roady rfc review <ID>`        | "Record an agent's verdict, and commit." |
+| `roady rfc outcomes`           | "How often did a review change the outcome?" |
 
 ```sh
 bin/roady rfc --help
@@ -92,16 +95,99 @@ means:
 
 ```yaml
 signals:
+  users-affected: people using the product notice the answer
   hard-to-undo: going back costs more than going forward
+  wide-scope: the answer reaches across several parts of the product
+  rule-broken: an option breaks a rule the project wrote down
+  direction: the answer sets where the product goes
 perspectives:
   maintainer: the person who owns the project and answers for it
+  user: someone who uses the product
+  engineering: the cost of building and keeping the code
+  cost: what it costs to run, including the cost of waiting
+  vision: where the product is meant to go
 ```
+
+These ten are the set a store starts with. A signal is an indicator for
+the lead's judgement, not a rule: a rename across three slices is still
+mechanical. `maintainer` is the human reviewer a lead adds; the other
+four are the perspectives an agent reviews from, each with a file in
+the project (below).
 
 A word outside it is a warning, never an error: a new word may be the
 right one, and the warning is what makes it a decision to add it. A
 file that is not there, or a key it does not declare, compares none of
 those words, and `rfc check` says so once on stderr rather than once per
 RFC.
+
+## Perspectives
+
+A perspective is a short file in the project's repository saying what
+one point of view cares about and the questions a review must answer
+for it. It belongs to the product — a vision is the product's, not the
+board's — so it is versioned with the code, at a fixed place:
+
+```text
+doc/perspectives/
+  user.md
+  engineering.md
+  cost.md
+  vision.md
+```
+
+The name is the file's stem and the word a reviewer row's `perspective`
+holds. `maintainer` has no file: a human reviewer reads no instruction
+file. Each file has three parts, kept short because a reviewing agent
+reads every one an RFC names:
+
+```markdown
+# engineering
+
+## Cares about
+
+Two to four lines: what this point of view protects.
+
+## Questions
+
+1. Three to five numbered questions, each answerable from the text of
+   an RFC.
+```
+
+No checker reads the shape; the fixture project's four files are the
+examples a project copies.
+
+**A perspective changes only through an RFC whose required reviewer is
+the maintainer, `kind: human`.** What a perspective asks decides what
+every later review looks for, so changing one is a decision about the
+product, and an agent writing one would be deciding the product's
+direction. A project's first set comes the same way: the lead drafts
+the files in an RFC, and the maintainer accepts them. No tool enforces
+this — the files are ordinary files in the repository, and nothing
+stops a commit to them. The rule is the project's, and a review that
+finds a perspective changed without its RFC says so.
+
+## Reviews
+
+An RFC is reviewed by one fresh agent, from the perspectives the lead
+chose for it. The lead names them by adding one reviewer row each —
+`kind: agent`, `verdict: pending`, and a `role` — before handing the
+RFC's id to the agent. The agent follows the `rfc-review` skill (`roady
+skills path rfc-review`): for each pending agent row it reads that
+perspective's file, answers each of its questions in `10-body.md` under
+`Reviews`, one heading per perspective —
+
+```markdown
+### user (agent) 2026-10-04
+
+1. Option A: a user sees deleted notes for thirty days; B forever.
+2. Not relevant: no option changes the order notes are in.
+```
+
+— then records its verdict with `rfc review`. One agent reviews from
+every perspective: the same model under several instruction files is
+less independent than it looks, and one agent per perspective stays
+possible later without changing the record. Reviewers who cannot agree
+are settled by the lead adding the maintainer as a required reviewer.
 
 ## rfc waiting
 
@@ -298,3 +384,99 @@ It reads no prose and no history. A `state` edited by hand and one
 `rfc state` wrote look the same to it; it says what the header says now.
 `task check` and the pre-commit hook do not run it: a store whose schema
 has no `rfc:` section would fail every commit.
+
+## rfc perspective
+
+```sh
+bin/roady rfc perspective engineering
+```
+
+The absolute path of `doc/perspectives/<name>.md` in the working
+directory's repository, one line, from the root or any directory under
+it. A name with no file is an error naming the files there are:
+
+```text
+error: no perspective 'security': doc/perspectives/security.md is not there; doc/perspectives holds cost, engineering, user, vision
+```
+
+Perspectives are the product's, so a working directory in no repository
+— a store on its own — is refused rather than answered from the store.
+The `rfc-review` skill names this command and never the path, so the
+place can move without editing the skill.
+
+## rfc review
+
+```sh
+bin/roady rfc review RFC003 --perspective user --verdict questions \
+    --comment "Answer 2: nothing tells a user a note is kept 30 days."
+```
+
+Fills the one pending agent row of that perspective: the verdict, the
+comment and today's date. The comment is written as a YAML block (`|`),
+so quotation marks, colons and line breaks read back as given; it names
+the answer that decided the verdict. The command commits the RFC's
+directory alone, as roady — the reviewer's entry in `10-body.md` rides
+in the same commit — and prints what it carried and left:
+
+```text
+RFC003: user (agent) pending -> questions
+  git -C ../roadmap commit -- rfcs/RFC003-colour-a-note
+../roadmap: committed 977489b
+  carried 00-meta.yml, 10-body.md
+  left nothing
+```
+
+It refuses, exit 2, and writes nothing when:
+
+| Refused                    | Why                                       |
+| -------------------------- | ----------------------------------------- |
+| the row is a human's       | a verdict in a human's name is not an agent's to give; this command is the guard, not a line in the skill |
+| the row has a verdict      | an earlier `reject` stays in the header, which is what `rfc outcomes` reads; a second review needs a new pending row from the lead |
+| no pending agent row of that perspective, or two | the lead names the perspectives; the agent adds no row and does not choose between two |
+| the RFC is not `draft` or `proposed` | an answered or closed question is not reviewed |
+| the verdict is `pending` or outside the set | a review gives `questions`, `accept` or `reject` |
+| the comment is empty       | the comment is what a reader of `rfc show` sees |
+| the RFC would have an error finding after the write | the checker's errors are the one rule set, as for `rfc state` |
+
+The verdict needs more than a one-line edit, so the `reviewers:` block
+is written anew and every line before and after it is left as it was.
+The file is then read back: a header whose values differ from the
+planned one anywhere but that row is refused and not written. A comment
+line inside the block (`  # ...`) would be lost by the rewrite, so it is
+refused too; one above the block is kept.
+
+Nothing checks `10-body.md`: an empty review passes every command. The
+skill's per-question answers are the defence, and `rfc outcomes` is
+where empty reviews show.
+
+## rfc outcomes
+
+```sh
+bin/roady rfc outcomes
+```
+
+Whether agent reviews stay is decided by a count, not by an opinion.
+One line per reviewed RFC, in id order, then the two numbers:
+
+```text
+RFC001  changed    agent reject: user
+RFC002  changed    answer B, recommended A
+RFC004  unchanged
+3 reviewed · 2 changed
+```
+
+| Word      | Exactly                                                      |
+| --------- | ------------------------------------------------------------ |
+| reviewed  | an RFC, in any state, with at least one agent row whose verdict is not `pending` |
+| changed   | a reviewed RFC with an agent row at `reject`, or with an `answer` whose `chosen` is not empty and differs from a non-empty `recommendation`; both on one RFC count it once, and the line names both |
+| unchanged | every other reviewed RFC: `accept` and `questions` with no answer, or with the answer the recommendation named |
+
+An RFC with no agent row, or only pending ones, cannot show what a
+review did and is in neither number. A human's `reject` alone does not
+make an RFC changed: the count is about the agents' reviews.
+
+It reads the headers as they are now. That makes it a lower bound: a
+recommendation the lead changed after an agent's `questions` reads as
+the recommendation the answer agreed with, because the header keeps no
+history. A header that cannot be read is named on stderr and not
+counted; the others are. It writes nothing and exits 0.

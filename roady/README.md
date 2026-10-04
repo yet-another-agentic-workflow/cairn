@@ -31,7 +31,7 @@ detail behind it.
 | `roadmap` | the store                                    | [doc/reference/roadmap.md](doc/reference/roadmap.md) |
 | `task`    | one task, and every branch, tree and file    | [doc/reference/task.md](doc/reference/task.md) |
 | `rfc`     | the questions put to the maintainer          | [doc/reference/rfc.md](doc/reference/rfc.md) |
-| `skills`  | the task procedures this installation ships  | [doc/reference/skills.md](doc/reference/skills.md) |
+| `skills`  | the procedures this installation ships       | [doc/reference/skills.md](doc/reference/skills.md) |
 
 Those pages are the reference. The overview above them is
 [`doc/toolbox.md`](doc/toolbox.md), and the skills that use them are in
@@ -251,7 +251,8 @@ Worktrees sharing one `.git` are turned on together.
 roady roadmap  status | next | overview | search | store | friction
 roady task     new | path | touching | deriving | organize | check |
                place | accept
-roady rfc      new | path | check | waiting | show | state
+roady rfc      new | path | check | waiting | show | state |
+               perspective | review | outcomes
 roady skills   list | path | install
 ```
 
@@ -272,7 +273,7 @@ bin/
 ├── roady_lib/
 │   ├── cli.py            prog="roady"; registers the groups; catches RoadyError
 │   ├── configuration.py  which repository, the store, the identity
-│   ├── documents.py      YAML: the parser, and the one import guard
+│   ├── documents.py      YAML: the parser, the one import guard, one emitter
 │   ├── errors.py         RoadyError, the base every group raises under
 │   ├── exits.py          EXIT_OK, EXIT_ERROR
 │   ├── globs.py          could this glob and this path share a file
@@ -318,7 +319,10 @@ Each copy holds only what its own tool uses.
 
 `roadmap next` returns `2` when it has nothing to recommend, `task
 check` and `rfc check` when they found an error, and `task accept`,
-`task place` and `rfc state` when a precondition refuses. All of them
+`task place`, `rfc state` and `rfc review` when a precondition
+refuses — `rfc review` on a human's row, a row already filled, a
+perspective with no pending agent row, an RFC that is not a draft or
+proposed, an empty comment, or a verdict outside the set. All of them
 are answers rather than failures, which is why none is `1` — a script
 could not otherwise tell "not acceptable yet" from "git is missing".
 
