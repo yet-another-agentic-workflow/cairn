@@ -320,5 +320,40 @@ class WhatThisInstallationShipsTest(unittest.TestCase):
         self.assertGreater(len(catalogue()), 0)
 
 
+class TheReviewSkillTest(unittest.TestCase):
+    """``rfc-review`` is loaded by a small agent with nothing else in
+    its context, so it is short, names commands rather than paths, and
+    carries no task id the agent could go and read."""
+
+    def setUp(self):
+        self.text = find("rfc-review").path.read_text(encoding="utf-8")
+
+    def test_it_is_listed(self):
+        output = StringIO()
+        with redirect_stdout(output):
+            main(["skills", "list"])
+
+        self.assertIn("rfc-review ", output.getvalue())
+
+    def test_it_is_at_most_sixty_lines(self):
+        self.assertLessEqual(len(self.text.splitlines()), 60)
+
+    def test_it_names_no_path_and_no_task(self):
+        self.assertNotIn("/", self.text)
+        self.assertNotRegex(self.text, r"\b[A-Z][0-9]{3}\b")
+
+    def test_it_reaches_everything_through_commands(self):
+        for command in ("roady rfc show <ID>", "roady rfc path <ID>",
+                        "roady rfc perspective <name>",
+                        "roady rfc review <ID> --perspective <name> "
+                        "--verdict <verdict>"):
+            with self.subTest(command=command):
+                self.assertIn(command, self.text)
+
+    def test_it_forbids_a_humans_row(self):
+        self.assertIn("Write or change a row whose `kind` is `human`.",
+                      self.text)
+
+
 if __name__ == "__main__":
     unittest.main()
