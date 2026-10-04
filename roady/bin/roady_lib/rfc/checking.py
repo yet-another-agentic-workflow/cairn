@@ -48,6 +48,7 @@ from .schema import BODY_FILE, META_FILE, Field, RfcSchema, Structure
 # schema's; these are the ones this module has to understand.
 ACCEPTED = "accepted"
 HUMAN = "human"
+AGENT = "agent"
 REQUIRED = "required"
 ACCEPT = "accept"
 

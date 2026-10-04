@@ -1,10 +1,12 @@
 """The ``rfc`` group's command line: parse, call, print.
 
-``new`` and ``state`` are the two writers: each commits the RFC's
-directory alone and reports what it carried and left, through the task
-group's ``report_committed``. ``check`` exits 2 on an error and
-``state`` on a refusal, as ``task check`` and ``task place`` do.
-``path``, ``waiting`` and ``show`` read. Everything a command decides
+``new``, ``state`` and ``review`` are the writers: each commits the
+RFC's directory alone and reports what it carried and left, through the
+task group's ``report_committed``. ``check`` exits 2 on an error, and
+``state`` and ``review`` on a refusal, as ``task check`` and ``task
+place`` do. ``path``, ``waiting``, ``show``, ``outcomes`` and
+``perspective`` read; ``perspective`` reads the working directory's
+repository rather than the store. Everything a command decides
 is decided in the modules beside this one; what is here is the wording
 and the exit code.
 
@@ -13,12 +15,14 @@ reported the same way whichever group made it, so the wording has one
 home.
 
 ``--roadmap`` is the entry point's, as for every group: it names the
-store, and every command here reads or writes the store alone.
+store, and every command here but ``perspective`` reads or writes the
+store alone.
 """
 
 from __future__ import annotations
 
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Sequence
 
@@ -32,7 +36,7 @@ from ..task.cli import (
 from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
 from ..task.paths import repository_relative
 from ..task.transition import titled_message
-from . import flow
+from . import flow, review
 from .checking import check, errors_in
 from .errors import RfcError
 from .layout import render
@@ -48,6 +52,8 @@ from .model import (
     Vocabulary,
 )
 from .new import NEW_STATE, Allocation, allocate, create
+from .outcomes import outcomes
+from .perspectives import perspective_file
 from .schema import RfcSchema
 from .waiting import waiting
 from .writing import account, commit_rfc, state_command
@@ -55,6 +61,10 @@ from .writing import account, commit_rfc, state_command
 # Findings are an answer, not a failure, as for ``task check``: 1 stays
 # "could not do the work".
 EXIT_FINDINGS = 2
+
+# What ``rfc outcomes`` says of one reviewed RFC.
+CHANGED = "changed"
+UNCHANGED = "unchanged"
 
 
 def add_group(groups) -> None:
@@ -66,8 +76,10 @@ def add_group(groups) -> None:
         description="Create an RFC with a free id, move it along the "
                     "flow the store's schema declares, read every RFC "
                     "against that schema, list the proposed RFCs a "
-                    "human has not answered, and show one in the "
-                    "layout a maintainer reads.",
+                    "human has not answered, show one in the layout a "
+                    "maintainer reads, write an agent's review into "
+                    "its pending row, and count how often a review "
+                    "changed the outcome.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _add_new_command(commands)
@@ -76,6 +88,9 @@ def add_group(groups) -> None:
     _add_waiting_command(commands)
     _add_show_command(commands)
     _add_state_command(commands)
+    _add_perspective_command(commands)
+    _add_review_command(commands)
+    _add_outcomes_command(commands)
 
 
 def _run_new(arguments) -> int:
@@ -269,6 +284,63 @@ def _run_show(arguments) -> int:
     return EXIT_OK
 
 
+def _run_perspective(arguments) -> int:
+    """The absolute path of one perspective's file."""
+    print(perspective_file(arguments.configuration.root, arguments.name))
+    return EXIT_OK
+
+
+def _run_review(arguments) -> int:
+    """Fill one pending agent row, or say why not; a refusal writes
+    nothing."""
+    configuration = arguments.configuration
+    store = configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    rfc = readable(records, located(records, schema, arguments.id,
+                                    configuration))
+    planned = review.plan(rfc, arguments.perspective, arguments.verdict,
+                          arguments.comment, date.today())
+    refused = review.refusals(records, rfc, planned, schema,
+                              load_vocabulary(store, schema),
+                              board_ids(store))
+    if refused:
+        return report_refusals(refused)
+    report_review(configuration, planned)
+    written = review.perform(store, planned, configuration.identity)
+    report_write(configuration, planned.directory, written,
+                 planned.rfc_id, rfc.state)
+    return EXIT_OK
+
+
+def report_review(configuration: Configuration,
+                  planned: review.Review) -> None:
+    """The row and its verdict, and the git it is committed with."""
+    print(f"{planned.rfc_id}: {planned.perspective} (agent) pending -> "
+          f"{planned.verdict}")
+    store = repository_relative(configuration.root, configuration.store)
+    print(f"  git -C {store} commit -- {planned.directory}")
+
+
+def _run_outcomes(arguments) -> int:
+    """One line per reviewed RFC, then the two counts."""
+    store = arguments.configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    for entry in records.unreadable:
+        print(f"warning: {entry.path} {entry.reason}; not counted",
+              file=sys.stderr)
+    found = outcomes(records.rfcs)
+    id_width = max((len(outcome.rfc_id) for outcome in found), default=0)
+    for outcome in found:
+        said = CHANGED if outcome.changed else UNCHANGED
+        line = f"{outcome.rfc_id.ljust(id_width)}  {said.ljust(9)}"
+        print(f"{line}  {'; '.join(outcome.reasons)}".rstrip())
+    changed = sum(1 for outcome in found if outcome.changed)
+    print(f"{len(found)} reviewed · {changed} changed")
+    return EXIT_OK
+
+
 def _run_check(arguments) -> int:
     configuration = arguments.configuration
     store = configuration.store
@@ -406,3 +478,56 @@ def _add_state_command(commands) -> None:
     parser.add_argument("id", help="the RFC id, as RFC001")
     parser.add_argument("state", help="the state to move it to")
     parser.set_defaults(run=_run_state)
+
+
+def _add_perspective_command(commands) -> None:
+    parser = commands.add_parser(
+        "perspective",
+        help="print where a perspective's file is",
+        description="Print the absolute path of the project's file for "
+                    "this perspective, doc/perspectives/<name>.md from "
+                    "the repository's root. No such file is an error "
+                    "naming the files there are; so is a working "
+                    "directory in no repository.",
+    )
+    parser.add_argument("name", help="the perspective, as engineering")
+    parser.set_defaults(run=_run_perspective)
+
+
+def _add_review_command(commands) -> None:
+    parser = commands.add_parser(
+        "review",
+        help="write an agent's verdict into its pending row, and commit",
+        description="Fill the one pending agent reviewer row of this "
+                    "perspective with the verdict, the comment and "
+                    "today's date, and commit the RFC's directory in "
+                    "the store. A human's row, a row that already has "
+                    "a verdict, a perspective with no pending agent "
+                    "row, an RFC that is not draft or proposed, and a "
+                    "write after which the RFC would have an error "
+                    "finding are refused, exit 2, and nothing is "
+                    "written.",
+    )
+    parser.add_argument("id", help="the RFC id, as RFC001")
+    parser.add_argument("--perspective", required=True,
+                        help="the pending agent row to fill, by its "
+                             "perspective")
+    parser.add_argument("--verdict", required=True,
+                        help="questions, accept or reject")
+    parser.add_argument("--comment", required=True,
+                        help="the answer that decided the verdict, in a "
+                             "sentence or two")
+    parser.set_defaults(run=_run_review)
+
+
+def _add_outcomes_command(commands) -> None:
+    parser = commands.add_parser(
+        "outcomes",
+        help="count how often an agent's review changed an RFC's outcome",
+        description="One line per RFC with an agent's verdict: changed "
+                    "when an agent rejected it or the answer is not the "
+                    "recommended option, unchanged otherwise; then how "
+                    "many were reviewed and how many changed. Reads the "
+                    "headers as they are now; writes nothing.",
+    )
+    parser.set_defaults(run=_run_outcomes)

@@ -138,7 +138,7 @@ def _rfc(header: dict, directory: Path, store: Path) -> Rfc:
         options=tuple(_option(entry)
                       for entry in _mappings(header.get("options"))),
         recommendation=_text(header.get("recommendation")),
-        reviewers=tuple(_reviewer(entry)
+        reviewers=tuple(reviewer_of(entry)
                         for entry in _mappings(header.get("reviewers"))),
         answer=_answer(header.get("answer")),
         becomes_artifact=_texts(header.get("becomes_artifact")),
@@ -155,7 +155,8 @@ def _option(entry: dict) -> Option:
                   why_not=_text(entry.get("why_not")))
 
 
-def _reviewer(entry: dict) -> Reviewer:
+def reviewer_of(entry: dict) -> Reviewer:
+    """One reviewer row, typed; a writer re-reads the row it fills."""
     return Reviewer(perspective=_text(entry.get("perspective")),
                     kind=_text(entry.get("kind")),
                     role=_text(entry.get("role")),

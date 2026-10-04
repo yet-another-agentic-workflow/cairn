@@ -79,12 +79,22 @@ def errors_after(records: Records, rfc: Rfc, state: str,
                  schema: RfcSchema, vocabulary: Vocabulary,
                  board: frozenset[str]) -> tuple:
     """The error findings this RFC would have in ``state``."""
-    moved = moved_to(rfc, state)
-    others = tuple(moved if each.name == rfc.name else each
+    return errors_as(records, moved_to(rfc, state), schema, vocabulary,
+                     board)
+
+
+def errors_as(records: Records, changed: Rfc, schema: RfcSchema,
+              vocabulary: Vocabulary, board: frozenset[str]) -> tuple:
+    """The error findings an RFC would have, read as ``changed``.
+
+    Every writer asks this before it writes: the checker's errors are
+    the one rule set, whichever field the write changes.
+    """
+    others = tuple(changed if each.name == changed.name else each
                    for each in records.rfcs)
     findings = check(replace(records, rfcs=others), schema, vocabulary,
                      board)
-    return errors_in(findings, rfc)
+    return errors_in(findings, changed)
 
 
 def moved_to(rfc: Rfc, state: str) -> Rfc:

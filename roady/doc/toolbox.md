@@ -516,6 +516,52 @@ It reads no prose and no history: it says what the headers say now.
 bin/roady rfc check
 ```
 
+### `bin/roady rfc perspective <name>`
+
+**Who** agent (the reviewer) · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-perspective)
+
+The absolute path of the project's file for one perspective — what that
+point of view cares about and the questions a review answers for it.
+The files are in the project's repository, so this answers from a
+checkout only; the review skill names this command rather than a path,
+and the place can move without editing the skill.
+
+```sh
+bin/roady rfc perspective engineering
+cat "$(bin/roady rfc perspective user)"
+```
+
+### `bin/roady rfc review <ID>`
+
+**Who** agent (the reviewer, by the `rfc-review` skill) · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-review)
+
+Writes one agent's verdict, comment and date into the pending agent row
+the lead added for that perspective, and commits the RFC's directory
+alone. It never writes a human's row, never a row that already has a
+verdict, and refuses an RFC that is not a draft or proposed: the
+command is the guard, not a sentence in the skill.
+
+```sh
+bin/roady rfc review RFC003 --perspective user --verdict questions \
+    --comment "Answer 2: nothing tells a user a note is kept 30 days."
+```
+
+### `bin/roady rfc outcomes`
+
+**Who** both, for the workflow retro · **Reference**
+[`doc/rfc.md`](reference/rfc.md#rfc-outcomes)
+
+How often an agent's review changed an outcome: one line per RFC an
+agent reviewed, `changed` when an agent rejected it or the answer is
+not the recommended option, then the two counts. Whether reviews stay
+is decided by this number, not by an opinion. Writes nothing.
+
+```sh
+bin/roady rfc outcomes
+```
+
 ---
 
 ---
@@ -551,7 +597,8 @@ store is not one; `task check` runs and skips its path scan.
 **Who** both, and **agent** especially · **Reference**
 [`doc/skills.md`](reference/skills.md#skills-list)
 
-Which task procedures this installation ships, and the one line each
+Which procedures this installation ships — one per task activity, and
+`rfc-review` for the agent reviewing an RFC — and the one line each
 carries about when to reach for it. A skill ships with roady rather than
 with the store because it names commands, and one naming a command the
 installed version does not have is the drift shipping them together

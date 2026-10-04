@@ -22,13 +22,18 @@ The fallback is silent on purpose. libyaml being absent makes the tool
 slower and changes no answer, and a warning on every invocation about
 something the reader cannot fix from here would be noise.
 
-There is no writer here. roady edits a record in place, one line at a
-time (``task/fields.py``), so that a file keeps its comments and its
-layout; re-emitting the document would rewrite what a person wrote.
-cairn keeps a module of the same shape and does have one, because its
-suite builds schema fixtures. The two tools ship separately and share
-no code, so this is a deliberate copy rather than a package one would
-have to depend on to use either.
+There is no writer of whole documents here. roady edits a record in
+place, one line at a time (``task/fields.py``), so that a file keeps
+its comments and its layout; re-emitting the document would rewrite
+what a person wrote. ``emit`` writes one value — the list of an RFC's
+reviewers, which no line edit can fill (``rfc/review.py``) — and the
+caller replaces only that value's lines, then reads the file back to
+prove every value survived. A text of several lines is written as a
+block (``|``), so a reviewer's words keep their quotation marks.
+cairn keeps a module of the same shape, because its suite builds schema
+fixtures. The two tools ship separately and share no code, so this is
+a deliberate copy rather than a package one would have to depend on to
+use either.
 """
 
 from __future__ import annotations
@@ -54,7 +59,7 @@ else:  # pragma: no cover - depends on the install
 # the same question as the function that raises it.
 MalformedDocument = yaml.YAMLError
 
-__all__ = ["MalformedDocument", "parse"]
+__all__ = ["Block", "MalformedDocument", "emit", "parse"]
 
 
 def parse(text: str):
@@ -69,3 +74,44 @@ def parse(text: str):
         MalformedDocument: the text is not one well-formed document.
     """
     return yaml.load(text, Loader=_PARSER)
+
+
+class Block(str):
+    """A text ``emit`` writes as a block (``|``) even on one line."""
+
+
+def emit(value) -> str:
+    """One value as YAML block style, ending in a newline.
+
+    Mappings keep their key order. A text of several lines, and every
+    :class:`Block`, is written with ``|`` where YAML allows it — PyYAML
+    quotes a text a block cannot hold, such as one ending in spaces,
+    which changes how it looks and not what it reads back as. No line
+    is folded.
+    """
+    return yaml.dump(value, Dumper=_Emitter, sort_keys=False,
+                     default_flow_style=False, allow_unicode=True,
+                     width=_UNFOLDED)
+
+
+# Wider than any line a record holds, so a long text stays one line.
+_UNFOLDED = 1_000_000
+
+_TEXT_TAG = "tag:yaml.org,2002:str"
+
+
+class _Emitter(yaml.SafeDumper):
+    """The safe dumper, with block style for texts that are written."""
+
+
+def _text(dumper: yaml.SafeDumper, value: str):
+    style = "|" if "\n" in value else None
+    return dumper.represent_scalar(_TEXT_TAG, value, style=style)
+
+
+def _block(dumper: yaml.SafeDumper, value: Block):
+    return dumper.represent_scalar(_TEXT_TAG, str(value), style="|")
+
+
+_Emitter.add_representer(str, _text)
+_Emitter.add_representer(Block, _block)
