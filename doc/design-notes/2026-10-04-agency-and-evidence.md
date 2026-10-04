@@ -205,8 +205,11 @@ reviewers:        list of
   kind:           human | agent
   role:           required | optional
   verdict:        pending | questions | accept | reject
-  comment, date:  a human's comment is their own words, stored as a
-                  YAML block so their quotation marks need no escaping
+  comment, date:  stored as a YAML block, so quotation marks in it
+                  need no escaping
+  recorded_by:    who wrote a human's row. An agent may phrase the
+                  maintainer's verdict; it reads the row back to them
+                  and writes it only after their yes
 answer:           chosen (an option key), rationale, date
 becomes_artifact: ids where the artifact has one, repository paths
                   where it does not
@@ -220,6 +223,11 @@ maintainers_list: the proposed RFCs whose human verdict is pending,
                   computed from the store, never narrated
 honest_by_shape:  an RFC accepted without the maintainer shows no human
                   among its reviewers
+a_trace_no_lock:  nothing proves a human wrote a human's row: agents
+                  work in the maintainer's terminal. What went wrong in
+                  the reported sessions was overclaiming, not forgery,
+                  so the guard is the read-back, the recorded_by field,
+                  and one list of everything recorded in their name
 ```
 
 A perspective is a short file in the project saying what that
@@ -269,6 +277,8 @@ Outcome:
   still_open:
     - "Whether 'a record never claims a review that did not happen'
        becomes a principle, beyond the RFC's shape enforcing it."
+    - "Whether a human's verdict needs a real lock, such as a hardware
+       key only the maintainer holds, if the trace proves too weak."
     - "How a perspective file develops over time, and what feeds it
        back, beyond an RFC that changes it."
     - "What a reviewer of a task needs to carry the weight, beyond the
