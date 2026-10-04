@@ -128,8 +128,8 @@ execution — the log, the result — may spell a real task path. Write
 
 **In a worktree, Claude Code refuses a Bash call it cannot verify.** Read
 files with Read; change them with Edit or Write, not `cat`, `sed`, a heredoc
-or a script. Edit and Write refuse an existing file Read has not opened.
-Spell each path out, never in a variable or `$(…)`; run git in its own call.
+or an inline script. Edit and Write refuse an existing file Read has not opened.
+Spell each path out, never in a variable or `$(…)`; do not `cd` before git.
 
 **Check the plan's assumptions against your own tree before the first
 edit.** They are under `Definition of done` in `30-plan.md`. The
@@ -204,8 +204,8 @@ result says so.
 
 **Start the long checks in the background and write `50-result.md` while
 they run**: in sequence, the slower of the two is wasted. Send each check's
-whole output to a file at a literal path and read its result there; to see
-more of it, read more of that file, never run the check a second time.
+whole output to a file at a literal path and read its result, and any more
+of it, from that file; never run it again only to see more.
 
 Report failures with their output. Never summarise a failure away.
 
