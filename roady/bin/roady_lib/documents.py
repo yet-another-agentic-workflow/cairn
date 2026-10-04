@@ -26,7 +26,7 @@ There is no writer of whole documents here. roady edits a record in
 place, one line at a time (``task/fields.py``), so that a file keeps
 its comments and its layout; re-emitting the document would rewrite
 what a person wrote. ``emit`` writes one value — the list of an RFC's
-reviewers, which no line edit can fill (``rfc/review.py``) — and the
+reviewers, which no line edit can fill (``rfc/rows.py``) — and the
 caller replaces only that value's lines, then reads the file back to
 prove every value survived. A text of several lines is written as a
 block (``|``), so a reviewer's words keep their quotation marks.

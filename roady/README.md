@@ -252,7 +252,7 @@ roady roadmap  status | next | overview | search | store | friction
 roady task     new | path | touching | deriving | organize | check |
                place | accept
 roady rfc      new | path | check | waiting | show | state |
-               perspective | review | outcomes
+               perspective | review | outcomes | verdict | signed
 roady skills   list | path | install
 ```
 
@@ -319,10 +319,11 @@ Each copy holds only what its own tool uses.
 
 `roadmap next` returns `2` when it has nothing to recommend, `task
 check` and `rfc check` when they found an error, and `task accept`,
-`task place`, `rfc state` and `rfc review` when a precondition
-refuses — `rfc review` on a human's row, a row already filled, a
-perspective with no pending agent row, an RFC that is not a draft or
-proposed, an empty comment, or a verdict outside the set. All of them
+`task place`, `rfc state`, `rfc review` and `rfc verdict` when a
+precondition refuses — `rfc review` on a human's row, a row already
+filled, a perspective with no pending agent row, an RFC that is not a
+draft or proposed, an empty comment, or a verdict outside the set;
+`rfc verdict` on an agent's row and the same others. All of them
 are answers rather than failures, which is why none is `1` — a script
 could not otherwise tell "not acceptable yet" from "git is missing".
 

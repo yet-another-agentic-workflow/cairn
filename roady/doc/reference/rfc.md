@@ -22,6 +22,8 @@ writes and drives an RFC; the maintainer answers it.
 | `roady rfc perspective <name>` | "Where is that perspective's file?"    |
 | `roady rfc review <ID>`        | "Record an agent's verdict, and commit." |
 | `roady rfc outcomes`           | "How often did a review change the outcome?" |
+| `roady rfc verdict <ID>`       | "Record a verdict in a human's name."  |
+| `roady rfc signed`             | "What stands in a human's name?"       |
 
 ```sh
 bin/roady rfc --help
@@ -79,6 +81,14 @@ reviewers:
     comment: |
       A human's comment is their own words, kept in a YAML block so
       their "quotation marks" need no escaping.
+  - perspective: user
+    kind: human
+    role: optional
+    verdict: questions
+    date: 2026-10-04
+    comment: |
+      Who sees a deleted note?
+    recorded_by: lead         # who wrote the row; a human's verdict needs it
 answer:                       # chosen, rationale, date once answered
 becomes_artifact: []
 ```
@@ -242,7 +252,7 @@ Options
 | Part            | What it holds                                            |
 | --------------- | -------------------------------------------------------- |
 | head            | id and title; why; the state, how many tasks it blocks, how many distinct ids `tasks` and `related` name — counts, never ids |
-| Reviewers       | `<perspective> (<kind>)`, role, verdict and its date, the comment; every line of a comment kept, under the column it started in |
+| Reviewers       | `<perspective> (<kind>)`, role, verdict and its date — on a human's verdict followed by `, recorded by <who>` — then the comment; every line of a comment kept, under the column it started in |
 | Needs attention | only when something does: `accepted` with no human among the reviewers, and each error `rfc check` finds in this RFC. Warnings are not shown |
 | Options         | the key, marked `(rec)` and `(chosen)`; the summary; gains and costs under it. `why_not` is in the header, not here |
 
@@ -366,6 +376,7 @@ warning  rfcs/RFC003-y/00-meta.yml: options holds 5; the schema expects 2 to 4
 | error   | a task id in `tasks` or `blocks` with no directory under `tasks/` |
 | error   | an `id` its directory does not start with; an id two directories claim |
 | error   | `accepted` without an `answer`, with an empty `answer.chosen`, `rationale` or `date`, or with a `required` reviewer — human or agent — whose verdict is not `accept` |
+| error   | a `kind: human` row with a verdict other than `pending` and no `recorded_by` — only where the schema declares `recorded_by` |
 | error   | a header that will not parse; the other RFCs are still read    |
 | error   | no `10-body.md` beside the header                              |
 | warning | a signal or a perspective outside the vocabulary               |
@@ -480,3 +491,75 @@ recommendation the lead changed after an agent's `questions` reads as
 the recommendation the answer agreed with, because the header keeps no
 history. A header that cannot be read is named on stderr and not
 counted; the others are. It writes nothing and exits 0.
+
+## What `human` in a record guarantees
+
+**`kind: human` is a trace, not a lock.** It says the verdict stands in
+a person's name. It does not prove the person typed it: nothing in a
+file can, and the maintainer wants an agent to phrase a verdict for
+them. What it guarantees is that a verdict claimed for a human is never
+silent. The lead reads the exact row back to the maintainer and writes
+it only after their yes; the row says who wrote it, in `recorded_by`,
+and `rfc check` makes a human's verdict without one an error; the
+commit's subject says the verdict was recorded in a human's name and by
+whom; and `rfc signed` lists every verdict standing in a human's name,
+so the maintainer can read them in one place. It guards against
+overclaiming, not against forgery: anyone who can commit to the store
+can write any row.
+
+## rfc verdict
+
+```sh
+bin/roady rfc verdict RFC003 --perspective maintainer --verdict accept \
+    --comment "Six colours, as recommended." --recorded-by lead
+```
+
+Fills the one `kind: human` row of that perspective: the verdict, the
+human's words, today's date and who recorded it. The words are written
+as a YAML block, so quotation marks, colons, a `#` and several lines
+read back as they were said. The RFC's directory is committed alone,
+as roady, under a subject naming in whose name and by whom:
+
+```text
+RFC003: maintainer (human) pending -> accept, recorded by lead
+  git -C ../roadmap commit -- rfcs/RFC003-colour-a-note
+../roadmap: committed 4c1d0e2
+  carried 00-meta.yml
+  left nothing
+```
+
+```text
+chore(roadmap): record maintainer verdict on RFC003 in a human's name, by lead
+```
+
+A human's row may already hold a verdict — a maintainer who asked
+`questions` answers again once the RFC is proposed again — and it is
+replaced; git keeps the earlier words. It refuses, exit 2, and writes
+nothing on an agent's row (`rfc review` writes those), no human row of
+that perspective or two of them, an empty `--recorded-by` or comment, a
+verdict of `pending` or outside the set, an RFC that is not `draft` or
+`proposed`, and a write after which the RFC would have an error. The
+`reviewers:` block is rewritten as `rfc review` rewrites it, and read
+back before anything is written.
+
+## rfc signed
+
+```sh
+bin/roady rfc signed
+```
+
+Every verdict standing in a human's name, across every RFC, newest
+first, one line each:
+
+```text
+2026-10-03  RFC002  Sort the note list by title  maintainer  accept     chose A  recorded by lead
+2026-10-01  RFC004  Share a note by link         maintainer  questions           recorded by maintainer
+```
+
+The columns are the date, the RFC's id and title, the perspective, the
+verdict, the option the answer chose when the human accepted an RFC
+that is accepted, and who recorded it — `(not said)` for a row
+written before `recorded_by` existed, which `rfc check` reports. A
+human row still `pending` is not listed, nor is any agent's. Nothing
+listed prints `no verdict is recorded in a human's name`. It writes
+nothing and exits 0.

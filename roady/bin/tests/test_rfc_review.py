@@ -128,7 +128,7 @@ class RefusalsWriteNothingTest(unittest.TestCase):
 
     def test_an_empty_comment_is_refused(self):
         self.assertRefused(reviewed_store(self), comment="  \n",
-                           said="a review needs a comment")
+                           said="a verdict needs a comment")
 
     def test_an_unknown_perspective_is_refused(self):
         errors = self.assertRefused(reviewed_store(self),
@@ -156,7 +156,7 @@ class RefusalsWriteNothingTest(unittest.TestCase):
         store = reviewed_store(self, blocks=["F999"])
 
         self.assertRefused(store, said="would have 1 error after this "
-                                       "review")
+                                       "verdict")
 
 
 class NeverAHumansRowTest(unittest.TestCase):
@@ -231,6 +231,7 @@ reviewers:
     comment: |
       "Thirty" is a guess: what do other apps do?
       And who pays for it — me?
+    recorded_by: lead
   - perspective: user
     kind: agent
     role: optional

@@ -162,7 +162,8 @@ def reviewer_of(entry: dict) -> Reviewer:
                     role=_text(entry.get("role")),
                     verdict=_text(entry.get("verdict")),
                     comment=_text(entry.get("comment")),
-                    date=_text(entry.get("date")))
+                    date=_text(entry.get("date")),
+                    recorded_by=_text(entry.get("recorded_by")))
 
 
 def _answer(value) -> Answer | None:

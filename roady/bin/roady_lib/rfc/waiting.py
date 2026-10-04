@@ -13,12 +13,11 @@ from __future__ import annotations
 from typing import Sequence
 
 from ..roadmap.model import natural_key
-from .checking import HUMAN
+from .checking import HUMAN, PENDING
 from .model import Rfc
 
-# The values whose meaning is this list.
+# The value whose meaning is this list.
 PROPOSED = "proposed"
-PENDING = "pending"
 
 
 def waiting(rfcs: Sequence[Rfc]) -> tuple[Rfc, ...]:

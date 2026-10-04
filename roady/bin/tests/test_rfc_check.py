@@ -18,6 +18,7 @@ from rfc_store import (  # noqa: E402
     ANSWER,
     PROJECT,
     Store,
+    human_accept,
     option,
     reviewer,
     run_in,
@@ -180,7 +181,7 @@ class AcceptedTest(unittest.TestCase):
     def test_accepted_without_an_answer_is_an_error(self):
         store = Store(self)
         store.rfc("RFC001", state="accepted",
-                  reviewers=[reviewer(verdict="accept")])
+                  reviewers=[human_accept()])
 
         errors, _ = findings_in(store)
 
@@ -201,7 +202,7 @@ class AcceptedTest(unittest.TestCase):
     def test_accepted_with_an_answer_and_every_required_accept_holds(self):
         store = Store(self)
         store.rfc("RFC001", state="accepted", answer=ANSWER,
-                  reviewers=[reviewer(verdict="accept"),
+                  reviewers=[human_accept(),
                              reviewer("engineering", "agent", "optional",
                                       "reject")])
 
@@ -343,7 +344,7 @@ class ReviewRoundOneTest(unittest.TestCase):
         store.rfc("RFC001", state="accepted",
                   answer={"chosen": None, "rationale": None,
                           "date": None},
-                  reviewers=[reviewer(verdict="accept")])
+                  reviewers=[human_accept()])
 
         errors, _ = findings_in(store)
 
@@ -450,6 +451,7 @@ reviewers:
     comment: |
       She said "no", and then 'maybe'.
       A second line: "kept".
+    recorded_by: maintainer
 answer:
 becomes_artifact: []
 """

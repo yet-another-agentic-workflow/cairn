@@ -51,6 +51,11 @@ HUMAN = "human"
 AGENT = "agent"
 REQUIRED = "required"
 ACCEPT = "accept"
+PENDING = "pending"
+
+# The reviewer structure, and its key naming who wrote a row.
+REVIEWER_STRUCTURE = "reviewer"
+RECORDED_BY = "recorded_by"
 
 # The declared types whose meaning is a rule.
 DATE_TYPE = "date"
@@ -113,6 +118,7 @@ def check_rfc(rfc: Rfc, schema: RfcSchema, vocabulary: Vocabulary,
             *_body(rfc),
             *_structure(rfc.header, schema.header, "", context),
             *_duplicate_keys(rfc, context),
+            *_untraced_humans(rfc, context),
             *_acceptance(rfc, context))
 
 
@@ -310,6 +316,36 @@ def _duplicate_keys(rfc: Rfc, context: _Context) -> Iterator[Finding]:
     for key in sorted({key for key in keys if keys.count(key) > 1}):
         yield _error(context, f"option key '{key}' is used "
                               f"{keys.count(key)} times")
+
+
+def _untraced_humans(rfc: Rfc, context: _Context) -> Iterator[Finding]:
+    """A verdict in a human's name says who wrote it down.
+
+    Nothing proves a person wrote a row, so the row names who did; the
+    protection is against a verdict claimed for the maintainer, not
+    against a forged one. Only where the schema declares the key: a
+    store whose format has no ``recorded_by`` could not satisfy it.
+    """
+    reviewer = context.schema.structures.get(REVIEWER_STRUCTURE)
+    if reviewer is None or reviewer.field(RECORDED_BY) is None:
+        return
+    rows = rfc.header.get("reviewers")
+    for index, row in enumerate(rows if isinstance(rows, list) else [],
+                                start=1):
+        if not isinstance(row, dict) or str(row.get("kind")) != HUMAN:
+            continue
+        verdict = _scalar(row.get("verdict"))
+        if verdict and verdict != PENDING and not _scalar(
+                row.get(RECORDED_BY)):
+            yield _error(context, f"reviewers[{index}] is a human's "
+                                  f"{verdict} with no {RECORDED_BY}; "
+                                  f"say who wrote it")
+
+
+def _scalar(value) -> str:
+    if value is None or isinstance(value, (dict, list)):
+        return ""
+    return str(value).strip()
 
 
 def _acceptance(rfc: Rfc, context: _Context) -> Iterator[Finding]:

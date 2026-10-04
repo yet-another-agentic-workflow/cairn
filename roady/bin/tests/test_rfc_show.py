@@ -14,7 +14,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rfc_store import ANSWER, PROJECT, Store, reviewer, run_in  # noqa: E402
+from rfc_store import (  # noqa: E402
+    ANSWER,
+    PROJECT,
+    Store,
+    human_accept,
+    reviewer,
+    run_in,
+)
 
 # An id of any kind the store knows: a task's, a record's, an RFC's.
 ANY_ID = re.compile(r"\b[A-Z]+-?[0-9]+\b")
@@ -130,7 +137,7 @@ class NeedsAttentionTest(unittest.TestCase):
     def test_accepted_with_a_human_and_an_agent_needs_no_attention(self):
         store = Store(self)
         store.rfc("RFC001", state="accepted", answer=ANSWER,
-                  reviewers=[reviewer(verdict="accept"),
+                  reviewers=[human_accept(),
                              reviewer("engineering", "agent", "optional",
                                       "accept")])
 
@@ -161,7 +168,7 @@ class NeedsAttentionTest(unittest.TestCase):
     def test_accepted_with_a_human_needs_no_attention(self):
         store = Store(self)
         store.rfc("RFC001", state="accepted", answer=ANSWER,
-                  reviewers=[reviewer(verdict="accept")])
+                  reviewers=[human_accept()])
 
         self.assertNotIn("Needs attention", show(store))
 

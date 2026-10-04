@@ -26,9 +26,8 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from ..roadmap.model import natural_key
-from .checking import AGENT
+from .checking import AGENT, PENDING
 from .model import Rfc
-from .waiting import PENDING
 
 REJECT = "reject"
 

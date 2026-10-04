@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from .checking import accepted_without_human
+from .checking import HUMAN, PENDING, accepted_without_human
 from .model import Finding, Option, Reviewer, Rfc
 
 ATTENTION = "Needs attention"
@@ -72,10 +72,18 @@ def _head(rfc: Rfc) -> list[str]:
 
 def _reviewers(reviewers: Sequence[Reviewer]) -> list[str]:
     rows = [(f"{reviewer.perspective} ({reviewer.kind})", reviewer.role,
-             " ".join(filter(None, (reviewer.verdict, reviewer.date))),
-             reviewer.comment)
+             _verdict(reviewer), reviewer.comment)
             for reviewer in reviewers]
     return ["Reviewers", *(_table(rows) or [f"{_INDENT}{NOTHING}"])]
+
+
+def _verdict(reviewer: Reviewer) -> str:
+    """The verdict and its date; for a human's, who recorded it."""
+    said = " ".join(filter(None, (reviewer.verdict, reviewer.date)))
+    if (reviewer.kind == HUMAN and reviewer.verdict != PENDING
+            and reviewer.recorded_by):
+        said = f"{said}, recorded by {reviewer.recorded_by}"
+    return said
 
 
 def _attention(rfc: Rfc, errors: Sequence[Finding]) -> list[str]:

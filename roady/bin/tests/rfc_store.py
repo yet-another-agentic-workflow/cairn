@@ -88,6 +88,12 @@ def reviewer(perspective="maintainer", kind="human", role="required",
             "verdict": verdict, **more}
 
 
+def human_accept() -> dict:
+    """The maintainer's accept, saying who wrote it down, as every
+    human verdict has to."""
+    return reviewer(verdict="accept", recorded_by="maintainer")
+
+
 class Store:
     """A store in a temporary directory, removed when the test ends."""
 

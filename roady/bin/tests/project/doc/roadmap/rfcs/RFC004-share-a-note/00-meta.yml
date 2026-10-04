@@ -26,5 +26,6 @@ reviewers:
     date: 2026-10-04
     comment: |
       Who revokes a link, and how does the reader know it was revoked?
+    recorded_by: lead
 answer:
 becomes_artifact: []

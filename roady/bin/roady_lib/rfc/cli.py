@@ -1,11 +1,11 @@
 """The ``rfc`` group's command line: parse, call, print.
 
-``new``, ``state`` and ``review`` are the writers: each commits the
-RFC's directory alone and reports what it carried and left, through the
-task group's ``report_committed``. ``check`` exits 2 on an error, and
-``state`` and ``review`` on a refusal, as ``task check`` and ``task
-place`` do. ``path``, ``waiting``, ``show``, ``outcomes`` and
-``perspective`` read; ``perspective`` reads the working directory's
+``new``, ``state``, ``review`` and ``verdict`` are the writers: each
+commits the RFC's directory alone and reports what it carried and left,
+through the task group's ``report_committed``. ``check`` exits 2 on an
+error, and the three others on a refusal, as ``task check`` and ``task
+place`` do. ``path``, ``waiting``, ``show``, ``outcomes``, ``signed``
+and ``perspective`` read; ``perspective`` reads the working directory's
 repository rather than the store. Everything a command decides
 is decided in the modules beside this one; what is here is the wording
 and the exit code.
@@ -36,7 +36,7 @@ from ..task.cli import (
 from ..task.ids import BRANCH, REMOTE, WORKING_TREE, is_slug
 from ..task.paths import repository_relative
 from ..task.transition import titled_message
-from . import flow, review
+from . import flow, review, rows, verdict
 from .checking import check, errors_in
 from .errors import RfcError
 from .layout import render
@@ -55,6 +55,7 @@ from .new import NEW_STATE, Allocation, allocate, create
 from .outcomes import outcomes
 from .perspectives import perspective_file
 from .schema import RfcSchema
+from .signed import signed
 from .waiting import waiting
 from .writing import account, commit_rfc, state_command
 
@@ -91,6 +92,8 @@ def add_group(groups) -> None:
     _add_perspective_command(commands)
     _add_review_command(commands)
     _add_outcomes_command(commands)
+    _add_verdict_command(commands)
+    _add_signed_command(commands)
 
 
 def _run_new(arguments) -> int:
@@ -301,25 +304,76 @@ def _run_review(arguments) -> int:
                                     configuration))
     planned = review.plan(rfc, arguments.perspective, arguments.verdict,
                           arguments.comment, date.today())
-    refused = review.refusals(records, rfc, planned, schema,
-                              load_vocabulary(store, schema),
-                              board_ids(store))
+    refused = rows.refusals(records, rfc, planned,
+                            review.row_refusal(rfc, arguments.perspective),
+                            schema, load_vocabulary(store, schema),
+                            board_ids(store))
     if refused:
         return report_refusals(refused)
-    report_review(configuration, planned)
-    written = review.perform(store, planned, configuration.identity)
+    return write_verdict(configuration, rfc, planned,
+                         review.message(planned))
+
+
+def _run_verdict(arguments) -> int:
+    """Write a verdict in a human's name, or say why not; a refusal
+    writes nothing."""
+    configuration = arguments.configuration
+    store = configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    rfc = readable(records, located(records, schema, arguments.id,
+                                    configuration))
+    planned = verdict.plan(rfc, arguments.perspective, arguments.verdict,
+                           arguments.comment, arguments.recorded_by,
+                           date.today())
+    refused = rows.refusals(records, rfc, planned,
+                            verdict.row_refusal(rfc, planned), schema,
+                            load_vocabulary(store, schema),
+                            board_ids(store))
+    if refused:
+        return report_refusals(refused)
+    return write_verdict(configuration, rfc, planned,
+                         verdict.message(planned))
+
+
+def write_verdict(configuration: Configuration, rfc: Rfc,
+                  planned: rows.Verdict, message: str) -> int:
+    """Say the row, write it, and report the commit."""
+    previous = rfc.reviewers[planned.row].verdict
+    recorded = (f", recorded by {planned.recorded_by}"
+                if planned.recorded_by else "")
+    print(f"{planned.rfc_id}: {planned.perspective} ({planned.kind}) "
+          f"{previous} -> {planned.verdict}{recorded}")
+    store = repository_relative(configuration.root, configuration.store)
+    print(f"  git -C {store} commit -- {planned.directory}")
+    written = rows.perform(configuration.store, planned, message,
+                           configuration.identity)
     report_write(configuration, planned.directory, written,
                  planned.rfc_id, rfc.state)
     return EXIT_OK
 
 
-def report_review(configuration: Configuration,
-                  planned: review.Review) -> None:
-    """The row and its verdict, and the git it is committed with."""
-    print(f"{planned.rfc_id}: {planned.perspective} (agent) pending -> "
-          f"{planned.verdict}")
-    store = repository_relative(configuration.root, configuration.store)
-    print(f"  git -C {store} commit -- {planned.directory}")
+def _run_signed(arguments) -> int:
+    """Every verdict in a human's name, newest first."""
+    store = arguments.configuration.store
+    schema = load_rfc_schema(store)
+    records = load_rfcs(store, schema)
+    report_unreadable(records)
+    found = signed(records.rfcs)
+    if not found:
+        print("no verdict is recorded in a human's name")
+        return EXIT_OK
+    lines = [(entry.date or "(no date)", entry.rfc_id, entry.title,
+              entry.perspective, entry.verdict,
+              f"chose {entry.chosen}" if entry.chosen else "",
+              f"recorded by {entry.recorded_by or '(not said)'}")
+             for entry in found]
+    widths = [max(len(line[column]) for line in lines)
+              for column in range(len(lines[0]) - 1)]
+    for line in lines:
+        cells = [cell.ljust(width) for cell, width in zip(line, widths)]
+        print("  ".join([*cells, line[-1]]))
+    return EXIT_OK
 
 
 def _run_outcomes(arguments) -> int:
@@ -531,3 +585,43 @@ def _add_outcomes_command(commands) -> None:
                     "headers as they are now; writes nothing.",
     )
     parser.set_defaults(run=_run_outcomes)
+
+
+def _add_verdict_command(commands) -> None:
+    parser = commands.add_parser(
+        "verdict",
+        help="write a verdict in a human's name into their row, and "
+             "commit",
+        description="Fill the one human reviewer row of this "
+                    "perspective with the verdict, the comment, today's "
+                    "date and who recorded it, and commit the RFC's "
+                    "directory in the store under a subject saying the "
+                    "verdict was recorded in a human's name and by "
+                    "whom. An agent's row, an RFC that is not draft or "
+                    "proposed, and a write after which the RFC would "
+                    "have an error finding are refused, exit 2, and "
+                    "nothing is written.",
+    )
+    parser.add_argument("id", help="the RFC id, as RFC001")
+    parser.add_argument("--perspective", required=True,
+                        help="the human's row, by its perspective")
+    parser.add_argument("--verdict", required=True,
+                        help="questions, accept or reject")
+    parser.add_argument("--comment", required=True,
+                        help="the human's words, as they said yes to them")
+    parser.add_argument("--recorded-by", required=True,
+                        help="who writes the row: maintainer, or lead")
+    parser.set_defaults(run=_run_verdict)
+
+
+def _add_signed_command(commands) -> None:
+    parser = commands.add_parser(
+        "signed",
+        help="list every verdict recorded in a human's name",
+        description="One line per human reviewer row holding a verdict, "
+                    "across every RFC, newest first: the date, the RFC "
+                    "id and title, the perspective, the verdict, the "
+                    "chosen option when the human accepted an accepted "
+                    "RFC, and who recorded it. Writes nothing.",
+    )
+    parser.set_defaults(run=_run_signed)

@@ -33,7 +33,12 @@ class Option:
 
 @dataclass(frozen=True)
 class Reviewer:
-    """One perspective's verdict, and who gave it."""
+    """One perspective's verdict, and who gave it.
+
+    ``recorded_by`` is who wrote the row, which for a human's verdict
+    is often not the human: nothing proves a person wrote a line, so
+    the row says who did.
+    """
 
     perspective: str
     kind: str
@@ -41,6 +46,7 @@ class Reviewer:
     verdict: str
     comment: str = ""
     date: str = ""
+    recorded_by: str = ""
 
 
 @dataclass(frozen=True)

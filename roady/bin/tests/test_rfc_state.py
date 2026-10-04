@@ -14,14 +14,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rfc_store import ANSWER, SCHEMA, Store, reviewer  # noqa: E402
+from rfc_store import (  # noqa: E402
+    ANSWER,
+    SCHEMA,
+    Store,
+    human_accept,
+    reviewer,
+)
 from roady_lib.rfc.loading import load_rfc_schema  # noqa: E402
 
 FLOW = load_rfc_schema(SCHEMA.parent).flow
 STATES = tuple(FLOW)
 
 # Valid in every state, so the flow is the only thing a move can break.
-SETTLED = {"answer": ANSWER, "reviewers": [reviewer(verdict="accept")]}
+SETTLED = {"answer": ANSWER, "reviewers": [human_accept()]}
 
 
 def meta(store: Store, name: str) -> str:
@@ -119,7 +125,7 @@ class TheRulesRefuseTooTest(unittest.TestCase):
     def test_accepting_without_an_answer_is_refused_and_named(self):
         store = Store(self, git=True)
         store.rfc("RFC001", state="proposed",
-                  reviewers=[reviewer(verdict="accept")])
+                  reviewers=[human_accept()])
         store.commit("one RFC")
         before = meta(store, "RFC001-a-question")
 
@@ -156,7 +162,7 @@ class ReviewRoundOneTest(unittest.TestCase):
     def test_an_answer_of_empty_parts_refuses_accepting(self):
         store = self.proposed(
             answer={"chosen": None, "rationale": None, "date": None},
-            reviewers=[reviewer(verdict="accept")])
+            reviewers=[human_accept()])
         head = store.git("rev-parse", "HEAD")
 
         code, _, errors = store.run("rfc", "state", "RFC001", "accepted")
@@ -167,7 +173,7 @@ class ReviewRoundOneTest(unittest.TestCase):
 
     def test_an_answer_naming_no_option_refuses_accepting(self):
         store = self.proposed(answer={**ANSWER, "chosen": "Z"},
-                              reviewers=[reviewer(verdict="accept")])
+                              reviewers=[human_accept()])
 
         code, _, errors = store.run("rfc", "state", "RFC001", "accepted")
 
@@ -177,7 +183,7 @@ class ReviewRoundOneTest(unittest.TestCase):
     def test_a_required_agent_still_pending_refuses_accepting(self):
         store = self.proposed(
             answer=ANSWER,
-            reviewers=[reviewer(verdict="accept"),
+            reviewers=[human_accept(),
                        reviewer("engineering", "agent", "required",
                                 "pending")])
 
