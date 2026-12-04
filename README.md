@@ -387,3 +387,12 @@ for.
 A project's own records are guarded by its own pre-commit hook running
 `cairn adr check` and `cairn arch check`. That is where "the hook misses
 `--no-verify`" belongs, and it is not this repository.
+
+## License
+
+Copyright (C) 2026 Robert Heim
+
+`AGPL-3.0-or-later`: free software under the GNU Affero General Public
+License as published by the Free Software Foundation, either version 3 of
+the License or (at your option) any later version. The full text is in
+[`LICENSE`](LICENSE).
